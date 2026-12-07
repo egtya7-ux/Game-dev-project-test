@@ -556,7 +556,76 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(status, "queued")
             self.assertEqual(attempts, 0)
 
-    def test_12_non_commercial_approval_is_explicitly_propagated(self) -> None:
+    def test_12_default_blender_executor_reuses_orchestrator_child_registrar(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db = self._seed_single_task(td, "a_parent_guard", "factory_rerun_cleanup")
+            observed = {}
+            parent_info = {"register_child": lambda pid: observed.setdefault("registered_pid", pid)}
+
+            def fake_default_executor(task, *, gpu_info=None, use_gpu_guard=True):
+                observed["task"] = task["action"]
+                observed["gpu_info"] = gpu_info
+                observed["use_gpu_guard"] = use_gpu_guard
+                gpu_info["register_child"](7654321)
+                return {"ok": True, "worker": {"rendered": True}}
+
+            def fake_orchestrator(workload_id, fn, **kwargs):
+                observed["workload_id"] = workload_id
+                observed["orchestrator_kwargs"] = kwargs
+                result = fn(parent_info) if kwargs.get("pass_gpu_info") else fn()
+                return {"ok": True, "result": result}
+
+            with (
+                mock.patch.object(reprocess_queue_worker, "_default_executor", side_effect=fake_default_executor),
+                mock.patch.object(reprocess_queue_worker, "run_orchestrated_job", side_effect=fake_orchestrator),
+            ):
+                result = reprocess_queue_worker.process_one_task(
+                    {"asset_id": "a_parent_guard", "action": "factory_rerun_cleanup"},
+                    db_path=db,
+                    use_gpu_guard=True,
+                    allow_non_commercial=True,
+                )
+
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(observed["workload_id"], "blender_studio_factory")
+            self.assertTrue(observed["orchestrator_kwargs"]["manage_gpu_guard"])
+            self.assertTrue(observed["orchestrator_kwargs"]["pass_gpu_info"])
+            self.assertIs(observed["gpu_info"], parent_info)
+            self.assertFalse(observed["use_gpu_guard"])
+            self.assertEqual(observed["registered_pid"], 7654321)
+
+    def test_13_default_hunyuan_executor_uses_its_own_comfyui_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db = self._seed_single_task(td, "a_hy3d_inner_guard", "hunyuan_paint")
+            observed = {}
+
+            def fake_default_executor(task):
+                observed["executed"] = task["action"]
+                return {"ok": True, "painted": True}
+
+            def fake_orchestrator(workload_id, fn, **kwargs):
+                observed["workload_id"] = workload_id
+                observed["orchestrator_kwargs"] = kwargs
+                return {"ok": True, "result": fn()}
+
+            with (
+                mock.patch.object(reprocess_queue_worker, "_default_executor", side_effect=fake_default_executor),
+                mock.patch.object(reprocess_queue_worker, "run_orchestrated_job", side_effect=fake_orchestrator),
+            ):
+                result = reprocess_queue_worker.process_one_task(
+                    {"asset_id": "a_hy3d_inner_guard", "action": "hunyuan_paint"},
+                    db_path=db,
+                    use_gpu_guard=True,
+                    allow_non_commercial=True,
+                )
+
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(observed["executed"], "hunyuan_paint")
+            self.assertEqual(observed["workload_id"], "hunyuan3d_paint")
+            self.assertFalse(observed["orchestrator_kwargs"]["manage_gpu_guard"])
+            self.assertFalse(observed["orchestrator_kwargs"]["pass_gpu_info"])
+
+    def test_14_non_commercial_approval_is_explicitly_propagated(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db = self._seed_single_task(td, "a_hy3d_approved", "hunyuan_paint")
             orchestration_calls = []
