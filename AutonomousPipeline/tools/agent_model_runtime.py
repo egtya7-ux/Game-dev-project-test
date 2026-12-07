@@ -301,20 +301,26 @@ def build_3d_execution_context(
     planner_model = str(models_cfg.get("supervisor_model") or "").strip()
     planner_ref = parse_model_reference(planner_model)
     if planner_ref and planner_ref["provider"] != "ollama":
-        planner_route = "ollama_generate_alias_incompatible"
-        planner_provider = None
-        planner_required = False
+        # _select_smart_pbr_with_llm currently sends the raw configured value
+        # to Ollama /api/generate. Do not pretend a LocalAI-qualified model is
+        # valid at the Ollama endpoint; the implementation will take its fallback.
+        models.append({
+            "role": "pbr_art_director_optional",
+            "model_id": planner_model,
+            "provider": None,
+            "provider_inferred": False,
+            "provider_pinned": False,
+            "route": "ollama_generate_alias_incompatible",
+            "required_for_selected_path": False,
+        })
     else:
-        planner_route = "ollama_api_generate"
-        planner_provider = "ollama"
-        planner_required = False
-    models.append(_entry(
-        "pbr_art_director_optional",
-        planner_model,
-        provider_hint=planner_provider,
-        route=planner_route,
-        required=planner_required,
-    ))
+        models.append(_entry(
+            "pbr_art_director_optional",
+            planner_model,
+            provider_hint="ollama",
+            route="ollama_api_generate",
+            required=False,
+        ))
 
     if station:
         selected_model = routing["station_models"].get(station)
