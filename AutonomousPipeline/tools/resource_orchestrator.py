@@ -287,7 +287,7 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
 
 
 def sample_live_resources() -> dict[str, Any]:
-    """Read actual live VRAM (nvidia-smi) and System RAM (Windows GlobalMemoryStatusEx)."""
+    """Read live resources and treat a verified inherited/current-process lock as available to this job."""
     vram_total, vram_used, vram_free, gpu_name = 0, 0, 0, "UNKNOWN"
     try:
         r = subprocess.run(
@@ -335,7 +335,10 @@ def sample_live_resources() -> dict[str, Any]:
         "vram_free_mb": vram_free,
         "ram_total_mb": ram_total_mb,
         "ram_free_mb": ram_free_mb,
-        "gpu_lock_held": gpu_guard.GPU_LOCK.exists(),
+        "gpu_lock_held": (
+            gpu_guard.GPU_LOCK.exists()
+            and not gpu_guard.is_lock_owned_by_current_process(gpu_guard.GPU_LOCK)
+        ),
         "unity_port_open": gpu_guard.port_open(gpu_guard.UNITY_PORT),
     }
 
