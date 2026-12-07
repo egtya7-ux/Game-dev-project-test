@@ -47,6 +47,12 @@ class TestGuardedBlenderRunner(unittest.TestCase):
 
         module = types.ModuleType("tools.gpu_guard")
         module.gpu_job = gpu_job
+
+        def comfy_free():
+            entered.append({"comfy_free": True})
+            return {"ok": True}
+
+        module.comfy_free = comfy_free
         return module
 
     def test_blender_child_is_registered_inside_shared_gpu_guard(self):
@@ -167,6 +173,43 @@ class TestGuardedComfyRunner(unittest.TestCase):
             [{"owner": "test:comfy", "uses_comfyui": True}],
         )
         self.assertEqual(events, ["lock_enter", "queue", "poll", "lock_exit"])
+
+
+    def test_optional_comfy_cleanup_runs_inside_gpu_guard(self):
+        entered = []
+        events = []
+
+        @contextmanager
+        def gpu_job(**kwargs):
+            entered.append(kwargs)
+            events.append("lock_enter")
+            try:
+                yield {}
+            finally:
+                events.append("lock_exit")
+
+        def comfy_free():
+            events.append("free")
+            return {"ok": True}
+
+        fake_guard = types.ModuleType("tools.gpu_guard")
+        fake_guard.gpu_job = gpu_job
+        fake_guard.comfy_free = comfy_free
+
+        with (
+            mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(studio_job_runner, "_comfy_queue_prompt", side_effect=lambda _graph: events.append("queue") or "prompt"),
+            mock.patch.object(studio_job_runner, "_comfy_poll_until_done", side_effect=lambda *_a, **_k: []),
+        ):
+            studio_job_runner._run_guarded_comfy_prompt(
+                "job",
+                {},
+                Path("output"),
+                owner="test:pbr-reference",
+                free_before=True,
+            )
+
+        self.assertEqual(events, ["lock_enter", "free", "queue", "lock_exit"])
 
 
 if __name__ == "__main__":
