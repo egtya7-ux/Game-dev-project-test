@@ -19,6 +19,7 @@ from agents.subagents import build_3d_team_subagents, build_subagents
 from run_3d_team import _resolve_base_url, build_station_agent
 from tools.agent_model_runtime import (
     GATEWAY_BASE_URL,
+    build_3d_execution_context,
     infer_provider_from_base_url,
     is_model_available,
     parse_model_reference,
@@ -305,6 +306,88 @@ class Test3DProviderAffinity(unittest.TestCase):
         self.assertEqual(model, "ollama::main-model")
         self.assertTrue(routing["requires_gateway"])
 
+    def test_3d_execution_context_records_legacy_provider_and_selected_roles(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "ministral-8b-16k:latest",
+            },
+            "team_3d_subagents": [
+                {"name": "mesh_uv_inspector", "model": "qwen3-8b-16k:latest"},
+                {"name": "pbr_material_artist", "model": "qwen3-8b-16k:latest"},
+            ],
+        }
+        context = build_3d_execution_context(
+            config,
+            station="mesh_uv_inspector",
+            vision_active=False,
+        )
+        self.assertEqual(context["routing_mode"], "legacy_unqualified")
+        self.assertEqual(context["agent_route"], "legacy_base_url_provider_unpinned")
+        self.assertIsNone(context["resource_policy"]["min_vram_mb"])
+        self.assertFalse(context["license_policy"]["commercial_cleared"])
+        roles = {item["role"]: item for item in context["models"]}
+        self.assertEqual(roles["pbr_art_director_optional"]["provider"], "ollama")
+        self.assertEqual(
+            roles["station:mesh_uv_inspector"]["model_id"],
+            "qwen3-8b-16k:latest",
+        )
+        self.assertEqual(
+            roles["station:mesh_uv_inspector"]["provider"],
+            "ollama",
+        )
+        self.assertFalse(roles["station:mesh_uv_inspector"]["provider_pinned"])
+        self.assertNotIn("vision_qa", roles)
+
+    def test_3d_execution_context_records_pinned_station_and_independent_vision_route(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "ollama::ministral-main",
+                "supervisor_provider": "ollama",
+            },
+            "team_3d_subagents": [
+                {"name": "mesh_uv_inspector", "model": "localai::mesh-model"},
+                {"name": "visual_qa_judge", "model": "ollama::vision-agent"},
+            ],
+        }
+        context = build_3d_execution_context(
+            config,
+            station="mesh_uv_inspector",
+            vision_route={
+                "provider": "ollama",
+                "model_id": "qwen35-08b-vision:latest",
+                "qualified_model": "ollama::qwen35-08b-vision:latest",
+            },
+            vision_active=True,
+        )
+        self.assertEqual(context["routing_mode"], "provider_affinity")
+        roles = {item["role"]: item for item in context["models"]}
+        self.assertEqual(roles["station:mesh_uv_inspector"]["provider"], "localai")
+        self.assertEqual(
+            roles["station:mesh_uv_inspector"]["model_id"],
+            "mesh-model",
+        )
+        self.assertTrue(roles["station:mesh_uv_inspector"]["provider_pinned"])
+        self.assertEqual(roles["vision_qa"]["provider"], "ollama")
+        self.assertTrue(roles["vision_qa"]["provider_pinned"])
+
+    def test_localai_supervisor_is_not_misreported_as_ollama_pbr_planner(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "localai::supervisor-model",
+                "supervisor_provider": "localai",
+            },
+            "team_3d_subagents": [],
+        }
+        context = build_3d_execution_context(config, vision_active=False)
+        planner = context["models"][0]
+        self.assertEqual(planner["role"], "pbr_art_director_optional")
+        self.assertEqual(planner["route"], "ollama_generate_alias_incompatible")
+        self.assertIsNone(planner["provider"])
+        self.assertFalse(planner["required_for_selected_path"])
+
     def test_3d_subagent_builder_uses_resolved_provider_qualified_models(self):
         config = self._config()
         built = {item.name: item for item in build_3d_team_subagents(config)}
@@ -371,8 +454,16 @@ class TestSupervisorAndSubagentIntegration(unittest.TestCase):
                 "supervisor_provider": "localai",
             },
             "subagents": [
-                {"name": "docs_maintainer", "model": "qwen-docs"},
-                {"name": "asset_qa_auditor", "model": "ollama::llama-qa"},
+                {
+                    "name": "docs_maintainer",
+                    "model": "qwen-docs",
+                    "description": "Maintain project documentation.",
+                },
+                {
+                    "name": "asset_qa_auditor",
+                    "model": "ollama::llama-qa",
+                    "description": "Audit asset quality.",
+                },
             ],
         }
         built = {item.name: item for item in build_subagents(config)}
