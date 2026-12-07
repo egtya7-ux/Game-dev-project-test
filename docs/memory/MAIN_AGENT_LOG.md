@@ -154,3 +154,14 @@
     - **Universal GLB Compatibility & MaskMap Fixes:** Switched `gltf-transform optimize` to `--compress false` (standard glTF 2.0 compatible with Windows 3D Viewer, Blender 5.3, F3D, and Unity), fixed `URP MaskMap` dimensions and missing-map validation (`512×512`), and verified Blender 5.3 cleanup/smooth/Smart UV (`kz2_btb_hgh_assault`, `216 KB` F3D preview).
     - **Restored `274/274` Free ComfyUI Templates (`0` missing, `458` paid APIs removed):** Served all original animated WebP previews, `95` interactive before/after pairs (`80` `compareSlider`, `14` `hoverDissolve`), `6` inline `.mp3` audio players, and generalized Model Selector (`/api/models/catalog` across 6 categories with Accuracy, Est. Time, and Hardware stats).
     - **Known Pending Polish (Honest Status):** Default PBR Paint style prompt needs asset-aware multi-material auto-description + Image-to-Image reference preview before starting 4–5 min Hunyuan3D paint; `Tools/UniRig` cloned (requires isolated Linux/CUDA `flash_attn` build if full neural auto-rigging is pursued later).
+
+
+---
+
+## 2026-12-07 — Inbox Automation Safety Gate (Review Branch)
+
+- **Status:** `IN_PROGRESS / REVIEW_REQUIRED` — implemented in `fix/inbox-automation-manual-approval`; not merged to `main`.
+- **Changes:** Added fail-closed `tools/inbox_policy.py`; changed `workflows.auto_run_inbox_on_new_items` default to `false`; gated Watchdog, Supervisor, maintenance-cycle, and legacy-script entry points; added `tests/test_inbox_policy.py`; documented the behavior in `SYSTEM_TOOLS_INDEX.md` and `CHANGELOG.md`.
+- **Evidence:** Review branch commits include `ddea8a3` (malformed-config fail-closed), `a96ada5` (explicit `WAITING_APPROVAL` status), `eab13d7` (watchdog monitor-only gate), and `2b0e7e3` (policy regression tests).
+- **Verification boundary:** Source was reviewed through GitHub. Automated tests and Windows runtime behavior were **not executed** in this session. No local machine files, inbox contents, database, or running services were accessed.
+- **Remaining safety work:** `process_inbox_downloads.py` still contains destructive duplicate deletion and archive extraction risks. Keep automatic inbox processing disabled until duplicate handling uses quarantine + approval and archive extraction is hardened.
