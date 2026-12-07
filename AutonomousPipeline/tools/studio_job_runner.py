@@ -68,6 +68,63 @@ def _tcp_open(port: int, timeout: float = 0.35) -> bool:
         return False
 
 
+
+def _run_guarded_blender(
+    command: list[str],
+    *,
+    owner: str,
+    timeout_sec: int = 180,
+) -> subprocess.CompletedProcess[str]:
+    """Run Blender with game-asset preflight/telemetry and the existing child-aware GPU guard."""
+    from tools.gpu_guard import gpu_job
+    from tools.resource_orchestrator import run_orchestrated_job
+
+    def _execute_under_existing_gpu_guard() -> subprocess.CompletedProcess[str]:
+        with gpu_job(owner=owner, uses_comfyui=False) as gpu_info:
+            proc = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+            register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
+            if callable(register_child):
+                register_child(proc.pid)
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout_sec)
+            except subprocess.TimeoutExpired as exc:
+                proc.kill()
+                try:
+                    stdout, stderr = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    stdout, stderr = "", "Blender process did not exit after termination request."
+                raise subprocess.TimeoutExpired(
+                    command,
+                    timeout_sec,
+                    output=stdout or exc.output,
+                    stderr=stderr or exc.stderr,
+                ) from exc
+
+        return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+    orchestration = run_orchestrated_job(
+        "blender_headless_geometry",
+        _execute_under_existing_gpu_guard,
+        manage_gpu_guard=False,
+    )
+    if not orchestration.get("ok"):
+        state = orchestration.get("state", "ORCHESTRATOR_BLOCKED")
+        reason = orchestration.get("reason") or orchestration.get("message") or "No further details."
+        raise RuntimeError(f"Resource Orchestrator blocked Blender workload ({state}): {reason}")
+
+    result = orchestration.get("result")
+    if not isinstance(result, subprocess.CompletedProcess):
+        raise RuntimeError("Resource Orchestrator returned no valid Blender process result.")
+    return result
+
 def _save_job(job: dict[str, Any]) -> None:
     with _JOBS_LOCK:
         _JOBS[job["id"]] = job
@@ -437,11 +494,16 @@ def start_mesh_cleanup_smooth_job(asset_id: str) -> dict[str, Any]:
             script_path = out_dir / "cleanup.py"
             script_path.write_text(script, encoding="utf-8")
             _update_job(job_id, progress=45, stage_ar=f"جاري تنظيف وتنعيم «{mesh.name}» في Blender 5.3...")
-            subprocess.run(
+            blender_result = _run_guarded_blender(
                 [str(BLENDER_EXE), "-b", "--python", str(script_path)],
-                capture_output=True, text=True, timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                owner=f"studio_job_runner:mesh_cleanup:{asset_id}",
+                timeout_sec=180,
             )
+            if blender_result.returncode != 0:
+                raise RuntimeError(
+                    "فشل Blender أثناء تنظيف المجسم: "
+                    + (blender_result.stderr or blender_result.stdout or "unknown error")[-600:]
+                )
             if not out_glb.is_file() or out_glb.stat().st_size < 100:
                 raise RuntimeError("فشل تصدير المجسم المنظّف من Blender.")
             after_png = out_dir / f"{out_glb.stem}_preview.png"
@@ -523,11 +585,16 @@ def start_auto_rigify_job(asset_id: str) -> dict[str, Any]:
             script_path = out_dir / "rig.py"
             script_path.write_text(script, encoding="utf-8")
             _update_job(job_id, progress=50, stage_ar=f"جاري تركيب الهيكل العظمي (Rigify) على «{mesh.name}»...")
-            subprocess.run(
+            blender_result = _run_guarded_blender(
                 [str(BLENDER_EXE), "-b", "--python", str(script_path)],
-                capture_output=True, text=True, timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                owner=f"studio_job_runner:rigging:{asset_id}",
+                timeout_sec=180,
             )
+            if blender_result.returncode != 0:
+                raise RuntimeError(
+                    "فشل Blender أثناء تركيب الهيكل العظمي: "
+                    + (blender_result.stderr or blender_result.stdout or "unknown error")[-600:]
+                )
             if not out_glb.is_file() or out_glb.stat().st_size < 100:
                 raise RuntimeError("فشل تصدير الشخصية المريّجة من Blender.")
             after_png = out_dir / f"{out_glb.stem}_preview.png"
@@ -882,6 +949,28 @@ def _list_local_checkpoints() -> list[str]:
     )
 
 
+
+def _run_guarded_comfy_prompt(
+    job_id: str,
+    prompt_graph: dict[str, Any],
+    out_dir: Path,
+    *,
+    owner: str,
+    timeout_sec: int = 900,
+    free_before: bool = False,
+) -> list[dict[str, Any]]:
+    """Queue and await one ComfyUI workload while holding the shared GPU lock."""
+    from tools.gpu_guard import comfy_free, gpu_job
+
+    with gpu_job(owner=owner, uses_comfyui=True):
+        if free_before:
+            cleanup = comfy_free()
+            if not cleanup.get("ok"):
+                raise RuntimeError(f"ComfyUI VRAM cleanup failed before workload: {cleanup}")
+        prompt_id = _comfy_queue_prompt(prompt_graph)
+        return _comfy_poll_until_done(job_id, prompt_id, out_dir, timeout_sec=timeout_sec)
+
+
 # ---------------------------------------------------------------------------
 # 1. Image Generation (Direct ComfyUI API + Save to Library optional)
 # ---------------------------------------------------------------------------
@@ -944,8 +1033,13 @@ def start_image_gen_job(prompt_text: str, negative_text: str = "", width: int = 
                 "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"studio_{job_id}", "images": ["6", 0]}},
             }
             _update_job(job_id, progress=15, stage_ar=f"تم إرسال الطلب إلى ComfyUI ({ckpt})...")
-            pid = _comfy_queue_prompt(graph)
-            outputs = _comfy_poll_until_done(job_id, pid, out_dir, timeout_sec=300)
+            outputs = _run_guarded_comfy_prompt(
+                job_id,
+                graph,
+                out_dir,
+                owner=f"studio_job_runner:image_gen:{job_id}",
+                timeout_sec=300,
+            )
             _update_job(job_id, status="done", progress=100, stage_ar="اكتمل توليد الصورة بنجاح!", outputs=outputs)
         except Exception as exc:
             _update_job(job_id, status="error", progress=100, stage_ar=f"حدث خطأ: {exc}", error=str(exc))
@@ -1030,8 +1124,6 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
             if image_b64:
                 img_path = _decode_b64_file(image_b64, image_name or "ref.png", out_dir)
             elif style_prompt.strip() and _list_local_checkpoints():
-                from tools.gpu_guard import comfy_free
-                comfy_free()
                 _update_job(
                     job_id,
                     progress=15,
@@ -1052,13 +1144,18 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                     "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
                     "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"ref_{job_id}", "images": ["6", 0]}},
                 }
-                sd_pid = _comfy_queue_prompt(sd_graph)
-                sd_outs = _comfy_poll_until_done(job_id, sd_pid, out_dir, timeout_sec=240)
+                sd_outs = _run_guarded_comfy_prompt(
+                    job_id,
+                    sd_graph,
+                    out_dir,
+                    owner=f"studio_job_runner:pbr_reference:{job_id}",
+                    timeout_sec=240,
+                    free_before=True,
+                )
                 if not sd_outs:
                     raise RuntimeError("فشل توليد الصورة المرجعية قبل الإكساء.")
                 img_path = Path(sd_outs[0]["local_path"])
-                # Free SDXL Turbo from VRAM cleanly before Hunyuan3D-2.1 loads!
-                comfy_free()
+                # The guarded ComfyUI context already unloads models before releasing the GPU lock.
                 time.sleep(1.5)
             elif asset_info and asset_info["preview"]:
                 img_path = asset_info["preview"]
@@ -1097,8 +1194,13 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                 seed=int(time.time()) % 100000,
             )
             _update_job(job_id, progress=30, stage_ar="جاري تنفيذ الإكساء (Hunyuan3D-2.1) داخل ComfyUI...")
-            pid = _comfy_queue_prompt(graph)
-            outputs = _comfy_poll_until_done(job_id, pid, out_dir, timeout_sec=900)
+            outputs = _run_guarded_comfy_prompt(
+                job_id,
+                graph,
+                out_dir,
+                owner=f"studio_job_runner:pbr_paint:{job_id}",
+                timeout_sec=900,
+            )
 
             # Also pick up exported GLB from ComfyUI/output if Hy3D21ExportMesh wrote directly to disk
             if not outputs:

@@ -40,6 +40,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from agents.subagents import build_3d_team_subagents
+from tools.agent_model_runtime import (
+    parse_model_reference,
+    require_provider_runtime,
+    resolve_3d_station_model,
+    resolve_3d_team_routing,
+)
 from tools.compliance_gate import GATE_FUNCTION_TEXT, audit_all_agents_and_quarantine
 from tools.pbr_tools import (
     commit_3d_asset_result,
@@ -106,7 +112,11 @@ def _load_config() -> dict[str, Any]:
 
 
 def _resolve_base_url(cfg: dict[str, Any]) -> str:
-    """Use Hybrid AI Gateway (8788) when active; fallback to config base_url."""
+    """Resolve the shared provider route; explicit affinity never falls back around Gateway."""
+    routing = resolve_3d_team_routing(cfg)
+    if routing["requires_gateway"]:
+        require_provider_runtime(routing)
+        return routing["base_url"]
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.3)
         if s.connect_ex(("127.0.0.1", 8788)) == 0:
@@ -127,6 +137,13 @@ def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) ->
         raise ValueError(f"Unknown station: {station_name}")
     cfg = cfg or _load_config()
     spec = STATION_SPECS[station_name]
+    selected_model, routing = resolve_3d_station_model(station_name, cfg)
+    if routing["requires_gateway"]:
+        selected_ref = parse_model_reference(selected_model)
+        require_provider_runtime(
+            routing,
+            selections=[selected_ref] if selected_ref else [],
+        )
     bw = cfg["mcp_servers"]["blenderwright"]
     env = dict(bw.get("env") or {})
     env["BLENDERWRIGHT_TOOLSETS"] = spec["toolsets"]
@@ -145,8 +162,8 @@ def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) ->
         f"Persona reference ({spec['persona_file'].name}):\n{persona_excerpt}\n"
     )
     agent_config = LocalOpenAIAgentConfig(
-        model=cfg["models"]["supervisor_model"],
-        base_url=_resolve_base_url(cfg),
+        model=selected_model,
+        base_url=routing["base_url"] if routing["requires_gateway"] else _resolve_base_url(cfg),
         system_instructions=system_instructions,
         capabilities=types.CapabilitiesConfig(
             file_reads=True,
@@ -174,6 +191,9 @@ def build_3d_factory_agent(cfg: dict[str, Any] | None = None) -> Agent:
         args=bw.get("args", []),
         env=bw.get("env"),
     )
+    routing = resolve_3d_team_routing(cfg)
+    if routing["requires_gateway"]:
+        require_provider_runtime(routing)
     subagents = build_3d_team_subagents(cfg)
     model_cfg = cfg["models"]
     paths = cfg["paths"]
@@ -185,8 +205,8 @@ def build_3d_factory_agent(cfg: dict[str, Any] | None = None) -> Agent:
         "Coordinate the 4 stations via Hybrid AI Gateway (8788) and blenderwright (9876).\n"
     )
     agent_config = LocalOpenAIAgentConfig(
-        model=model_cfg["supervisor_model"],
-        base_url=_resolve_base_url(cfg),
+        model=routing["coordinator_model"],
+        base_url=routing["base_url"] if routing["requires_gateway"] else _resolve_base_url(cfg),
         system_instructions=system_instructions,
         capabilities=types.CapabilitiesConfig(
             file_reads=True,
@@ -232,6 +252,7 @@ async def run_station_once(
 ) -> dict[str, Any]:
     cfg = cfg or _load_config()
     t3d = cfg.get("team_3d_settings", {})
+    selected_model, _routing = resolve_3d_station_model(station_name, cfg)
     agent = build_station_agent(station_name, cfg)
     retry_note = f"\nCRITICAL RETRY FIX REQUIRED from Vision QA: {retry_feedback}" if retry_feedback else ""
     station_directives = {
@@ -262,7 +283,10 @@ async def run_station_once(
             "vision_verdict=<PASS or REJECT>, notes=<reason>, rebuild_gallery=True). Log verified result via record_subagent_memory."
         ),
     }
-    print(f"[3D_TEAM] Asset={item['name']} | Station={station_name}", flush=True)
+    print(
+        f"[3D_TEAM] Asset={item['name']} | Station={station_name} | Model={selected_model}",
+        flush=True,
+    )
     async with agent:
         prompt = (
             f"Single-Asset Station '{station_name}' for asset: {json.dumps(item, ensure_ascii=False)}.\n"
@@ -285,6 +309,7 @@ async def run_station_once(
         "asset_id": item["asset_id"],
         "asset_name": item["name"],
         "station": station_name,
+        "model": selected_model,
         "status": "OK",
         "preview_png": targets["preview_png"],
         "out_blend": targets["out_blend"],

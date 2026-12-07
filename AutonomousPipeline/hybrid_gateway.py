@@ -5,9 +5,10 @@ verification-before-completion
 NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
 
 Single OpenAI-compatible /v1 + /v1/route entry point unifying:
-- Local Ollama (11434)
+- LocalAI (8080) and Ollama (11434)
 - Cloud providers (OpenRouter, NVIDIA NIM, plus Hermes CloudProviderPool from ai_router.py)
-- Automatic provider failover with bounded timeout & retry
+- Automatic provider failover for unqualified models
+- Exact LocalAI/Ollama affinity for provider-qualified models (no cross-provider fallback)
 - Per-provider cooldown (>= 15s for cloud providers) and 10-min circuit breaker
 - Request deduplication cache (prevents redundant identical LLM calls)
 - gpu.lock awareness and structured JSONL routing audit
@@ -28,6 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from tools.agent_model_runtime import parse_model_reference
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 PIPE_DIR = Path(r"G:\Games-dev\Assets\_Pipeline")
@@ -236,8 +239,44 @@ class HybridRouteController:
         dedup_key: str,
         request_fn: Any,
     ) -> tuple[int, bytes, str]:
-        raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
+        requested_model = str(payload.get("model", "") or "")
+        try:
+            pinned = parse_model_reference(requested_model)
+        except ValueError as exc:
+            error = {"error": "INVALID_MODEL_ROUTE", "detail": str(exc)}
+            return 400, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
+
+        forwarded_payload = payload
+        if pinned:
+            # Provider-qualified requests are pinned to one exact upstream. The
+            # prefix is gateway metadata and must not be sent to LocalAI/Ollama.
+            forwarded_payload = dict(payload)
+            forwarded_payload["model"] = pinned["model_id"]
+            required_upstream = {
+                "localai": "localai_ram",
+                "ollama": "ollama_local",
+            }[pinned["provider"]]
+            eligible = self.pick_candidates(has_tools=bool(payload.get("tools")))
+            candidates = [
+                upstream for upstream in eligible
+                if upstream.get("name") == required_upstream
+            ]
+            if not candidates:
+                error = {
+                    "error": "PINNED_PROVIDER_UNAVAILABLE",
+                    "provider": pinned["provider"],
+                    "model": pinned["model_id"],
+                    "detail": (
+                        "The selected provider is unavailable, in cooldown, or blocked "
+                        "by the GPU resource lock. No cross-provider fallback was attempted."
+                    ),
+                }
+                return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
+            candidates = candidates[:1]
+        else:
+            candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
+
+        raw_body = json.dumps(forwarded_payload, ensure_ascii=False).encode("utf-8")
         if not candidates:
             error = {
                 "error": "NO_ELIGIBLE_UPSTREAM",
@@ -264,30 +303,30 @@ class HybridRouteController:
             t0 = time.time()
             try:
                 if request_fn is not None:
-                    code, resp_bytes = request_fn(upstream, payload, timeout_sec)
+                    code, resp_bytes = request_fn(upstream, forwarded_payload, timeout_sec)
                 else:
                     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                         resp_bytes = resp.read()
                         code = resp.status
                 if 200 <= code < 300:
                     self.record_success(upstream["name"])
-                    _log_route(upstream["name"], str(payload.get("model", "")), code, int((time.time() - t0) * 1000))
+                    _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
                     if dedup_key:
                         self.store_cached_response(dedup_key, code, resp_bytes, upstream["name"])
                     return code, resp_bytes, upstream["name"]
                 self.record_failure(upstream["name"])
-                _log_route(upstream["name"], str(payload.get("model", "")), code, int((time.time() - t0) * 1000))
+                _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
                 last_code, last_body = code, resp_bytes
             except urllib.error.HTTPError as err:
                 err_body = err.read()
                 self.record_failure(upstream["name"])
-                _log_route(upstream["name"], str(payload.get("model", "")), err.code, int((time.time() - t0) * 1000))
+                _log_route(upstream["name"], requested_model, err.code, int((time.time() - t0) * 1000))
                 last_code, last_body = err.code, err_body
                 if 400 <= err.code < 500 and err.code != 429:
                     break  # client error; do not retry across providers
             except Exception as exc:
                 self.record_failure(upstream["name"])
-                _log_route(upstream["name"], str(payload.get("model", "")), 502, int((time.time() - t0) * 1000))
+                _log_route(upstream["name"], requested_model, 502, int((time.time() - t0) * 1000))
                 last_code = 502
                 last_body = json.dumps({"error": f"{upstream['name']}: {exc}"}).encode("utf-8")
 

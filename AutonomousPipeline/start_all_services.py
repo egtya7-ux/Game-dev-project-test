@@ -39,11 +39,19 @@ COMFY_PY = COMFY_ROOT / ".venv" / "Scripts" / "python.exe"
 LOG_FILE = PROJECT_ROOT / "logs" / "boot_launcher.log"
 COMFY_LOG = PROJECT_ROOT / "logs" / "comfyui_launcher.log"
 OWNED_PIDS_FILE = PROJECT_ROOT / "logs" / "studio_owned_pids.json"
+OWNED_PROCESS_META_FILE = PROJECT_ROOT / "logs" / "studio_owned_processes.json"
 
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tools.compliance_gate import audit_all_agents_and_quarantine  # noqa: E402
+from tools.process_ownership import (
+    ProcessOwnershipRegistry,
+    process_identity_matches,
+    query_windows_process_identity,
+)
+
+_PROCESS_OWNERSHIP = ProcessOwnershipRegistry(PROJECT_ROOT)
 
 
 def _log(msg: str) -> None:
@@ -70,10 +78,42 @@ def _save_owned_pids(pids: dict[str, int]) -> None:
     OWNED_PIDS_FILE.write_text(json.dumps(pids, indent=2), encoding="utf-8")
 
 
+def _load_owned_processes() -> dict[str, dict[str, Any]]:
+    """Read this launcher's namespace from the shared ownership registry."""
+    try:
+        return _PROCESS_OWNERSHIP.read_owner("launcher")
+    except Exception:
+        # Corrupt or unavailable ownership state is never treated as kill authority.
+        return {}
+
+
+def _save_owned_processes(records: dict[str, dict[str, Any]]) -> None:
+    """Replace only the launcher namespace; other owners remain isolated."""
+    _PROCESS_OWNERSHIP.replace_owner("launcher", records)
+
+
+def _query_process_identity(pid: int) -> dict[str, Any] | None:
+    return query_windows_process_identity(pid)
+
+
+def _owned_process_is_current(service_id: str, pid: int) -> bool:
+    """Fail closed unless all current identity fields match this launcher's record."""
+    record = _load_owned_processes().get(service_id)
+    current = _query_process_identity(pid)
+    return process_identity_matches(record, current, expected_pid=pid)
+
+
 def _record_owned_pid(service_id: str, pid: int) -> None:
     pids = _load_owned_pids()
     pids[service_id] = int(pid)
     _save_owned_pids(pids)
+
+    identity = _query_process_identity(pid)
+    try:
+        _PROCESS_OWNERSHIP.record_process("launcher", service_id, int(pid), identity)
+    except Exception as exc:
+        # Startup may continue, but this process will not be eligible for automatic shutdown.
+        _log(f"WARNING: could not persist ownership for {service_id} PID={pid}: {exc}")
 
 
 def _port_open(port: int) -> bool:
@@ -130,6 +170,35 @@ def _wait_ready(url: str, timeout_sec: float = 10.0) -> bool:
     return False
 
 
+def _wait_process(match: str, timeout_sec: float = 8.0) -> bool:
+    """Wait until a named background service process is visible."""
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        if _proc_running(match):
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def _summarize_readiness(checks: dict[str, bool]) -> dict[str, Any]:
+    """Return a deterministic startup result; every supplied check is required."""
+    failed = [name for name, ready in checks.items() if not ready]
+    return {"ok": not failed, "failed": failed, "checks": dict(checks)}
+
+
+def _watchdog_manual_approval_guard_present() -> bool:
+    """Only launch the Inbox Watchdog when its monitor/approval policy is present."""
+    policy_path = PROJECT_ROOT / "tools" / "inbox_policy.py"
+    watchdog_path = ASSETS_PIPE / "watchdog_inbox.py"
+    try:
+        if not policy_path.is_file() or not watchdog_path.is_file():
+            return False
+        source = watchdog_path.read_text(encoding="utf-8", errors="replace")
+        return "from tools.inbox_policy import inbox_auto_processing_enabled" in source
+    except OSError:
+        return False
+
+
 def _spawn_silent(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, log_path: Path | None = None) -> int:
     flags = (
         getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -149,7 +218,7 @@ def _spawn_silent(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, 
 def ensure_txtai_search_service() -> dict[str, object]:
     """Start CPU-only persistent txtai search service (8789) if not already running (idempotent, no duplicates)."""
     if _port_open(8789) or _proc_running("txtai_search_service.py"):
-        ready = _http_healthy("http://127.0.0.1:8789/health", timeout=1.0)
+        ready = _wait_ready("http://127.0.0.1:8789/health", timeout_sec=12.0)
         _log(f"Persistent txtai Search Service (8789) already running (ready={ready}).")
         return {"started": False, "already_running": True, "ready": ready, "device": "cpu"}
     py_txtai = str(COMFY_PYW if COMFY_PYW.exists() else COMFY_PY)
@@ -158,7 +227,9 @@ def ensure_txtai_search_service() -> dict[str, object]:
     pid = _spawn_silent([py_txtai, str(PROJECT_ROOT / "tools" / "txtai_search_service.py")], PROJECT_ROOT, env=env)
     _record_owned_pid("txtai_search", pid)
     _log(f"Started Persistent CPU txtai Search Service (8789) PID={pid}")
-    return {"started": True, "already_running": False, "pid": pid, "device": "cpu"}
+    ready = _wait_ready("http://127.0.0.1:8789/health", timeout_sec=20.0)
+    _log(f"Persistent txtai Search Service readiness: {ready}")
+    return {"started": True, "already_running": False, "pid": pid, "ready": ready, "device": "cpu"}
 
 
 def start_comfyui_managed() -> dict[str, Any]:
@@ -191,13 +262,14 @@ def stop_comfyui_managed() -> dict[str, Any]:
     if not _port_open(8188):
         pids.pop("comfyui_api", None)
         _save_owned_pids(pids)
+        _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
         return {"ok": True, "stopped": False, "message": "ComfyUI متوقف بالفعل."}
-    if not pid or not _pid_alive(pid):
+    if not pid or not _pid_alive(pid) or not _owned_process_is_current("comfyui_api", pid):
         return {
             "ok": False,
             "stopped": False,
             "owned": False,
-            "message": "تم تشغيل ComfyUI من خارج لوحة التحكم (عملية مملوكة للمستخدم)، لذلك لن يتم إغلاقه تلقائياً حفاظاً على عملك.",
+            "message": "تعذّر إثبات هوية عملية ComfyUI المسجلة؛ لن يتم إيقافها حفاظاً على عمليات المستخدم.",
         }
     try:
         req = urllib.request.Request(
@@ -209,14 +281,24 @@ def stop_comfyui_managed() -> dict[str, Any]:
         urllib.request.urlopen(req, timeout=4).read()
     except Exception:
         pass
-    subprocess.run(
-        ["taskkill", "/PID", str(pid), "/T", "/F"],
-        capture_output=True,
-        timeout=8,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-    )
+    if not _owned_process_is_current("comfyui_api", pid):
+        return {"ok": False, "stopped": False, "owned": False,
+                "message": "تغيّرت هوية عملية ComfyUI قبل الإيقاف؛ تم الإلغاء."}
+    try:
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F"],
+            capture_output=True,
+            timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        )
+    except Exception as exc:
+        return {"ok": False, "stopped": False, "owned": True, "pid": pid, "message": str(exc)}
+    if proc.returncode != 0:
+        return {"ok": False, "stopped": False, "owned": True, "pid": pid,
+                "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف ComfyUI."}
     pids.pop("comfyui_api", None)
     _save_owned_pids(pids)
+    _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
     _log(f"Stopped studio-owned ComfyUI PID={pid}")
     return {"ok": True, "stopped": True, "pid": pid, "message": "تم إيقاف ComfyUI وتفريغ الذاكرة بأمان."}
 
@@ -272,22 +354,38 @@ def stop_service_by_id(service_id: str) -> dict[str, Any]:
         "ollama": 11434,
     }
     pids = _load_owned_pids()
-    pid = pids.get(service_id) or pids.get(f"{service_id}_search")
+    pid_key = service_id if service_id in pids else f"{service_id}_search"
+    pid = pids.get(pid_key)
     port = port_map.get(service_id)
     if port and not _port_open(port):
-        pids.pop(service_id, None)
-        _save_owned_pids(pids)
+        if pid and not _pid_alive(pid):
+            pids.pop(pid_key, None)
+            _save_owned_pids(pids)
+            _PROCESS_OWNERSHIP.remove_process("launcher", pid_key, expected_pid=pid)
         return {"ok": True, "stopped": False, "message": "الخدمة متوقفة بالفعل."}
     if pid and _pid_alive(pid):
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
+        if not _owned_process_is_current(pid_key, pid):
+            return {
+                "ok": False, "stopped": False, "owned": False, "pid": pid,
+                "message": "تعذّر التحقق من هوية العملية المسجلة؛ لم يتم إيقاف أي عملية.",
+            }
+        # Re-read identity immediately before issuing the PID-scoped termination.
+        if not _owned_process_is_current(pid_key, pid):
+            return {"ok": False, "stopped": False, "owned": False, "pid": pid,
+                    "message": "تغيّرت هوية العملية قبل الإيقاف؛ تم الإلغاء حفاظاً على السلامة."}
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F"],
             capture_output=True,
             timeout=8,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
         )
-        pids.pop(service_id, None)
+        if proc.returncode != 0:
+            return {"ok": False, "stopped": False, "owned": True, "pid": pid,
+                    "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف العملية."}
+        pids.pop(pid_key, None)
         _save_owned_pids(pids)
-        _log(f"Stopped service {service_id} PID={pid}")
+        _PROCESS_OWNERSHIP.remove_process("launcher", pid_key, expected_pid=pid)
+        _log(f"Stopped verified service {service_id} PID={pid}")
         return {"ok": True, "stopped": True, "pid": pid, "message": f"تم إيقاف {service_id} بنجاح."}
     return {"ok": False, "stopped": False, "message": "تم تشغيل هذه الخدمة من خارج لوحة التحكم؛ أغلقها من نافذتها مباشرة."}
 
@@ -346,19 +444,37 @@ def stop_all_owned_services() -> dict[str, Any]:
     """Safely stop ONLY processes recorded in studio_owned_pids.json (never touches Unity/Blender/user apps)."""
     pids = _load_owned_pids()
     stopped: list[str] = []
+    skipped: list[str] = []
     for svc, pid in list(pids.items()):
-        if _pid_alive(pid):
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
+        if not _pid_alive(pid):
+            pids.pop(svc, None)
+            _PROCESS_OWNERSHIP.remove_process("launcher", svc, expected_pid=pid)
+            continue
+        if not _owned_process_is_current(svc, pid):
+            skipped.append(f"{svc}:{pid}:identity_unverified")
+            continue
+        if not _owned_process_is_current(svc, pid):
+            skipped.append(f"{svc}:{pid}:identity_changed_before_stop")
+            continue
+        try:
+            proc = subprocess.run(
+                ["taskkill", "/PID", str(pid), "/F"],
                 capture_output=True,
                 timeout=8,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
             )
-            stopped.append(f"{svc}:{pid}")
+        except Exception as exc:
+            skipped.append(f"{svc}:{pid}:stop_error:{type(exc).__name__}")
+            continue
+        if proc.returncode != 0:
+            skipped.append(f"{svc}:{pid}:taskkill_failed")
+            continue
+        stopped.append(f"{svc}:{pid}")
         pids.pop(svc, None)
+        _PROCESS_OWNERSHIP.remove_process("launcher", svc, expected_pid=pid)
     _save_owned_pids(pids)
-    _log(f"Safe shutdown completed for owned services: {stopped}")
-    return {"ok": True, "stopped": stopped}
+    _log(f"Safe shutdown completed; stopped={stopped}; skipped={skipped}")
+    return {"ok": not skipped, "stopped": stopped, "skipped": skipped}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -402,14 +518,20 @@ def main(argv: list[str] | None = None) -> int:
     else:
         _log("Gallery Server (8765) already listening.")
 
-    ensure_txtai_search_service()
+    txtai_result = ensure_txtai_search_service()
 
-    if not _proc_running("watchdog_inbox.py"):
-        pid = _spawn_silent([py_sys, str(ASSETS_PIPE / "watchdog_inbox.py")], ASSETS_PIPE)
-        _record_owned_pid("watchdog_inbox", pid)
-        _log(f"Started Inbox Watchdog PID={pid}")
+    if _watchdog_manual_approval_guard_present():
+        if not _proc_running("watchdog_inbox.py"):
+            pid = _spawn_silent([py_sys, str(ASSETS_PIPE / "watchdog_inbox.py")], ASSETS_PIPE)
+            _record_owned_pid("watchdog_inbox", pid)
+            _log(f"Started Inbox Watchdog (manual-approval policy present) PID={pid}")
+        else:
+            _log("Inbox Watchdog already running (manual-approval policy present).")
     else:
-        _log("Inbox Watchdog already running.")
+        _log(
+            "SAFETY: Inbox Watchdog was not started because its monitor/approval guard is missing. "
+            "Apply the Inbox manual-approval change before enabling this service."
+        )
 
     if not _proc_running("AutonomousPipeline\\supervisor.py"):
         pid = _spawn_silent([py_sdk, str(PROJECT_ROOT / "supervisor.py"), "--daemon"], PROJECT_ROOT)
@@ -418,14 +540,34 @@ def main(argv: list[str] | None = None) -> int:
     else:
         _log("AutonomousPipeline Supervisor already running.")
 
+    checks = {
+        "control_center": _wait_ready("http://127.0.0.1:8787/api/status", timeout_sec=15.0),
+        "hybrid_gateway": _wait_ready("http://127.0.0.1:8788/health", timeout_sec=15.0),
+        "gallery": _wait_ready("http://127.0.0.1:8765/GALLERY.html", timeout_sec=15.0),
+        "txtai_search": bool(txtai_result.get("ready")) or _wait_ready(
+            "http://127.0.0.1:8789/health", timeout_sec=10.0
+        ),
+        "supervisor": _wait_process("AutonomousPipeline\\supervisor.py", timeout_sec=8.0),
+    }
+    if _watchdog_manual_approval_guard_present():
+        checks["watchdog_inbox"] = _wait_process("watchdog_inbox.py", timeout_sec=8.0)
+    else:
+        _log("NOTICE: Inbox Watchdog remains disabled until its manual-approval guard is installed.")
+
     if args.with_comfyui:
         c_res = start_comfyui_managed()
         _log(f"ComfyUI startup result: {c_res}")
+        checks["comfyui"] = bool(c_res.get("ok")) and _wait_ready(
+            "http://127.0.0.1:8188/system_stats", timeout_sec=45.0
+        )
 
-    cc_ready = _wait_ready("http://127.0.0.1:8787/api/status", timeout_sec=10.0)
-    gal_ready = _wait_ready("http://127.0.0.1:8765/GALLERY.html", timeout_sec=10.0)
-    _log(f"Readiness check: ControlCenter={cc_ready} | Gallery={gal_ready}")
-    return 0 if cc_ready else 1
+    readiness = _summarize_readiness(checks)
+    _log(f"Startup readiness: {json.dumps(readiness, ensure_ascii=False)}")
+    if not readiness["ok"]:
+        _log("ERROR: One or more required services did not become ready; dashboard success is not reported.")
+        return 1
+    _log("PASS: All required studio services reached their readiness conditions.")
+    return 0
 
 
 if __name__ == "__main__":
