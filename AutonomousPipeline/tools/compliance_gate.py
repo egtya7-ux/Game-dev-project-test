@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tools.mcp_access_policy import audit_mcp_access_policy
+
 IRON_LAW_TEXT = "NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE"
 
 GATE_FUNCTION_TEXT = """NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
@@ -29,9 +31,6 @@ REQUIRED_SKILLS = (
     "agent-tool-builder",
     "ai-agent-tool-routing",
 )
-
-from tools.mcp_access_policy import audit_mcp_access_policy
-
 
 QUARANTINED_LEGACY_NAMES = {
     "autonomous_studio_daemon.py",
