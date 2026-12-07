@@ -41,6 +41,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from agents.subagents import build_3d_team_subagents
 from tools.compliance_gate import GATE_FUNCTION_TEXT, audit_all_agents_and_quarantine
+from tools.mcp_access_policy import resolve_role_mcp_server
 from tools.pbr_tools import (
     commit_3d_asset_result,
     find_matching_pbr_materials,
@@ -54,7 +55,6 @@ from tools.studio_tools import get_studio_health, update_work_log
 STATION_SPECS: dict[str, dict[str, Any]] = {
     "mesh_uv_inspector": {
         "persona_file": GAME_STUDIO_AGENTS / "technical-artist.md",
-        "toolsets": "scene,file_ops,mesh_quality,uv",
         "prompts": "imported_mesh_cleanup, scale_reference_guide, topology_best_practices, scene_cleanup",
         "tools": [get_next_relink_or_qa_batch, record_subagent_memory],
         "skills_paths": [
@@ -64,7 +64,6 @@ STATION_SPECS: dict[str, dict[str, Any]] = {
     },
     "pbr_material_artist": {
         "persona_file": GAME_STUDIO_AGENTS / "technical-artist.md",
-        "toolsets": "scene,materials,baking,file_ops",
         "prompts": "material_workflow_guide, blender_best_practices",
         "tools": [inspect_asset_and_plan_materials, find_matching_pbr_materials, record_subagent_memory],
         "skills_paths": [
@@ -74,7 +73,6 @@ STATION_SPECS: dict[str, dict[str, Any]] = {
     },
     "lookdev_photographer": {
         "persona_file": GAME_STUDIO_AGENTS / "art-director.md",
-        "toolsets": "scene,lighting,camera,rendering,render_settings",
         "prompts": "product_shot_setup, studio_lighting_setup, lighting_principles, animation_turntable",
         "tools": [get_studio_health, record_subagent_memory],
         "skills_paths": [
@@ -84,7 +82,6 @@ STATION_SPECS: dict[str, dict[str, Any]] = {
     },
     "visual_qa_judge": {
         "persona_file": GAME_STUDIO_AGENTS / "qa-lead.md",
-        "toolsets": "screenshot",
         "prompts": "auto_critique_workflow",
         "tools": [
             inspect_render_with_vision_model,
@@ -127,19 +124,18 @@ def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) ->
         raise ValueError(f"Unknown station: {station_name}")
     cfg = cfg or _load_config()
     spec = STATION_SPECS[station_name]
-    bw = cfg["mcp_servers"]["blenderwright"]
-    env = dict(bw.get("env") or {})
-    env["BLENDERWRIGHT_TOOLSETS"] = spec["toolsets"]
+    mcp_spec = resolve_role_mcp_server(station_name, cfg)
     mcp_server = types.McpStdioServer(
-        name=bw["name"],
-        command=bw["command"],
-        args=["--toolsets", spec["toolsets"]],
-        env=env,
+        name=mcp_spec["name"],
+        command=mcp_spec["command"],
+        args=mcp_spec["args"],
+        env=mcp_spec["env"],
     )
     persona_excerpt = _load_persona_excerpt(spec["persona_file"])
     system_instructions = (
         f"You are Station '{station_name}' of the Games-dev 3D Factory.\n"
         f"Native blenderwright prompts to follow: {spec['prompts']}.\n"
+        f"Authorized MCP toolsets for this role: {','.join(mcp_spec['toolsets'])}. Do not attempt other toolsets.\n"
         "NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE\n"
         f"{GATE_FUNCTION_TEXT}\n"
         f"Persona reference ({spec['persona_file'].name}):\n{persona_excerpt}\n"
@@ -167,12 +163,12 @@ def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) ->
 def build_3d_factory_agent(cfg: dict[str, Any] | None = None) -> Agent:
     """Build the full 3D Factory Coordinator Agent (kept for coordinator & tests)."""
     cfg = cfg or _load_config()
-    bw = cfg["mcp_servers"]["blenderwright"]
+    mcp_spec = resolve_role_mcp_server("3d_factory_coordinator", cfg)
     mcp_server = types.McpStdioServer(
-        name=bw["name"],
-        command=bw["command"],
-        args=bw.get("args", []),
-        env=bw.get("env"),
+        name=mcp_spec["name"],
+        command=mcp_spec["command"],
+        args=mcp_spec["args"],
+        env=mcp_spec["env"],
     )
     subagents = build_3d_team_subagents(cfg)
     model_cfg = cfg["models"]
