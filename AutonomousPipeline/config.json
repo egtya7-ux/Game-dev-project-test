@@ -56,6 +56,41 @@
       }
     }
   },
+  "mcp_access_policy": {
+    "supervisor": {
+      "enabled": false,
+      "reason": "Supervisor uses bounded Python tools and does not need direct Blender MCP access."
+    },
+    "3d_factory_coordinator": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": [
+        "scene", "file_ops", "mesh_quality", "uv",
+        "materials", "baking", "lighting", "camera",
+        "rendering", "render_settings", "screenshot"
+      ]
+    },
+    "mesh_uv_inspector": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": ["scene", "file_ops", "mesh_quality", "uv"]
+    },
+    "pbr_material_artist": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": ["scene", "materials", "baking", "file_ops"]
+    },
+    "lookdev_photographer": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": ["scene", "lighting", "camera", "rendering", "render_settings"]
+    },
+    "visual_qa_judge": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": ["screenshot"]
+    }
+  },
   "subagents": [
     {
       "name": "inbox_curator",
