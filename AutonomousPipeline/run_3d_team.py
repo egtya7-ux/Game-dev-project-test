@@ -105,6 +105,22 @@ def _load_config() -> dict[str, Any]:
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 
 
+def _resolve_station_model(station_name: str, cfg: dict[str, Any]) -> str:
+    """Resolve the configured model for a 3D station, falling back to the supervisor model."""
+    for station_cfg in cfg.get("team_3d_subagents", []):
+        if station_cfg.get("name") == station_name:
+            selected = str(station_cfg.get("model") or "").strip()
+            if selected:
+                return selected
+
+    fallback = str(cfg.get("models", {}).get("supervisor_model") or "").strip()
+    if not fallback:
+        raise ValueError(
+            f"No model configured for station '{station_name}' and no models.supervisor_model fallback."
+        )
+    return fallback
+
+
 def _resolve_base_url(cfg: dict[str, Any]) -> str:
     """Use Hybrid AI Gateway (8788) when active; fallback to config base_url."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -145,7 +161,7 @@ def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) ->
         f"Persona reference ({spec['persona_file'].name}):\n{persona_excerpt}\n"
     )
     agent_config = LocalOpenAIAgentConfig(
-        model=cfg["models"]["supervisor_model"],
+        model=_resolve_station_model(station_name, cfg),
         base_url=_resolve_base_url(cfg),
         system_instructions=system_instructions,
         capabilities=types.CapabilitiesConfig(
