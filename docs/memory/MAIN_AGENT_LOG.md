@@ -154,3 +154,14 @@
     - **Universal GLB Compatibility & MaskMap Fixes:** Switched `gltf-transform optimize` to `--compress false` (standard glTF 2.0 compatible with Windows 3D Viewer, Blender 5.3, F3D, and Unity), fixed `URP MaskMap` dimensions and missing-map validation (`512×512`), and verified Blender 5.3 cleanup/smooth/Smart UV (`kz2_btb_hgh_assault`, `216 KB` F3D preview).
     - **Restored `274/274` Free ComfyUI Templates (`0` missing, `458` paid APIs removed):** Served all original animated WebP previews, `95` interactive before/after pairs (`80` `compareSlider`, `14` `hoverDissolve`), `6` inline `.mp3` audio players, and generalized Model Selector (`/api/models/catalog` across 6 categories with Accuracy, Est. Time, and Hardware stats).
     - **Known Pending Polish (Honest Status):** Default PBR Paint style prompt needs asset-aware multi-material auto-description + Image-to-Image reference preview before starting 4–5 min Hunyuan3D paint; `Tools/UniRig` cloned (requires isolated Linux/CUDA `flash_attn` build if full neural auto-rigging is pursued later).
+
+
+---
+
+## 2026-12-07 — 3D Station Model Configuration Routing (Review Branch)
+
+- **Status:** `IN_PROGRESS / REVIEW_REQUIRED` — implementation staged on `fix/3d-station-configured-models`; not merged to `main`.
+- **Changes:** `build_station_agent()` now resolves the model from the matching `team_3d_subagents[].model` entry; supervisor-model fallback is used only when a station-specific value is absent. Effective model is included in station output and dry-run summary. Two focused regression tests were added.
+- **Evidence:** Source diff and test source are present on the review branch; `SYSTEM_TOOLS_INDEX.md` and `CHANGELOG.md` updated.
+- **Verification boundary:** Tests and live model requests were not executed. This confirms configuration selection in source only, not that a selected model is installed or supported by the currently selected provider.
+- **Next dependency:** A provider/model capability registry is still required to validate model availability and route each actual model ID to a compatible LocalAI, Ollama, or cloud endpoint.
