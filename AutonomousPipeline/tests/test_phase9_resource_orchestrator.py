@@ -108,6 +108,42 @@ class TestResourceOrchestrator(unittest.TestCase):
         )
         self.assertTrue(opted_in["ok"])
 
+    def test_blender_qa_certification_profile_enforces_resource_gates(self) -> None:
+        profile = ro.BACKBONE_PROFILES["blender_qa_certification"]
+        self.assertEqual(profile.min_free_ram_mb, 4096)
+        self.assertEqual(profile.min_vram_mb, 0)
+        self.assertTrue(profile.sequential_only)
+        self.assertTrue(profile.requires_unity_stopped)
+
+        ready = {
+            "vram_free_mb": 0,
+            "ram_free_mb": 8192,
+            "gpu_lock_held": False,
+            "unity_port_open": False,
+        }
+        self.assertEqual(
+            ro.preflight_check("blender_qa_certification", resources=ready)["state"],
+            "READY",
+        )
+
+        low_ram = {**ready, "ram_free_mb": 4095}
+        self.assertEqual(
+            ro.preflight_check("blender_qa_certification", resources=low_ram)["state"],
+            "BLOCKED_INSUFFICIENT_RAM",
+        )
+
+        lock_held = {**ready, "gpu_lock_held": True}
+        self.assertEqual(
+            ro.preflight_check("blender_qa_certification", resources=lock_held)["state"],
+            "BLOCKED_GPU_LOCK_HELD",
+        )
+
+        unity_open = {**ready, "unity_port_open": True}
+        self.assertEqual(
+            ro.preflight_check("blender_qa_certification", resources=unity_open)["state"],
+            "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS",
+        )
+
     def test_04_live_resource_sampling_and_cpu_orchestrated_job_telemetry(self) -> None:
         live = ro.sample_live_resources()
         self.assertGreater(live["vram_total_mb"], 0)
