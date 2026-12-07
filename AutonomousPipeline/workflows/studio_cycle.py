@@ -64,10 +64,13 @@ def run_maintenance_cycle(cfg: dict[str, Any], inbox_count: int = 0) -> dict[str
         steps.append(_run_script(pipe_dir, "studio_folder_audit.py", timeout=180))
 
     accepted = ("OK", "MISSING", "SKIPPED_MANUAL_REVIEW_REQUIRED")
-    if any(s.get("status") == "SKIPPED_MANUAL_REVIEW_REQUIRED" for s in steps):
+    has_failure = any(s.get("status") not in accepted for s in steps)
+    if has_failure:
+        overall = "FAILED"
+    elif any(s.get("status") == "SKIPPED_MANUAL_REVIEW_REQUIRED" for s in steps):
         overall = "WAITING_APPROVAL"
     else:
-        overall = "OK" if all(s.get("status") in accepted for s in steps) else "FAILED"
+        overall = "OK"
     return {
         "status": overall,
         "gpu_locked": gpu_locked,
