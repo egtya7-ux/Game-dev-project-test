@@ -243,6 +243,18 @@ A failed Blender worker or retry is never followed by Vision QA against a
 possibly stale preview file. The asset is reported as failed/partial and its
 old result is not committed from the stale image.
 
+
+The default deterministic factory path now writes each run to a unique temporary
+preview name under \`_Thumbnails\`, rather than rendering directly over the
+stable library preview. Before each Blender attempt (including close-up retry),
+only that validated per-run temporary file is cleared. This makes
+\`rendered=True\` evidence of a file produced by the current attempt, not merely
+an older file at a reused path. After a successful database commit, the worker
+copy in the stable library location remains and the temporary source file is
+removed. Failed/incomplete attempts remove their own temporary render; a
+commit rejected by the database leaves the temporary render available for
+manual review and does not overwrite the previous library preview.
+
 Station-only SDK/MCP execution is held within the orchestrator's GPU guard
 scope. The Blenderwright MCP server itself is a separately managed service;
 this path does not claim that its already-running server PID is a child
