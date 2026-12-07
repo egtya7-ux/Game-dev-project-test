@@ -45,6 +45,13 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tools.compliance_gate import audit_all_agents_and_quarantine  # noqa: E402
+from tools.process_ownership import (
+    ProcessOwnershipRegistry,
+    process_identity_matches,
+    query_windows_process_identity,
+)
+
+_PROCESS_OWNERSHIP = ProcessOwnershipRegistry(PROJECT_ROOT)
 
 
 def _log(msg: str) -> None:
@@ -72,66 +79,28 @@ def _save_owned_pids(pids: dict[str, int]) -> None:
 
 
 def _load_owned_processes() -> dict[str, dict[str, Any]]:
-    if OWNED_PROCESS_META_FILE.is_file():
-        try:
-            data = json.loads(OWNED_PROCESS_META_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return {str(k): v for k, v in data.items() if isinstance(v, dict)}
-        except Exception:
-            pass
-    return {}
+    """Read this launcher's namespace from the shared ownership registry."""
+    try:
+        return _PROCESS_OWNERSHIP.read_owner("launcher")
+    except Exception:
+        # Corrupt or unavailable ownership state is never treated as kill authority.
+        return {}
 
 
 def _save_owned_processes(records: dict[str, dict[str, Any]]) -> None:
-    OWNED_PROCESS_META_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = OWNED_PROCESS_META_FILE.with_suffix(".tmp")
-    temp_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
-    os.replace(temp_path, OWNED_PROCESS_META_FILE)
+    """Replace only the launcher namespace; other owners remain isolated."""
+    _PROCESS_OWNERSHIP.replace_owner("launcher", records)
 
 
 def _query_process_identity(pid: int) -> dict[str, Any] | None:
-    """Read stable Windows process identity fields for PID-reuse-safe shutdown."""
-    script = (
-        f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}'; "
-        "if ($p) { $p | Select-Object ProcessId,CreationDate,ExecutablePath,CommandLine | "
-        "ConvertTo-Json -Compress }"
-    )
-    try:
-        raw = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", script],
-            text=True,
-            timeout=5,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-        ).strip()
-        if not raw:
-            return None
-        item = json.loads(raw)
-        if not isinstance(item, dict) or int(item.get("ProcessId", 0)) != int(pid):
-            return None
-        if not item.get("CreationDate") or not item.get("ExecutablePath") or not item.get("CommandLine"):
-            return None
-        return {
-            "pid": int(pid),
-            "creation_date": str(item["CreationDate"]),
-            "executable_path": str(item["ExecutablePath"]).casefold(),
-            "command_line": str(item["CommandLine"]),
-        }
-    except Exception:
-        return None
+    return query_windows_process_identity(pid)
 
 
 def _owned_process_is_current(service_id: str, pid: int) -> bool:
-    """Fail closed unless the current PID still matches the recorded process identity."""
+    """Fail closed unless all current identity fields match this launcher's record."""
     record = _load_owned_processes().get(service_id)
-    if not record or record.get("verified") is not True or int(record.get("pid", 0)) != int(pid):
-        return False
     current = _query_process_identity(pid)
-    if not current:
-        return False
-    return all(
-        record.get(key) == current.get(key)
-        for key in ("creation_date", "executable_path", "command_line")
-    )
+    return process_identity_matches(record, current, expected_pid=pid)
 
 
 def _record_owned_pid(service_id: str, pid: int) -> None:
@@ -140,13 +109,11 @@ def _record_owned_pid(service_id: str, pid: int) -> None:
     _save_owned_pids(pids)
 
     identity = _query_process_identity(pid)
-    records = _load_owned_processes()
-    if identity:
-        records[service_id] = {"verified": True, **identity}
-    else:
-        # Keep the legacy PID visible for diagnostics, but never treat it as safe to kill.
-        records[service_id] = {"verified": False, "pid": int(pid)}
-    _save_owned_processes(records)
+    try:
+        _PROCESS_OWNERSHIP.record_process("launcher", service_id, int(pid), identity)
+    except Exception as exc:
+        # Startup may continue, but this process will not be eligible for automatic shutdown.
+        _log(f"WARNING: could not persist ownership for {service_id} PID={pid}: {exc}")
 
 
 def _port_open(port: int) -> bool:
@@ -295,9 +262,7 @@ def stop_comfyui_managed() -> dict[str, Any]:
     if not _port_open(8188):
         pids.pop("comfyui_api", None)
         _save_owned_pids(pids)
-        records = _load_owned_processes()
-        records.pop("comfyui_api", None)
-        _save_owned_processes(records)
+        _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
         return {"ok": True, "stopped": False, "message": "ComfyUI متوقف بالفعل."}
     if not pid or not _pid_alive(pid) or not _owned_process_is_current("comfyui_api", pid):
         return {
@@ -333,9 +298,7 @@ def stop_comfyui_managed() -> dict[str, Any]:
                 "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف ComfyUI."}
     pids.pop("comfyui_api", None)
     _save_owned_pids(pids)
-    records = _load_owned_processes()
-    records.pop("comfyui_api", None)
-    _save_owned_processes(records)
+    _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
     _log(f"Stopped studio-owned ComfyUI PID={pid}")
     return {"ok": True, "stopped": True, "pid": pid, "message": "تم إيقاف ComfyUI وتفريغ الذاكرة بأمان."}
 
@@ -398,9 +361,7 @@ def stop_service_by_id(service_id: str) -> dict[str, Any]:
         if pid and not _pid_alive(pid):
             pids.pop(pid_key, None)
             _save_owned_pids(pids)
-            records = _load_owned_processes()
-            records.pop(pid_key, None)
-            _save_owned_processes(records)
+            _PROCESS_OWNERSHIP.remove_process("launcher", pid_key, expected_pid=pid)
         return {"ok": True, "stopped": False, "message": "الخدمة متوقفة بالفعل."}
     if pid and _pid_alive(pid):
         if not _owned_process_is_current(pid_key, pid):
@@ -423,9 +384,7 @@ def stop_service_by_id(service_id: str) -> dict[str, Any]:
                     "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف العملية."}
         pids.pop(pid_key, None)
         _save_owned_pids(pids)
-        records = _load_owned_processes()
-        records.pop(pid_key, None)
-        _save_owned_processes(records)
+        _PROCESS_OWNERSHIP.remove_process("launcher", pid_key, expected_pid=pid)
         _log(f"Stopped verified service {service_id} PID={pid}")
         return {"ok": True, "stopped": True, "pid": pid, "message": f"تم إيقاف {service_id} بنجاح."}
     return {"ok": False, "stopped": False, "message": "تم تشغيل هذه الخدمة من خارج لوحة التحكم؛ أغلقها من نافذتها مباشرة."}
@@ -484,13 +443,12 @@ def start_service_by_id(service_id: str) -> dict[str, Any]:
 def stop_all_owned_services() -> dict[str, Any]:
     """Safely stop ONLY processes recorded in studio_owned_pids.json (never touches Unity/Blender/user apps)."""
     pids = _load_owned_pids()
-    records = _load_owned_processes()
     stopped: list[str] = []
     skipped: list[str] = []
     for svc, pid in list(pids.items()):
         if not _pid_alive(pid):
             pids.pop(svc, None)
-            records.pop(svc, None)
+            _PROCESS_OWNERSHIP.remove_process("launcher", svc, expected_pid=pid)
             continue
         if not _owned_process_is_current(svc, pid):
             skipped.append(f"{svc}:{pid}:identity_unverified")
@@ -513,9 +471,8 @@ def stop_all_owned_services() -> dict[str, Any]:
             continue
         stopped.append(f"{svc}:{pid}")
         pids.pop(svc, None)
-        records.pop(svc, None)
+        _PROCESS_OWNERSHIP.remove_process("launcher", svc, expected_pid=pid)
     _save_owned_pids(pids)
-    _save_owned_processes(records)
     _log(f"Safe shutdown completed; stopped={stopped}; skipped={skipped}")
     return {"ok": not skipped, "stopped": stopped, "skipped": skipped}
 

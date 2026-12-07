@@ -40,9 +40,15 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from tools.compliance_gate import audit_all_agents_and_quarantine
 from tools.gpu_guard import GPU_LOCK, INHERIT_ENV, gpu_job, is_unhealthy as gpu_is_unhealthy
+from tools.process_ownership import (
+    ProcessOwnershipRegistry,
+    process_identity_matches,
+    query_windows_process_identity,
+)
 
 PORT = 8787
 _CONTROL_CENTER_OWNERSHIP_FILE = PROJECT_ROOT / "logs" / "control_center_owned_processes.json"
+_PROCESS_OWNERSHIP = ProcessOwnershipRegistry(PROJECT_ROOT)
 _DISPATCH_LOCK = threading.Lock()
 
 SERVICES: dict[str, dict[str, Any]] = {
@@ -356,61 +362,29 @@ def _find_pids(substring: str) -> list[int]:
 
 
 def _load_control_center_ownership() -> dict[str, dict[str, Any]]:
+    """Read only Control Center-owned records from the shared registry."""
     try:
-        data = json.loads(_CONTROL_CENTER_OWNERSHIP_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+        return _PROCESS_OWNERSHIP.read_owner("control_center")
     except Exception:
-        pass
-    return {}
+        # Registry errors never grant authority to stop a process.
+        return {}
 
 
 def _save_control_center_ownership(records: dict[str, dict[str, Any]]) -> None:
-    _CONTROL_CENTER_OWNERSHIP_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = _CONTROL_CENTER_OWNERSHIP_FILE.with_suffix(".tmp")
-    temp_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
-    os.replace(temp_path, _CONTROL_CENTER_OWNERSHIP_FILE)
+    _PROCESS_OWNERSHIP.replace_owner("control_center", records)
 
 
 def _query_process_identity(pid: int) -> dict[str, Any] | None:
-    """Return stable Windows process identity fields, or None when unverifiable."""
-    script = (
-        f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}'; "
-        "if ($p) { $p | Select-Object ProcessId,CreationDate,ExecutablePath,CommandLine | "
-        "ConvertTo-Json -Compress }"
-    )
-    try:
-        raw = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", script],
-            text=True, timeout=5, creationflags=_NO_WINDOW,
-        ).strip()
-        if not raw:
-            return None
-        item = json.loads(raw)
-        if not isinstance(item, dict) or int(item.get("ProcessId", 0)) != int(pid):
-            return None
-        if not item.get("CreationDate") or not item.get("ExecutablePath") or not item.get("CommandLine"):
-            return None
-        return {
-            "pid": int(pid),
-            "creation_date": str(item["CreationDate"]),
-            "executable_path": str(item["ExecutablePath"]).casefold(),
-            "command_line": str(item["CommandLine"]),
-        }
-    except Exception:
-        return None
+    return query_windows_process_identity(pid)
 
 
 def _record_control_center_process(key: str, pid: int) -> bool:
     identity = _query_process_identity(pid)
-    records = _load_control_center_ownership()
-    if identity is None:
-        records[key] = {"verified": False, "pid": int(pid)}
-        _save_control_center_ownership(records)
+    try:
+        return _PROCESS_OWNERSHIP.record_process("control_center", key, int(pid), identity)
+    except Exception as exc:
+        print(f"WARNING: could not persist Control Center ownership for {key} PID={pid}: {exc}", flush=True)
         return False
-    records[key] = {"verified": True, **identity}
-    _save_control_center_ownership(records)
-    return True
 
 
 def _control_center_owns_current_process(key: str) -> tuple[bool, int | None]:
@@ -422,19 +396,11 @@ def _control_center_owns_current_process(key: str) -> tuple[bool, int | None]:
     except (KeyError, TypeError, ValueError):
         return False, None
     current = _query_process_identity(pid)
-    if not current:
-        return False, pid
-    matches = all(
-        record.get(field) == current.get(field)
-        for field in ("creation_date", "executable_path", "command_line")
-    )
-    return matches, pid
+    return process_identity_matches(record, current, expected_pid=pid), pid
 
 
 def _remove_control_center_process_record(key: str) -> None:
-    records = _load_control_center_ownership()
-    records.pop(key, None)
-    _save_control_center_ownership(records)
+    _PROCESS_OWNERSHIP.remove_process("control_center", key)
 
 
 def _tail_lines(path_str: str | None, n: int = 8) -> list[str]:
