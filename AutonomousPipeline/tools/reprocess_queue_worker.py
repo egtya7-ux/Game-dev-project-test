@@ -44,6 +44,7 @@ for _p in (str(PROJECT_ROOT), str(PIPE_DIR)):
 
 import studio_core  # noqa: E402
 from tools.gpu_guard import GpuBusyError, GpuUnhealthyError, gpu_job  # noqa: E402
+from tools.resource_orchestrator import run_orchestrated_job  # noqa: E402
 from tools.legacy_audit import (  # noqa: E402
     ACTION_STAGE_ORDER,
     ensure_audit_schema,
@@ -70,6 +71,20 @@ DEFERRAL_STATUSES = frozenset({
     "not_economically_viable",
     "needs_manual_review",
 })
+
+
+class ResourcePreflightDeferredError(RuntimeError):
+    """Temporary resource/approval gate: keep the queue task queued without a retry."""
+
+
+class _ExecutorResultFailure(RuntimeError):
+    """Carry a structured executor failure through orchestrator exception telemetry."""
+
+    def __init__(self, result: dict[str, Any]) -> None:
+        self.result = result
+        message = str(result.get("error") or "EXECUTOR_RETURNED_NOT_OK")
+        super().__init__(message)
+
 
 _ASSET_LOCKS_GUARD = threading.Lock()
 _ASSET_LOCKS: dict[str, threading.Lock] = {}
@@ -256,8 +271,9 @@ def process_one_task(
     quality_validator_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
     worker_run_id: str | None = None,
     use_gpu_guard: bool = True,
+    allow_non_commercial: bool = False,
 ) -> dict[str, Any]:
-    """Execute one stage-ready task with per-asset locking, GPU guard, bounded retries, and DB audit."""
+    """Execute one stage-ready task with per-asset locking, preflight, GPU guard, and DB audit."""
     aid = task["asset_id"]
     action = task["action"]
     run_id = worker_run_id or f"rqw-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
@@ -320,22 +336,60 @@ def process_one_task(
         prior_attempts = _count_attempts(db_path, aid, action)
         attempt = prior_attempts + 1
         needs_gpu = use_gpu_guard and (action in GPU_ACTIONS)
-        uses_comfy = action == "hunyuan_paint"
 
         exec_ok = False
         err_msg = ""
         res: dict[str, Any] = {}
         try:
             if needs_gpu:
-                with gpu_job(owner=f"reprocess_worker:{aid}:{action}", uses_comfyui=uses_comfy):
-                    res = exec_fn(task)
+                workload_id = "hunyuan3d_paint" if action == "hunyuan_paint" else "blender_studio_factory"
+
+                def _execute_and_require_success() -> dict[str, Any]:
+                    result = exec_fn(task)
+                    if not isinstance(result, dict):
+                        raise _ExecutorResultFailure({
+                            "ok": False,
+                            "error": "EXECUTOR_RETURNED_INVALID_RESULT",
+                        })
+                    if not result.get("ok"):
+                        raise _ExecutorResultFailure(result)
+                    return result
+
+                orchestration = run_orchestrated_job(
+                    workload_id,
+                    _execute_and_require_success,
+                    allow_non_commercial=allow_non_commercial,
+                )
+                if not orchestration.get("ok"):
+                    state = str(orchestration.get("state") or "ORCHESTRATOR_BLOCKED")
+                    reason = str(orchestration.get("reason") or orchestration.get("message") or "No further details.")
+                    if state == "LICENSE_REVIEW_REQUIRED":
+                        # Keep the action visible for manual/license review; never silently opt in.
+                        res = {
+                            "ok": False,
+                            "error": f"{state}: {reason}",
+                            "defer_status": "needs_manual_review",
+                        }
+                    else:
+                        raise ResourcePreflightDeferredError(f"{state}: {reason}")
+                else:
+                    result = orchestration.get("result")
+                    if not isinstance(result, dict):
+                        raise RuntimeError("Resource Orchestrator returned an invalid executor result.")
+                    res = result
             else:
                 res = exec_fn(task)
+
             exec_ok = bool(res and res.get("ok"))
             if not exec_ok:
                 err_msg = str((res or {}).get("error") or "EXECUTOR_RETURNED_NOT_OK")[:300]
-        except (GpuBusyError, GpuUnhealthyError) as exc:
-            # GPU contention is transient -> return task to queued without consuming a failure
+        except _ExecutorResultFailure as exc:
+            # The orchestrator has already recorded job_failed; preserve the worker's structured result.
+            res = exc.result
+            exec_ok = False
+            err_msg = str((res or {}).get("error") or str(exc))[:300]
+        except (GpuBusyError, GpuUnhealthyError, ResourcePreflightDeferredError) as exc:
+            # Temporary resource contention/preflight blocks do not consume a task retry.
             conn = studio_core.get_db_connection(db_path)
             try:
                 conn.execute("BEGIN")
@@ -349,7 +403,18 @@ def process_one_task(
                 raise
             finally:
                 conn.close()
-            return {"ok": False, "asset_id": aid, "action": action, "status": "deferred_gpu_busy", "error": str(exc)}
+            deferred_status = (
+                "deferred_resource_blocked"
+                if isinstance(exc, ResourcePreflightDeferredError)
+                else "deferred_gpu_busy"
+            )
+            return {
+                "ok": False,
+                "asset_id": aid,
+                "action": action,
+                "status": deferred_status,
+                "error": str(exc),
+            }
         except Exception as exc:
             exec_ok = False
             err_msg = f"{type(exc).__name__}: {exc}"[:300]
