@@ -282,7 +282,7 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         model_license="Config-selected Ollama models.supervisor_model used by optional PBR Art Director (license review required)",
         commercial_cleared=False,
         notes="Per-asset Blender factory actions. PBR planning can invoke the configured local Ollama supervisor model when original textures are missing; keep commercial use blocked until that model's license is reviewed. Explicit non-commercial opt-in is required meanwhile.",
-    ),,
+    ),
     "blender_qa_certification": WorkloadProfile(
         workload_id="blender_qa_certification",
         display_name="Blender 5.3 Six-Worker QA Certification",
