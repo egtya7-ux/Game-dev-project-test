@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -338,15 +339,46 @@ def build_3d_factory_agent(cfg: dict[str, Any] | None = None) -> Agent:
     return Agent(agent_config)
 
 
-def _artifact_targets_for_item(item: dict[str, Any], cfg: dict[str, Any]) -> dict[str, str]:
+def _artifact_targets_for_item(
+    item: dict[str, Any],
+    cfg: dict[str, Any],
+    *,
+    fresh_preview: bool = False,
+) -> dict[str, str]:
     assets_root = Path(cfg["paths"]["assets_root"])
     safe_id = "".join(ch for ch in str(item["asset_id"])[:12] if ch.isalnum() or ch in ("_", "-"))
-    preview_png = str(assets_root / "_Thumbnails" / f"bw_{safe_id}.png")
+    preview_name = f"bw_{safe_id}_{uuid.uuid4().hex[:10]}.png" if fresh_preview else f"bw_{safe_id}.png"
+    preview_png = str(assets_root / "_Thumbnails" / preview_name)
     src_path = Path(str(item["path"]))
     out_dir = src_path.parent if src_path.is_file() else src_path
     out_blend = str(out_dir / f"{src_path.stem}_textured.blend")
     out_glb = str(out_dir / f"{src_path.stem}_game_ready.glb")
     return {"preview_png": preview_png, "out_blend": out_blend, "out_glb": out_glb}
+
+
+def _clear_fresh_preview_before_worker(
+    item: dict[str, Any],
+    targets: dict[str, str],
+    cfg: dict[str, Any],
+) -> None:
+    """Remove only this run's unique temporary preview so an old render cannot pass QA."""
+    assets_root = Path(cfg["paths"]["assets_root"]).resolve()
+    thumbs_root = (assets_root / "_Thumbnails").resolve()
+    safe_id = "".join(ch for ch in str(item["asset_id"])[:12] if ch.isalnum() or ch in ("_", "-"))
+    target = Path(str(targets.get("preview_png") or ""))
+    if (
+        not target.is_absolute()
+        or target.suffix.lower() != ".png"
+        or not target.name.startswith(f"bw_{safe_id}_")
+        or target.parent.resolve() != thumbs_root
+    ):
+        raise ValueError("REFUSING_TO_CLEAR_NON_TEMPORARY_3D_PREVIEW")
+    target.unlink(missing_ok=True)
+
+
+def _cleanup_fresh_preview(item: dict[str, Any], targets: dict[str, str], cfg: dict[str, Any]) -> None:
+    """Delete only the validated per-run preview after a failed worker or a committed copy."""
+    _clear_fresh_preview_before_worker(item, targets, cfg)
 
 
 async def run_station_once(
@@ -512,7 +544,7 @@ async def run_batch(
 
     for idx, item in enumerate(batch["items"], 1):
         print(f"[3D_TEAM] === Processing {idx}/{batch['count']}: {item['name']} ({item['asset_id']}) ===", flush=True)
-        targets = _artifact_targets_for_item(item, cfg)
+        targets = _artifact_targets_for_item(item, cfg, fresh_preview=station is None)
         plan = inspect_asset_and_plan_materials(item["path"], item["name"])
 
         if station:
@@ -521,6 +553,7 @@ async def run_batch(
             continue
 
         print(f"[3D_TEAM] Strategy={plan.get('strategy')} | Running deterministic Blender Factory Worker...", flush=True)
+        _clear_fresh_preview_before_worker(item, targets, cfg)
         wres = run_blender_factory_worker(
             plan,
             targets,
@@ -531,6 +564,7 @@ async def run_batch(
         )
         print(f"[3D_TEAM] Worker result: ok={wres.get('ok')} slots={wres.get('slots_wired')} glb={wres.get('glb_exported')} rendered={wres.get('rendered')}", flush=True)
         if not wres.get("ok") or not wres.get("rendered"):
+            _cleanup_fresh_preview(item, targets, cfg)
             per_asset_results.append({
                 "asset_id": item["asset_id"],
                 "name": item["name"],
@@ -546,6 +580,7 @@ async def run_batch(
 
         if qa.get("verdict") != "PASS" and max_retries >= 1:
             print("[3D_TEAM] Vision QA REJECTED -> Retrying with closer hero studio angle...", flush=True)
+            _clear_fresh_preview_before_worker(item, targets, cfg)
             wres = run_blender_factory_worker(
                 plan,
                 targets,
@@ -555,6 +590,7 @@ async def run_batch(
                 use_gpu_guard=False,
             )
             if not wres.get("ok") or not wres.get("rendered"):
+                _cleanup_fresh_preview(item, targets, cfg)
                 per_asset_results.append({
                     "asset_id": item["asset_id"],
                     "name": item["name"],
@@ -574,6 +610,8 @@ async def run_batch(
             notes=str(qa.get("reason", "")),
             rebuild_gallery=bool(t3d.get("auto_rebuild_gallery", True)),
         )
+        if commit.get("ok"):
+            _cleanup_fresh_preview(item, targets, cfg)
         record_subagent_memory(
             "visual_qa_judge",
             f"Asset={item['name']} ({item['asset_id']}) | strategy={plan.get('strategy')} | glb={wres.get('glb_exported')} | verdict={qa.get('verdict')} | reason={qa.get('reason')} | commit={commit.get('ok')}",
