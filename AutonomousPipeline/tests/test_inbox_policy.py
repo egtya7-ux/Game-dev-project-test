@@ -55,6 +55,27 @@ class TestInboxAutomationPolicy(unittest.TestCase):
             )
             self.assertEqual(result["steps"][0]["items_detected"], 3)
 
+    def test_control_center_internal_worker_also_fails_closed(self) -> None:
+        with mock.patch.object(control_center, "inbox_auto_processing_enabled", return_value=False):
+            control_center._run_dispatch_worker("inbox", batch_size=1)
+
+        job = control_center.DISPATCH_JOBS["inbox"]
+        self.assertEqual(job["status"], "waiting_approval")
+        self.assertIn("معطلة", job["message"])
+
+    def test_inbox_scan_reports_monitor_only_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg = {
+                "paths": {"inbox_dir": td},
+                "workflows": {"auto_run_inbox_on_new_items": False},
+            }
+            with mock.patch.object(studio_tools, "_load_config", return_value=cfg):
+                result = studio_tools.scan_inbox_status()
+
+        self.assertTrue(result["exists"])
+        self.assertFalse(result["auto_processing_enabled"])
+        self.assertEqual(result["automation_mode"], "monitor_only")
+
     def test_supervisor_tool_blocks_inbox_mutating_scripts_when_disabled(self) -> None:
         with (
             mock.patch.object(
