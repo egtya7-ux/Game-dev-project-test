@@ -215,6 +215,7 @@ def scan_relink_candidates(limit: int = 15) -> list[dict]:
             "path": str(src_path),
             "old_prev": prel,
             "model_file": str(mp),
+            "run_token": ts,
             "out_png": str(THUMBS / f"origrelink_{aid[:14]}_{ts}.png"),
             "out_blend": str(mp.parent / (mp.stem + f"_OrigRelinked_{ts}.blend")),
             "mode": "RELINK_ORIGINAL",
@@ -311,7 +312,8 @@ def _cleanup_generated_outputs(plan: dict) -> None:
         if (
             expected_blend.is_absolute()
             and resolved_blend.is_relative_to(resolved_root)
-            and "_OrigRelinked_" in expected_blend.stem
+            and expected_blend.name.endswith(f"_OrigRelinked_{plan.get('run_token', '')}.blend")
+            and bool(plan.get("run_token"))
             and expected_blend.suffix.lower() == ".blend"
         ):
             expected_blend.unlink(missing_ok=True)
@@ -423,6 +425,8 @@ def _commit_relink_results(
 
 def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> dict:
     """Render, verify and commit original-only relinks inside one shared GPU guard."""
+    workload_started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    memory = img_agent.StudioMemoryStore()
     register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
     try:
         outputs, worker_status = _run_relink_blender(plans, register_child)
@@ -517,7 +521,6 @@ def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> d
                 "plan": plan,
             })
 
-    memory = img_agent.StudioMemoryStore()
     try:
         committed = _commit_relink_results(passed_items, failed_items, memory)
     except Exception:
@@ -593,7 +596,7 @@ def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> d
     try:
         studio_core.record_audit_event(
             "strict_original_relink",
-            time.strftime("%Y-%m-%d %H:%M:%S"),
+            workload_started_at,
             "OK" if status == "OK" else "FAILED",
             reason=(
                 f"candidates={len(plans)}, passed={passed_count}, "
