@@ -146,6 +146,113 @@ def resolve_configured_agent_routing(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def resolve_3d_team_routing(config: dict[str, Any]) -> dict[str, Any]:
+    """Resolve the 3D coordinator and four station models through the shared provider policy."""
+    models_cfg = config.get("models") or {}
+    team_cfg = [
+        item for item in (config.get("team_3d_subagents") or [])
+        if isinstance(item, dict) and item.get("enabled", True)
+    ]
+    seen_names: set[str] = set()
+    explicit_refs: dict[str, dict[str, str] | None] = {}
+    for item in team_cfg:
+        name = str(item.get("name") or "").strip()
+        if not name:
+            raise ValueError("Every enabled 3D station must have a non-empty name.")
+        if name in seen_names:
+            raise ValueError(f"Duplicate enabled 3D station name: {name}")
+        seen_names.add(name)
+        explicit_refs[name] = parse_model_reference(item.get("model"), item.get("provider"))
+
+    coordinator_model = str(models_cfg.get("supervisor_model") or "").strip()
+    if not coordinator_model:
+        raise ValueError("models.supervisor_model must be configured for the 3D coordinator.")
+    coordinator_ref = parse_model_reference(
+        coordinator_model, models_cfg.get("supervisor_provider")
+    )
+    provider_mode = bool(coordinator_ref) or any(ref is not None for ref in explicit_refs.values())
+
+    if not provider_mode:
+        station_models = {
+            str(item["name"]): (
+                str(item.get("model") or "").strip() or coordinator_model
+            )
+            for item in team_cfg
+        }
+        return {
+            "requires_gateway": False,
+            "coordinator_model": coordinator_model,
+            "base_url": str(models_cfg.get("base_url") or ""),
+            "station_models": station_models,
+            "selections": [],
+        }
+
+    default_provider = (
+        (coordinator_ref or {}).get("provider")
+        or str(models_cfg.get("supervisor_provider") or "").strip().lower()
+        or infer_provider_from_base_url(models_cfg.get("base_url"))
+    )
+    if not default_provider:
+        raise ValueError(
+            "3D provider affinity is enabled, but the coordinator provider cannot be inferred. "
+            "Set models.supervisor_provider to 'localai' or 'ollama'."
+        )
+    if coordinator_ref is None:
+        coordinator_ref = parse_model_reference(coordinator_model, default_provider)
+    assert coordinator_ref is not None
+
+    station_models: dict[str, str] = {}
+    selections = [coordinator_ref]
+    for item in team_cfg:
+        name = str(item["name"])
+        raw_model = str(item.get("model") or "").strip() or coordinator_model
+        station_provider = item.get("provider")
+        if not station_provider and "::" not in raw_model:
+            station_provider = default_provider
+        station_ref = parse_model_reference(raw_model, station_provider)
+        assert station_ref is not None
+        station_models[name] = station_ref["qualified_model"]
+        selections.append(station_ref)
+
+    return {
+        "requires_gateway": True,
+        "coordinator_model": coordinator_ref["qualified_model"],
+        "base_url": GATEWAY_BASE_URL,
+        "station_models": station_models,
+        "selections": selections,
+    }
+
+
+def resolve_3d_station_model(
+    station_name: str, config: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """Return the exact configured model for one station, with coordinator fallback."""
+    routing = resolve_3d_team_routing(config)
+    if station_name not in routing["station_models"]:
+        raise ValueError(f"No enabled model configuration found for 3D station '{station_name}'.")
+    return routing["station_models"][station_name], routing
+
+
+def require_provider_runtime(
+    routing: dict[str, Any],
+    *,
+    selections: list[dict[str, str]] | None = None,
+) -> None:
+    """Fail closed when an explicitly pinned provider, gateway, or model is unavailable."""
+    if not routing.get("requires_gateway"):
+        return
+    if not is_gateway_reachable():
+        raise RuntimeError(
+            "Provider-qualified agent models require Hybrid Gateway at "
+            "http://127.0.0.1:8788/v1; refusing a direct-provider fallback."
+        )
+    missing = unavailable_model_labels(selections or routing.get("selections", []))
+    if missing:
+        raise RuntimeError(
+            "Configured provider/model IDs are unavailable: " + ", ".join(missing)
+        )
+
+
 def is_gateway_reachable(timeout: float = 0.25) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", 8788), timeout=timeout):
