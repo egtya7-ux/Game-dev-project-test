@@ -244,6 +244,28 @@ class TestPhase2UnifiedGateway(unittest.TestCase):
 
 
 class TestPhase2GpuResourceControl(unittest.TestCase):
+    def test_01_current_process_gpu_lock_ownership_includes_verified_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            lock_path = Path(td) / "gpu.lock"
+            local_key = lock_path.resolve()
+            with (
+                mock.patch.object(gpu_guard, "_LOCAL_OWNED_LOCKS", {local_key: 1}),
+                mock.patch.object(gpu_guard, "_inherited_lock_ok", return_value=False),
+            ):
+                self.assertTrue(gpu_guard.is_lock_owned_by_current_process(lock_path))
+
+            with (
+                mock.patch.object(gpu_guard, "_LOCAL_OWNED_LOCKS", {}),
+                mock.patch.object(gpu_guard, "_inherited_lock_ok", return_value=True),
+            ):
+                self.assertTrue(gpu_guard.is_lock_owned_by_current_process(lock_path))
+
+            with (
+                mock.patch.object(gpu_guard, "_LOCAL_OWNED_LOCKS", {}),
+                mock.patch.object(gpu_guard, "_inherited_lock_ok", return_value=False),
+            ):
+                self.assertFalse(gpu_guard.is_lock_owned_by_current_process(lock_path))
+
     def test_02_child_pid_survives_blocks_lock_release_and_marks_unhealthy(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             lock_path = Path(td) / "gpu.lock"
