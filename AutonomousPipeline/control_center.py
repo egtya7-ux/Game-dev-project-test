@@ -944,10 +944,15 @@ def stop_service(key: str) -> dict[str, Any]:
             "pid": pid,
             "error": "لا توجد هوية عملية مؤكدة بدأتها هذه اللوحة. لم يتم إيقاف أي عملية خارجية.",
         }
+    # Revalidate the exact recorded identity immediately before the PID-scoped stop.
+    still_owned, current_pid = _control_center_owns_current_process(key)
+    if not still_owned or current_pid != pid:
+        return {"ok": False, "owned": False, "pid": pid,
+                "error": "تغيّرت هوية العملية قبل الإيقاف؛ تم الإلغاء حفاظاً على السلامة."}
 
     try:
         proc = subprocess.run(
-            ["taskkill", "/PID", str(pid), "/F", "/T"],
+            ["taskkill", "/PID", str(pid), "/F"],
             capture_output=True, text=True, timeout=8, creationflags=_NO_WINDOW,
         )
         if proc.returncode != 0:
