@@ -451,13 +451,12 @@ def start_service_by_id(service_id: str) -> dict[str, Any]:
 def stop_all_owned_services() -> dict[str, Any]:
     """Safely stop ONLY processes recorded in studio_owned_pids.json (never touches Unity/Blender/user apps)."""
     pids = _load_owned_pids()
-    records = _load_owned_processes()
     stopped: list[str] = []
     skipped: list[str] = []
     for svc, pid in list(pids.items()):
         if not _pid_alive(pid):
             pids.pop(svc, None)
-            records.pop(svc, None)
+            _PROCESS_OWNERSHIP.remove_process("launcher", svc, expected_pid=pid)
             continue
         if not _owned_process_is_current(svc, pid):
             skipped.append(f"{svc}:{pid}:identity_unverified")
@@ -480,9 +479,8 @@ def stop_all_owned_services() -> dict[str, Any]:
             continue
         stopped.append(f"{svc}:{pid}")
         pids.pop(svc, None)
-        records.pop(svc, None)
+        _PROCESS_OWNERSHIP.remove_process("launcher", svc, expected_pid=pid)
     _save_owned_pids(pids)
-    _save_owned_processes(records)
     _log(f"Safe shutdown completed; stopped={stopped}; skipped={skipped}")
     return {"ok": not skipped, "stopped": stopped, "skipped": skipped}
 
