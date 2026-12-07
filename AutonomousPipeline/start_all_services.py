@@ -146,6 +146,19 @@ def _summarize_readiness(checks: dict[str, bool]) -> dict[str, Any]:
     return {"ok": not failed, "failed": failed, "checks": dict(checks)}
 
 
+def _watchdog_manual_approval_guard_present() -> bool:
+    """Only launch the Inbox Watchdog when its monitor/approval policy is present."""
+    policy_path = PROJECT_ROOT / "tools" / "inbox_policy.py"
+    watchdog_path = ASSETS_PIPE / "watchdog_inbox.py"
+    try:
+        if not policy_path.is_file() or not watchdog_path.is_file():
+            return False
+        source = watchdog_path.read_text(encoding="utf-8", errors="replace")
+        return "from tools.inbox_policy import inbox_auto_processing_enabled" in source
+    except OSError:
+        return False
+
+
 def _spawn_silent(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, log_path: Path | None = None) -> int:
     flags = (
         getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -422,12 +435,18 @@ def main(argv: list[str] | None = None) -> int:
 
     txtai_result = ensure_txtai_search_service()
 
-    if not _proc_running("watchdog_inbox.py"):
-        pid = _spawn_silent([py_sys, str(ASSETS_PIPE / "watchdog_inbox.py")], ASSETS_PIPE)
-        _record_owned_pid("watchdog_inbox", pid)
-        _log(f"Started Inbox Watchdog PID={pid}")
+    if _watchdog_manual_approval_guard_present():
+        if not _proc_running("watchdog_inbox.py"):
+            pid = _spawn_silent([py_sys, str(ASSETS_PIPE / "watchdog_inbox.py")], ASSETS_PIPE)
+            _record_owned_pid("watchdog_inbox", pid)
+            _log(f"Started Inbox Watchdog (manual-approval policy present) PID={pid}")
+        else:
+            _log("Inbox Watchdog already running (manual-approval policy present).")
     else:
-        _log("Inbox Watchdog already running.")
+        _log(
+            "SAFETY: Inbox Watchdog was not started because its monitor/approval guard is missing. "
+            "Apply the Inbox manual-approval change before enabling this service."
+        )
 
     if not _proc_running("AutonomousPipeline\\supervisor.py"):
         pid = _spawn_silent([py_sdk, str(PROJECT_ROOT / "supervisor.py"), "--daemon"], PROJECT_ROOT)
@@ -443,9 +462,12 @@ def main(argv: list[str] | None = None) -> int:
         "txtai_search": bool(txtai_result.get("ready")) or _wait_ready(
             "http://127.0.0.1:8789/health", timeout_sec=10.0
         ),
-        "watchdog_inbox": _wait_process("watchdog_inbox.py", timeout_sec=8.0),
         "supervisor": _wait_process("AutonomousPipeline\\supervisor.py", timeout_sec=8.0),
     }
+    if _watchdog_manual_approval_guard_present():
+        checks["watchdog_inbox"] = _wait_process("watchdog_inbox.py", timeout_sec=8.0)
+    else:
+        _log("NOTICE: Inbox Watchdog remains disabled until its manual-approval guard is installed.")
 
     if args.with_comfyui:
         c_res = start_comfyui_managed()
