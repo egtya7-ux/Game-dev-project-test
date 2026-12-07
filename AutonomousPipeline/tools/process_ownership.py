@@ -81,6 +81,7 @@ class ProcessOwnershipRegistry:
     """Atomic, cross-process registry with independent owner namespaces."""
 
     VERSION = 1
+    _IDENTITY_UNSET = object()
     LEGACY_FILES = {
         "launcher": "studio_owned_processes.json",
         "control_center": "control_center_owned_processes.json",
@@ -233,11 +234,12 @@ class ProcessOwnershipRegistry:
         owner: str,
         key: str,
         pid: int,
-        identity: dict[str, Any] | None = None,
+        identity: dict[str, Any] | None | object = _IDENTITY_UNSET,
     ) -> bool:
         if not owner or not key:
             raise ValueError("owner and key must be non-empty strings")
-        identity = identity if identity is not None else query_windows_process_identity(pid)
+        if identity is self._IDENTITY_UNSET:
+            identity = query_windows_process_identity(pid)
         if isinstance(identity, dict) and int(identity.get("pid", 0)) == int(pid):
             record = {"verified": True, **identity}
         else:
