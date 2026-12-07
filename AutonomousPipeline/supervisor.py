@@ -186,7 +186,10 @@ def _supervisor_llm_eligibility(
     """Use live provider/model readiness for pinned routes; preserve legacy Ollama gating."""
     if not use_llm:
         return False, "disabled_by_flag"
-    routing = resolve_configured_agent_routing(cfg)
+    try:
+        routing = resolve_configured_agent_routing(cfg)
+    except ValueError as exc:
+        return False, "invalid_model_configuration:" + str(exc)
     if not routing["requires_gateway"]:
         if health.get("ollama_alive"):
             return True, None
@@ -206,6 +209,13 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
     inbox = scan_inbox_status()
     llm_allowed, llm_skip_reason = _supervisor_llm_eligibility(cfg, health, use_llm=use_llm)
 
+    try:
+        routing_snapshot = resolve_configured_agent_routing(cfg)
+        route_label = "provider_pinned" if routing_snapshot["requires_gateway"] else "legacy"
+    except ValueError as exc:
+        routing_snapshot = None
+        route_label = "invalid_model_configuration"
+
     result: dict[str, Any] = {
         "started_at": started_at,
         "finished_at": None,
@@ -213,8 +223,12 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
         "health": health,
         "inbox_count": inbox.get("count", 0),
         "agent_summary": None,
-        "llm_route": "provider_pinned" if resolve_configured_agent_routing(cfg)["requires_gateway"] else "legacy",
+        "llm_route": route_label,
     }
+    if routing_snapshot and routing_snapshot["requires_gateway"]:
+        result["selected_models"] = [
+            item["qualified_model"] for item in routing_snapshot["selections"]
+        ]
 
     if llm_allowed:
         try:
