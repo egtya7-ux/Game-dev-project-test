@@ -83,6 +83,7 @@ class HybridRouteController:
                 "base_url": "http://127.0.0.1:8080/v1",
                 "api_key": "localai",
                 "supports_tools": True,
+                "resource_class": os.getenv("LOCALAI_RESOURCE_CLASS", "gpu").strip().lower(),
                 "cooldown": 0.0,
             },
             {
@@ -91,6 +92,7 @@ class HybridRouteController:
                 "base_url": "http://127.0.0.1:11434/v1",
                 "api_key": "ollama",
                 "supports_tools": True,
+                "resource_class": os.getenv("OLLAMA_RESOURCE_CLASS", "gpu").strip().lower(),
                 "cooldown": 0.0,
             },
             {
@@ -99,6 +101,7 @@ class HybridRouteController:
                 "base_url": os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
                 "api_key": or_key,
                 "supports_tools": True,
+                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
             {
@@ -107,6 +110,7 @@ class HybridRouteController:
                 "base_url": os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
                 "api_key": nv_key,
                 "supports_tools": True,
+                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
             {
@@ -115,6 +119,7 @@ class HybridRouteController:
                 "base_url": os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
                 "api_key": ms_key,
                 "supports_tools": True,
+                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
         ]
@@ -137,37 +142,53 @@ class HybridRouteController:
             if cnt >= 2:
                 self._circuit_open_until[name] = time.time() + self.circuit_breaker_seconds
 
-    def pick_upstream(self, has_tools: bool = False, gpu_locked: bool | None = None) -> dict[str, Any]:
+    def pick_upstream(self, has_tools: bool = False, gpu_locked: bool | None = None) -> dict[str, Any] | None:
+        """Return the first eligible upstream, or None when every route is blocked."""
         cands = self.pick_candidates(has_tools=has_tools, gpu_locked=gpu_locked)
-        return cands[0] if cands else self.upstreams[0]
+        return cands[0] if cands else None
 
     def pick_candidates(self, has_tools: bool = False, gpu_locked: bool | None = None) -> list[dict[str, Any]]:
-        """Return ordered list of healthy candidate upstreams for automatic failover."""
+        """Return only eligible providers; never bypass GPU or tool-capability constraints."""
         if gpu_locked is None:
             gpu_locked = GPU_LOCK.exists()
         now = time.time()
-        ordered: list[dict[str, Any]] = []
+        local: list[dict[str, Any]] = []
+        remote: list[dict[str, Any]] = []
+
         with self._lock:
-            local = self.upstreams[0]
-            local_ok = not gpu_locked and now >= self._circuit_open_until.get(local["name"], 0.0)
-            if local_ok:
-                ordered.append(local)
+            for upstream in self.upstreams:
+                name = upstream["name"]
+                kind = str(upstream.get("kind", "local")).lower()
+                is_remote = kind in {"cloud", "remote"} or upstream.get("resource_class") == "remote"
 
-            clouds = [
-                u for u in self.upstreams[1:]
-                if u.get("api_key")
-                and now >= self._circuit_open_until.get(u["name"], 0.0)
-                and (now - self._last_used.get(u["name"], 0.0)) >= u.get("cooldown", self.cooldown_seconds)
-            ]
-            if clouds:
-                start = self._rr_index % len(clouds)
-                rotated = clouds[start:] + clouds[:start]
+                if not upstream.get("api_key"):
+                    continue
+                if has_tools and not upstream.get("supports_tools", False):
+                    continue
+                if now < self._circuit_open_until.get(name, 0.0):
+                    continue
+
+                if is_remote:
+                    if (now - self._last_used.get(name, 0.0)) < upstream.get("cooldown", self.cooldown_seconds):
+                        continue
+                    remote.append(upstream)
+                    continue
+
+                # Unknown/local providers are GPU-bound by default. A provider may
+                # opt into GPU-lock concurrency only when explicitly configured CPU-only.
+                resource_class = str(upstream.get("resource_class", "gpu")).strip().lower()
+                if gpu_locked and resource_class != "cpu":
+                    continue
+                local.append(upstream)
+
+            if remote:
+                start = self._rr_index % len(remote)
+                remote = remote[start:] + remote[:start]
                 self._rr_index += 1
-                ordered.extend(rotated)
 
-            if not ordered:
-                ordered.append(local)
-        return ordered
+        # Prefer local providers when their resource requirements are safe;
+        # retain cloud providers as fallback/parallel capacity.
+        return local + remote
 
     def make_dedup_key(self, payload: dict[str, Any]) -> str:
         """Deterministic key for deduplicating identical non-streaming chat requests."""
@@ -217,6 +238,13 @@ class HybridRouteController:
     ) -> tuple[int, bytes, str]:
         raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
+        if not candidates:
+            error = {
+                "error": "NO_ELIGIBLE_UPSTREAM",
+                "detail": "All providers are unavailable or blocked by resource/tool constraints.",
+            }
+            return 503, json.dumps(error).encode("utf-8"), "none"
+
         last_code = 502
         last_body = json.dumps({"error": "ALL_UPSTREAMS_FAILED"}).encode("utf-8")
         last_name = "none"
