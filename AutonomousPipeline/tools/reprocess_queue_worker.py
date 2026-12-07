@@ -213,8 +213,13 @@ def _count_attempts(db_path: Path, asset_id: str, action: str) -> int:
         ro.close()
 
 
-def _default_executor(task: dict[str, Any]) -> dict[str, Any]:
-    """Dispatch a single queue task to the existing studio tool (no duplicate factory invented)."""
+def _default_executor(
+    task: dict[str, Any],
+    *,
+    gpu_info: dict[str, Any] | None = None,
+    use_gpu_guard: bool = True,
+) -> dict[str, Any]:
+    """Dispatch one queue task, optionally reusing the orchestrator's child-aware GPU guard."""
     action = task["action"]
     aid = task["asset_id"]
     path = task.get("path") or ""
@@ -255,7 +260,14 @@ def _default_executor(task: dict[str, Any]) -> dict[str, Any]:
             return {"ok": False, "error": "NO_IMPORTABLE_3D_MESH"}
         if action in ("professional_rerig", "verify_rig_in_original_then_rerun"):
             plan["auto_rig_character"] = True
-        wres = run_blender_factory_worker(plan, targets, t3d, camera_angle="hero")
+        wres = run_blender_factory_worker(
+            plan,
+            targets,
+            t3d,
+            camera_angle="hero",
+            gpu_info=gpu_info,
+            use_gpu_guard=use_gpu_guard,
+        )
         return {"ok": bool(wres.get("ok") and wres.get("rendered")), "worker": wres, "error": wres.get("error", "")}
 
     return {"ok": False, "error": f"UNSUPPORTED_ACTION:{action}"}
@@ -344,8 +356,13 @@ def process_one_task(
             if needs_gpu:
                 workload_id = "hunyuan3d_paint" if action == "hunyuan_paint" else "blender_studio_factory"
 
-                def _execute_and_require_success() -> dict[str, Any]:
-                    result = exec_fn(task)
+                uses_default_executor = executor_fn is None
+
+                def _execute_and_require_success(gpu_info: dict[str, Any] | None = None) -> dict[str, Any]:
+                    if uses_default_executor and action != "hunyuan_paint":
+                        result = exec_fn(task, gpu_info=gpu_info, use_gpu_guard=False)
+                    else:
+                        result = exec_fn(task)
                     if not isinstance(result, dict):
                         raise _ExecutorResultFailure({
                             "ok": False,
@@ -355,16 +372,19 @@ def process_one_task(
                         raise _ExecutorResultFailure(result)
                     return result
 
-                # The default Hunyuan executor already owns the ComfyUI-aware GPU guard.
-                # Do not wrap it in a second ComfyUI guard (which would issue duplicate /free calls).
-                # Blender factory planning has an optional Ollama LLM step before its child-aware
-                # Blender guard, so it retains the outer orchestrator guard.
-                manage_gpu_guard = not (action == "hunyuan_paint" and executor_fn is None)
+                # The default Hunyuan executor already owns the ComfyUI-aware guard.
+                # Reuse it directly to avoid duplicate /free calls.
+                # Blender planning may invoke a local Ollama model before spawning Blender, so
+                # the orchestrator owns the outer guard and passes its child registrar into the
+                # factory worker. This avoids nested guard scopes losing child PID visibility.
+                manage_gpu_guard = not (action == "hunyuan_paint" and uses_default_executor)
+                pass_gpu_info = uses_default_executor and action != "hunyuan_paint"
                 orchestration = run_orchestrated_job(
                     workload_id,
                     _execute_and_require_success,
                     allow_non_commercial=allow_non_commercial,
                     manage_gpu_guard=manage_gpu_guard,
+                    pass_gpu_info=pass_gpu_info,
                 )
                 if not orchestration.get("ok"):
                     state = str(orchestration.get("state") or "ORCHESTRATOR_BLOCKED")
