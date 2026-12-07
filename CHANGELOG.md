@@ -9,7 +9,7 @@
 ### Implemented on Review Branch (Not Merged / Not Runtime-Verified)
 - إضافة `AutonomousPipeline/tools/inbox_policy.py` كسياسة موحدة تفشل إلى الوضع المغلق عند غياب الإعداد أو فساده.
 - تغيير `workflows.auto_run_inbox_on_new_items` في `config.json` إلى `false`.
-- تطبيق الحارس على Watchdog وSupervisor وMaintenance Cycle وأداة تشغيل السكربتات القديمة؛ تظل المراقبة متاحة، بينما تُعرض العناصر المكتشفة كـ`WAITING_APPROVAL` ولا يبدأ النقل/المعالجة تلقائياً.
+- تطبيق الحارس على Watchdog وSupervisor وMaintenance Cycle وControl Center (بما في ذلك dispatch المباشر لمسار `inbox`) وأداة تشغيل السكربتات القديمة؛ تظل المراقبة متاحة مع إظهار `monitor_only`، وتُعرض دورة الصيانة كـ`WAITING_APPROVAL` ولا يبدأ النقل/المعالجة تلقائياً.
 - إضافة اختبارات رجعية في `tests/test_inbox_policy.py` وتحديث `SYSTEM_TOOLS_INDEX.md`.
 
 ### Verification Status
