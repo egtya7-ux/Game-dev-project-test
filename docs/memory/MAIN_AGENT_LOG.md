@@ -161,7 +161,7 @@
 ## 2026-12-07 — Inbox Automation Safety Gate (Review Branch)
 
 - **Status:** `IN_PROGRESS / REVIEW_REQUIRED` — implemented in `fix/inbox-automation-manual-approval`; not merged to `main`.
-- **Changes:** Added fail-closed `tools/inbox_policy.py`; changed `workflows.auto_run_inbox_on_new_items` default to `false`; gated Watchdog, Supervisor, maintenance-cycle, and legacy-script entry points; added `tests/test_inbox_policy.py`; documented the behavior in `SYSTEM_TOOLS_INDEX.md` and `CHANGELOG.md`.
-- **Evidence:** Review branch commits include `ddea8a3` (malformed-config fail-closed), `a96ada5` (explicit `WAITING_APPROVAL` status), `eab13d7` (watchdog monitor-only gate), and `2b0e7e3` (policy regression tests).
+- **Changes:** Added fail-closed `tools/inbox_policy.py`; changed `workflows.auto_run_inbox_on_new_items` default to `false`; gated Watchdog, Supervisor, maintenance-cycle, legacy-script, and direct Control Center `inbox` dispatch entry points; exposed `monitor_only` in inbox scan status; added `tests/test_inbox_policy.py`; documented the behavior in `SYSTEM_TOOLS_INDEX.md` and `CHANGELOG.md`.
+- **Evidence:** Review branch includes `inbox_policy.py`, the explicit `WAITING_APPROVAL` state, Watchdog monitor-only gate, direct Control Center dispatch guard, inbox scan mode metadata, and policy regression tests. Branch commits are recorded in the pull request.
 - **Verification boundary:** Source was reviewed through GitHub. Automated tests and Windows runtime behavior were **not executed** in this session. No local machine files, inbox contents, database, or running services were accessed.
 - **Remaining safety work:** `process_inbox_downloads.py` still contains destructive duplicate deletion and archive extraction risks. Keep automatic inbox processing disabled until duplicate handling uses quarantine + approval and archive extraction is hardened.
