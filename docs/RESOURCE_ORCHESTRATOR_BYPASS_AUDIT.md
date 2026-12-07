@@ -28,7 +28,7 @@ The Control Center's `_GPU_TRACKS` and `cmd_map` currently expose the following 
 | `siglip2_batch` | `semantic_classifier.py --batch-3d` | Batch function has its own `gpu_job` | Uses the configurable SigLIP 2 model ID and may be used through local inference or a Gateway fallback in other entry points. Profile and fallback telemetry need to reflect the actual execution path. |
 | `clap_batch` | `semantic_classifier.py --batch-audio` | Batch function has its own `gpu_job` | Uses the configurable CLAP model ID; resource and model policy should be explicit rather than inherited from an unrelated profile. |
 | `studio_factory_defects`, `studio_factory_unify5` | `batch_studio_factory.py` — Blender factory plus visual QA | GPU modes enter `gpu_job` | Visual QA model/provider is resolved from `team_3d_settings` and checked against live provider capabilities. A correct profile must reflect that configured route as well as Blender. |
-| `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action `gpu_job`; only `hunyuan_paint` sets `uses_comfyui=True` | One batch can execute different actions (rigging, Blender factory, ComfyUI paint, preview/QA). The correct orchestration boundary is per action/stage, with action-specific resources and licensing, not one batch-wide profile. |
+| `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action GPU protection is now delegated to Resource Orchestrator, which owns the guard by default | Partially integrated per action: Blender factory actions use `blender_studio_factory`; `hunyuan_paint` uses `hunyuan3d_paint`. Both have fail-closed license requirements. CPU-only actions and any future queue action need an explicit profile before being added to the GPU set. |
 
 The Control Center itself wraps GPU tracks in a shared GPU guard and sets the
 inherited-lock environment for the child. This protects dispatch started from
@@ -51,21 +51,24 @@ and should not be treated as a substitute for integration inside each worker.
   request through the Hybrid Gateway. It does not use a local model profile
   inside that function; the provider route and GPU-lock routing policy must be
   represented accurately before adding Resource Orchestrator preflight.
-- `reprocess_queue_worker.py` is intentionally left as an action-level
-  integration task. In particular, this audit does not bypass the existing
-  commercial-clearance decision for Hunyuan3D paint.
+- `reprocess_queue_worker.py` is now integrated at the per-action boundary.
+  Blender factory actions and Hunyuan3D paint use distinct profiles. The
+  optional Ollama PBR Art Director model and Hunyuan3D paint remain
+  `LICENSE_REVIEW_REQUIRED` by default until their relevant license clearance
+  is explicit. Non-commercial execution requires the worker's explicit
+  `--allow-non-commercial` flag.
 
 ## Recommended order for future integrations
 
-1. Add explicit per-action profiles to the reprocess worker, preserving its
-   per-asset transaction/retry behavior and Hunyuan paint license gate.
-2. Add a dedicated profile for the six-worker QA certification batch, including
+1. Add a dedicated profile for the six-worker QA certification batch, including
    concurrency-aware RAM/resource limits and a direct-invocation guard.
-3. Unify the direct `studio_core.acquire_lock` entry in strict relinking with
+2. Unify the direct `studio_core.acquire_lock` entry in strict relinking with
    the shared `gpu_guard` lifecycle before adding preflight and telemetry.
-4. Add provider/model-aware profiles to the 3D factory and 3D team workflows.
-5. Add explicit SigLIP 2 and CLAP profiles and record local-versus-Gateway
+3. Add provider/model-aware profiles to the 3D factory and 3D team workflows.
+4. Add explicit SigLIP 2 and CLAP profiles and record local-versus-Gateway
    fallback outcomes.
+5. Review the configured Ollama supervisor model's license before changing the
+   Blender factory profile from its current fail-closed state.
 
 ## Validation status
 
