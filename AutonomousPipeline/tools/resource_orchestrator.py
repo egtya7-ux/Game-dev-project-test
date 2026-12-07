@@ -279,9 +279,9 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         sequential_only=True,
         requires_unity_stopped=True,
         code_license="Blender GPL / Studio-owned factory scripts",
-        model_license="N/A (deterministic factory stage)",
-        commercial_cleared=True,
-        notes="Per-asset deterministic Blender factory actions (rigging, cleanup, UV, texture relink, preview). Vision QA, when run separately, keeps its configured provider route.",
+        model_license="Config-selected Ollama models.supervisor_model used by optional PBR Art Director (license review required)",
+        commercial_cleared=False,
+        notes="Per-asset Blender factory actions. PBR planning can invoke the configured local Ollama supervisor model when original textures are missing; keep commercial use blocked until that model's license is reviewed. Explicit non-commercial opt-in is required meanwhile.",
     ),
 }
 
