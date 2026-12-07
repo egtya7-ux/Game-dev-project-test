@@ -55,5 +55,33 @@ class TestStartupReadinessSummary(unittest.TestCase):
         self.assertEqual(result["failed"], ["comfyui"])
 
 
+    def test_watchdog_is_disabled_until_manual_approval_guard_is_present(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            project = root / "AutonomousPipeline"
+            pipeline = root / "Assets" / "_Pipeline"
+            (project / "tools").mkdir(parents=True)
+            pipeline.mkdir(parents=True)
+            policy = project / "tools" / "inbox_policy.py"
+            watchdog = pipeline / "watchdog_inbox.py"
+
+            with (
+                mock.patch.object(start_all_services, "PROJECT_ROOT", project),
+                mock.patch.object(start_all_services, "ASSETS_PIPE", pipeline),
+            ):
+                self.assertFalse(start_all_services._watchdog_manual_approval_guard_present())
+                policy.write_text("# manual approval policy", encoding="utf-8")
+                watchdog.write_text("print('legacy watchdog')", encoding="utf-8")
+                self.assertFalse(start_all_services._watchdog_manual_approval_guard_present())
+                watchdog.write_text(
+                    "from tools.inbox_policy import inbox_auto_processing_enabled\n",
+                    encoding="utf-8",
+                )
+                self.assertTrue(start_all_services._watchdog_manual_approval_guard_present())
+
+
 if __name__ == "__main__":
     unittest.main()
