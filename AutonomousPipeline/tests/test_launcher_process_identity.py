@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from start_all_services import _owned_process_is_current, stop_all_owned_services
+from start_all_services import _owned_process_is_current, stop_all_owned_services, stop_service_by_id
 
 
 class TestOwnedProcessIdentity(unittest.TestCase):
@@ -71,6 +71,50 @@ class TestOwnedProcessIdentity(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["stopped"], [])
         self.assertEqual(result["skipped"], ["legacy_service:456:identity_unverified"])
+
+    def test_single_service_stop_requires_verified_identity(self):
+        with (
+            mock.patch("start_all_services._load_owned_pids", return_value={"gateway": 789}),
+            mock.patch("start_all_services._port_open", return_value=True),
+            mock.patch("start_all_services._pid_alive", return_value=True),
+            mock.patch("start_all_services._owned_process_is_current", return_value=False),
+            mock.patch("start_all_services.subprocess.run") as taskkill,
+        ):
+            result = stop_service_by_id("gateway")
+        taskkill.assert_not_called()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["owned"])
+
+    def test_single_service_stop_revalidates_identity_before_taskkill(self):
+        with (
+            mock.patch("start_all_services._load_owned_pids", return_value={"gateway": 789}),
+            mock.patch("start_all_services._port_open", return_value=True),
+            mock.patch("start_all_services._pid_alive", return_value=True),
+            mock.patch("start_all_services._owned_process_is_current", side_effect=[True, False]),
+            mock.patch("start_all_services.subprocess.run") as taskkill,
+        ):
+            result = stop_service_by_id("gateway")
+        taskkill.assert_not_called()
+        self.assertFalse(result["ok"])
+
+    def test_bulk_shutdown_retains_ownership_when_taskkill_fails(self):
+        failed = mock.Mock(returncode=1, stderr="access denied", stdout="")
+        with (
+            mock.patch("start_all_services._load_owned_pids", return_value={"gateway": 789}),
+            mock.patch("start_all_services._load_owned_processes", return_value={"gateway": {"verified": True}}),
+            mock.patch("start_all_services._pid_alive", return_value=True),
+            mock.patch("start_all_services._owned_process_is_current", side_effect=[True, True]),
+            mock.patch("start_all_services.subprocess.run", return_value=failed) as taskkill,
+            mock.patch("start_all_services._save_owned_pids") as save_pids,
+            mock.patch("start_all_services._save_owned_processes") as save_records,
+            mock.patch("start_all_services._log"),
+        ):
+            result = stop_all_owned_services()
+        self.assertNotIn("/T", taskkill.call_args.args[0])
+        self.assertEqual(result["stopped"], [])
+        self.assertEqual(result["skipped"], ["gateway:789:taskkill_failed"])
+        save_pids.assert_called_once_with({"gateway": 789})
+        save_records.assert_called_once_with({"gateway": {"verified": True}})
 
 
 if __name__ == "__main__":
