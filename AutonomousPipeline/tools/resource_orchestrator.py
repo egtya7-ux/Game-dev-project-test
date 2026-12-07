@@ -432,7 +432,7 @@ def _append_telemetry(record: dict[str, Any], log_path: Path = TELEMETRY_LOG) ->
 
 def run_orchestrated_job(
     workload_id: str,
-    fn: Callable[[], Any],
+    fn: Callable[..., Any],
     *,
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
