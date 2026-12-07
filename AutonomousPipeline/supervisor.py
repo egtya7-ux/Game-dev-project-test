@@ -27,6 +27,11 @@ from google.antigravity.hooks import policy
 
 from agents.subagents import build_subagents
 from tools.compliance_gate import GATE_FUNCTION_TEXT, audit_all_agents_and_quarantine
+from tools.agent_model_runtime import (
+    is_gateway_reachable,
+    resolve_configured_agent_routing,
+    unavailable_model_labels,
+)
 from tools.studio_tools import (
     get_studio_health,
     run_legacy_pipeline_step,
@@ -48,6 +53,8 @@ def load_config() -> dict[str, Any]:
         cfg["models"]["base_url"] = os.environ["OLLAMA_BASE_URL"]
     if os.getenv("SUPERVISOR_MODEL"):
         cfg["models"]["supervisor_model"] = os.environ["SUPERVISOR_MODEL"]
+    if os.getenv("SUPERVISOR_PROVIDER"):
+        cfg["models"]["supervisor_provider"] = os.environ["SUPERVISOR_PROVIDER"]
     if os.getenv("CYCLE_INTERVAL_SECONDS"):
         cfg["runtime"]["cycle_interval_seconds"] = int(os.environ["CYCLE_INTERVAL_SECONDS"])
     return cfg
@@ -122,6 +129,12 @@ def write_status_and_audit(cfg: dict[str, Any], cycle_result: dict[str, Any]) ->
 
 
 def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
+    routing = resolve_configured_agent_routing(cfg)
+    if routing["requires_gateway"] and not is_gateway_reachable():
+        raise RuntimeError(
+            "Provider-qualified Supervisor/Subagent models require Hybrid Gateway at "
+            "http://127.0.0.1:8788/v1; refusing an unpinned direct-provider fallback."
+        )
     subagents = build_subagents(cfg)
     model_cfg = cfg["models"]
     paths = cfg["paths"]
@@ -140,8 +153,8 @@ def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
     )
 
     agent_config = LocalOpenAIAgentConfig(
-        model=model_cfg["supervisor_model"],
-        base_url=model_cfg["base_url"],
+        model=routing["supervisor_model"],
+        base_url=routing["base_url"],
         system_instructions=system_instructions,
         capabilities=types.CapabilitiesConfig(
             file_reads=True,
@@ -164,10 +177,34 @@ def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
     return Agent(agent_config)
 
 
+def _supervisor_llm_eligibility(
+    cfg: dict[str, Any],
+    health: dict[str, Any],
+    *,
+    use_llm: bool,
+) -> tuple[bool, str | None]:
+    """Use live provider/model readiness for pinned routes; preserve legacy Ollama gating."""
+    if not use_llm:
+        return False, "disabled_by_flag"
+    routing = resolve_configured_agent_routing(cfg)
+    if not routing["requires_gateway"]:
+        if health.get("ollama_alive"):
+            return True, None
+        return False, "legacy_configured_provider_not_ready"
+
+    if not is_gateway_reachable():
+        return False, "hybrid_gateway_unavailable"
+    missing = unavailable_model_labels(routing["selections"])
+    if missing:
+        return False, "configured_models_not_available:" + ",".join(missing)
+    return True, None
+
+
 async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_llm: bool = True) -> dict[str, Any]:
     started_at = time.strftime("%Y-%m-%d %H:%M:%S")
     health = get_studio_health()
     inbox = scan_inbox_status()
+    llm_allowed, llm_skip_reason = _supervisor_llm_eligibility(cfg, health, use_llm=use_llm)
 
     result: dict[str, Any] = {
         "started_at": started_at,
@@ -176,9 +213,10 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
         "health": health,
         "inbox_count": inbox.get("count", 0),
         "agent_summary": None,
+        "llm_route": "provider_pinned" if resolve_configured_agent_routing(cfg)["requires_gateway"] else "legacy",
     }
 
-    if use_llm and health.get("ollama_alive"):
+    if llm_allowed:
         try:
             agent = build_supervisor_agent(cfg)
             async with agent:
@@ -197,6 +235,8 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
             logger.warning("Supervisor LLM turn skipped/fallback (%s); deterministic checks completed.", exc)
             result["agent_summary"] = f"LLM_FALLBACK: {exc}"
     else:
+        if llm_skip_reason:
+            result["llm_skip_reason"] = llm_skip_reason
         maint = run_studio_maintenance_cycle()
         result["maintenance_cycle"] = maint
         result["agent_summary"] = f"Deterministic maintenance cycle completed (status={maint.get('status')})."
@@ -204,8 +244,10 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
     result["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     write_status_and_audit(cfg, result)
     logger.info(
-        "Cycle finished | status=%s | ollama=%s | gallery=%s | inbox=%d",
+        "Cycle finished | status=%s | llm_route=%s | llm_skip=%s | ollama=%s | gallery=%s | inbox=%d",
         result["status"],
+        result["llm_route"],
+        result.get("llm_skip_reason"),
         health.get("ollama_alive"),
         health.get("gallery_alive"),
         result["inbox_count"],
