@@ -15,7 +15,7 @@ from tools.pbr_tools import (
     inspect_render_with_vision_model,
     record_subagent_memory,
 )
-from run_3d_team import STATION_SPECS, _artifact_targets_for_item, _load_config, build_3d_factory_agent
+from run_3d_team import STATION_SPECS, _artifact_targets_for_item, _load_config, build_3d_factory_agent, build_station_agent
 
 
 class Test3DTeamSDK(unittest.TestCase):
@@ -39,6 +39,9 @@ class Test3DTeamSDK(unittest.TestCase):
         cfg = agent._config
         mcp_names = [m.name for m in cfg.mcp_servers]
         self.assertIn("blenderwright", mcp_names)
+        coordinator_args = cfg.mcp_servers[0].args
+        self.assertEqual(coordinator_args[-2], "--toolsets")
+        self.assertNotIn("auto", coordinator_args[-1])
         sub_names = {s.name for s in cfg.subagents}
         for required in (
             "mesh_uv_inspector",
@@ -49,6 +52,23 @@ class Test3DTeamSDK(unittest.TestCase):
             self.assertIn(required, sub_names)
         for sub in cfg.subagents:
             self.assertIsNotNone(sub.skills_config, f"Subagent {sub.name} missing skills_config")
+
+    def test_each_standalone_station_agent_receives_scoped_mcp_toolsets(self):
+        cfg = _load_config()
+        expected = {
+            "mesh_uv_inspector": "scene,file_ops,mesh_quality,uv",
+            "pbr_material_artist": "scene,materials,baking,file_ops",
+            "lookdev_photographer": "scene,lighting,camera,rendering,render_settings",
+            "visual_qa_judge": "screenshot",
+        }
+
+        for station, toolsets in expected.items():
+            with self.subTest(station=station):
+                agent = build_station_agent(station, cfg)
+                self.assertEqual(len(agent._config.mcp_servers), 1)
+                args = agent._config.mcp_servers[0].args
+                self.assertEqual(args[-2:], ["--toolsets", toolsets])
+                self.assertNotIn("auto", args)
 
     def test_control_center_exposes_3d_team_stats_and_dispatch(self):
         import control_center
