@@ -133,34 +133,34 @@ machine, nor do they claim a live six-worker Blender run.
 
 ## Strict original-only texture relinking
 
-\`Assets/_Pipeline/strict_original_relink.py\` now routes non-dry-run work
-through the \`strict_original_relink\` Resource Orchestrator profile.
+`Assets/_Pipeline/strict_original_relink.py` now routes non-dry-run work
+through the `strict_original_relink` Resource Orchestrator profile.
 
 The profile requires at least 4 GiB of free system RAM, an available shared
 GPU lock, and Unity to be stopped. It has no asserted model-specific VRAM
 minimum because the path uses a deterministic Blender EEVEE render followed
 by local vision verification, rather than a single fixed AI model workload.
 
-The Blender worker is started with \`Popen\`, its PID is registered with the
+The Blender worker is started with `Popen`, its PID is registered with the
 orchestrator-owned GPU guard, and it has a bounded timeout. The old direct
-\`studio_core.acquire_lock/release_lock\` pair is removed from this path; there
+`studio_core.acquire_lock/release_lock` pair is removed from this path; there
 is one shared guard lifecycle and completion/failure telemetry.
 
 ## Explicit local-model license gate
 
 The vision verifier currently references these local Ollama aliases:
-- \`qwen35-08b-vision:latest\`
-- \`qwen3vl-8b-vision:latest\`
-- \`gemma4-e4b-vision:latest\`
+- `qwen35-08b-vision:latest`
+- `qwen3vl-8b-vision:latest`
+- `gemma4-e4b-vision:latest`
 
 The aliases are not pinned to exact local manifests or weight digests. The
-profile therefore remains \`LICENSE_REVIEW_REQUIRED\` by default. To run
+profile therefore remains `LICENSE_REVIEW_REQUIRED` by default. To run
 non-commercial research and development explicitly, the CLI accepts
-\`--allow-non-commercial\`. That opt-in is not commercial clearance and is
+`--allow-non-commercial`. That opt-in is not commercial clearance and is
 not enabled by the Control Center path automatically.
 
 For background on why exact model identifiers matter, Ollama's current
-\`qwen3-vl:8b\` catalogue entry identifies its own build as Apache-2.0, while
+`qwen3-vl:8b` catalogue entry identifies its own build as Apache-2.0, while
 Google's Gemma documentation identifies Gemma 4 E4B under Gemma Terms of Use;
 the Ollama registry can expose build-specific manifests too. These entries do
 not establish the license of the project's differently named local aliases.
@@ -170,7 +170,7 @@ and [Google Cloud's Gemma 4 license table](https://docs.cloud.google.com/distrib
 
 ## Manual-lock race protection
 
-Candidate selection excludes \`manual_user_locked=1\`. The database commit
+Candidate selection excludes `manual_user_locked=1`. The database commit
 repeats that condition on both successful and failed result updates. A result
 that loses the race to a manual lock is treated as skipped: it does not update
 the asset, does not create a reinforcement-memory episode, and cannot delete
