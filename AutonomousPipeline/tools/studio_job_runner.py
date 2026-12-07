@@ -111,7 +111,7 @@ def _run_guarded_blender(
         return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
 
     orchestration = run_orchestrated_job(
-        "game_asset_prep",
+        "blender_headless_geometry",
         _execute_under_existing_gpu_guard,
         manage_gpu_guard=False,
     )
