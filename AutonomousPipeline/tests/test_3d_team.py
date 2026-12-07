@@ -15,10 +15,31 @@ from tools.pbr_tools import (
     inspect_render_with_vision_model,
     record_subagent_memory,
 )
-from run_3d_team import STATION_SPECS, _artifact_targets_for_item, _load_config, build_3d_factory_agent
+from run_3d_team import STATION_SPECS, _artifact_targets_for_item, _load_config, _resolve_station_model, build_3d_factory_agent
 
 
 class Test3DTeamSDK(unittest.TestCase):
+    def test_station_uses_its_configured_model(self):
+        cfg = {
+            "models": {"supervisor_model": "supervisor-fallback"},
+            "team_3d_subagents": [
+                {"name": "mesh_uv_inspector", "model": "qwen-mesh-specialist"},
+                {"name": "pbr_material_artist", "model": "qwen-pbr-specialist"},
+            ],
+        }
+
+        self.assertEqual(_resolve_station_model("pbr_material_artist", cfg), "qwen-pbr-specialist")
+
+    def test_station_model_falls_back_only_when_station_model_is_missing(self):
+        cfg = {
+            "models": {"supervisor_model": "supervisor-fallback"},
+            "team_3d_subagents": [
+                {"name": "pbr_material_artist", "model": ""},
+            ],
+        }
+
+        self.assertEqual(_resolve_station_model("pbr_material_artist", cfg), "supervisor-fallback")
+
     def test_pbr_lookup_finds_real_textures_in_knowledge_db(self):
         res = find_matching_pbr_materials("wood", limit=3)
         self.assertGreater(res["count"], 0, "Expected matching wood PBR packs in knowledge.db")
