@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,7 +40,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5000, "ram_free_mb": 10000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job("game_asset_prep", lambda: "output")
 
@@ -89,7 +90,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5000, "ram_free_mb": 10000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job(
                 "blender_studio_factory",
@@ -113,7 +114,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5500, "ram_free_mb": 11000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             with self.assertRaisesRegex(RuntimeError, "worker crashed") as raised:
                 resource_orchestrator.run_orchestrated_job(
@@ -139,7 +140,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5100, "ram_free_mb": 10500,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job(
                 "blender_headless_geometry",
