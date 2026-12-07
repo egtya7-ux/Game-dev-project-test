@@ -10,6 +10,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 _PIPELINE_ROOT = Path(__file__).resolve().parent.parent
