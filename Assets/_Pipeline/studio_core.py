@@ -215,6 +215,19 @@ def _release_recovery_guard(guard_path: Path) -> None:
         pass
 
 
+def _unlink_stale_lock(lock_path: Path) -> None:
+    """Retry transient Windows sharing violations while lock readers close."""
+    deadline = time.monotonic() + 1.0
+    while True:
+        try:
+            lock_path.unlink()
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) != 32 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
 def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
     """
     Acquire a PID-tracked lock with atomic exclusive creation.
@@ -295,7 +308,7 @@ def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
         stale_note = f"CLEARED_STALE_LOCK (dead_pid={recovered_pid}, old_owner={recovered_owner})"
         try:
             if lock_path.exists():
-                lock_path.unlink()
+                _unlink_stale_lock(lock_path)
         except Exception as exc:
             return False, f"STALE_LOCK_CLEANUP_FAILED ({exc})"
 

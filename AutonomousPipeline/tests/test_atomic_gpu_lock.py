@@ -1,9 +1,11 @@
 """Regression tests for atomic GPU lock acquisition and stale-lock recovery."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,10 +13,15 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PIPE_ROOT = REPO_ROOT / "Assets" / "_Pipeline"
-if str(PIPE_ROOT) not in sys.path:
-    sys.path.insert(0, str(PIPE_ROOT))
-
-import studio_core
+_STUDIO_CORE_SPEC = importlib.util.spec_from_file_location(
+    "_pr20_studio_core",
+    PIPE_ROOT / "studio_core.py",
+)
+if _STUDIO_CORE_SPEC is None or _STUDIO_CORE_SPEC.loader is None:
+    raise ImportError(f"Unable to load studio_core.py from {PIPE_ROOT}")
+studio_core = importlib.util.module_from_spec(_STUDIO_CORE_SPEC)
+sys.modules[_STUDIO_CORE_SPEC.name] = studio_core
+_STUDIO_CORE_SPEC.loader.exec_module(studio_core)
 
 
 class TestAtomicGpuLockAcquisition(unittest.TestCase):
@@ -125,6 +132,33 @@ class TestAtomicGpuLockAcquisition(unittest.TestCase):
         data = json.loads(self.lock_path.read_text(encoding="utf-8"))
         self.assertEqual(data["pid"], studio_core.os.getpid())
         self.assertFalse(self.lock_path.with_name("gpu.lock.recovery").exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows sharing semantics only")
+    def test_stale_recovery_retries_transient_reader_sharing_violation(self):
+        self._write_lock(424242, "dead-job")
+        reader_open = threading.Event()
+        release_reader = threading.Event()
+
+        def hold_lock_for_reading():
+            with self.lock_path.open("r", encoding="utf-8"):
+                reader_open.set()
+                release_reader.wait()
+
+        reader = threading.Thread(target=hold_lock_for_reading)
+        reader.start()
+        self.assertTrue(reader_open.wait(timeout=2))
+        release_timer = threading.Timer(0.05, release_reader.set)
+        release_timer.start()
+        try:
+            with mock.patch.object(studio_core, "_pid_is_alive", return_value=False):
+                acquired, note = studio_core.acquire_lock(self.lock_path, "replacement")
+        finally:
+            release_reader.set()
+            release_timer.join()
+            reader.join()
+
+        self.assertTrue(acquired)
+        self.assertIn("CLEARED_STALE_LOCK", note)
 
 
 if __name__ == "__main__":

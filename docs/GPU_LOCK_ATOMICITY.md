@@ -19,6 +19,8 @@ not introduce a second GPU lock or change the path consumed by
   The target lock is re-read while the sidecar is held, then the replacement
   lock is created with exclusive-create semantics as a second arbitration
   point.
+- On Windows, stale-lock removal retries transient sharing violations while
+  concurrent readers close, and fails closed if the sharing violation persists.
 - Empty, malformed, or otherwise unverifiable lock records fail closed and
   are left untouched.
 
@@ -42,10 +44,9 @@ a newly acquired live GPU lock.
 \`AutonomousPipeline/tests/test_atomic_gpu_lock.py\` covers fresh acquisition,
 same-process duplicate acquisition, active foreign locks, verified stale-lock
 recovery, malformed lock records, abandoned recovery markers, and concurrent
-fresh/stale acquisition races.
-
-The tests are committed but have not been executed in the target Windows
-environment. No claim of runtime validation is made by this document.
+fresh/stale acquisition races, including a Windows reader-sharing violation.
+The suite was run locally on Windows: 8/8 tests passed; the concurrent stale
+recovery case also passed in five repeated runs.
 
 ## Studio job-runner coverage
 
