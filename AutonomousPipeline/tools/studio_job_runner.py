@@ -40,6 +40,8 @@ _PIPELINE_ROOT = Path(__file__).resolve().parent.parent
 if str(_PIPELINE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_ROOT))
 
+from tools.model_registry import extract_model_ids, resolve_model_selection
+
 ASSETS_ROOT = Path(r"G:\Games-dev\Assets")
 DB_PATH = ASSETS_ROOT / "_Pipeline" / "knowledge.db"
 COMFY_ROOT = Path(r"G:\Games-dev\Tools\ComfyUI")
@@ -1503,21 +1505,87 @@ def start_qa_audit_and_fix_job(asset_id: str = "", max_fix: int = 5, image_b64: 
 # 6. LocalAI Library Integration (Model Apply + Direct Asset Analysis on 32GB RAM)
 # ---------------------------------------------------------------------------
 
+def _discover_openai_models(base_url: str, port: int) -> dict[str, Any]:
+    """Discover model IDs from an OpenAI-compatible provider without inventing fallbacks."""
+    running = _tcp_open(port)
+    if not running:
+        return {"running": False, "models": [], "error": None}
+
+    try:
+        endpoint = f"{base_url.rstrip('/')}/v1/models"
+        with urllib.request.urlopen(endpoint, timeout=4) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        models = extract_model_ids(payload)
+        return {"running": True, "models": models, "error": None}
+    except Exception as exc:
+        return {"running": True, "models": [], "error": str(exc)}
+
+
+def get_runtime_llm_model_sources() -> dict[str, dict[str, Any]]:
+    """Return live model discovery from LocalAI and Ollama; IDs are provider-scoped."""
+    return {
+        "localai": _discover_openai_models(LOCALAI_URL, 8080),
+        "ollama": _discover_openai_models(OLLAMA_URL, 11434),
+    }
+
+
 def get_localai_status_and_models() -> dict[str, Any]:
-    running = _tcp_open(8080)
-    models: list[str] = []
-    if running:
-        try:
-            with urllib.request.urlopen(f"{LOCALAI_URL}/v1/models", timeout=4) as r:
-                d = json.loads(r.read().decode("utf-8"))
-                models = [m.get("id", "") for m in (d.get("data") or []) if isinstance(m, dict)]
-        except Exception:
-            pass
-    return {"running": running, "url": LOCALAI_URL, "models": models, "model_count": len(models)}
+    source = _discover_openai_models(LOCALAI_URL, 8080)
+    return {
+        "running": source["running"],
+        "url": LOCALAI_URL,
+        "models": source["models"],
+        "model_count": len(source["models"]),
+        "error": source["error"],
+    }
+
+
+def _chat_completion_with_selected_model(provider: str, model_name: str, prompt: str) -> str:
+    """Call the exact discovered model through its owning provider; never silently switch."""
+    endpoints = {
+        "localai": LOCALAI_URL,
+        "ollama": OLLAMA_URL,
+    }
+    base_url = endpoints.get(provider)
+    if not base_url:
+        raise ValueError(f"Unsupported model provider: {provider}")
+
+    payload = json.dumps({
+        "model": model_name,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.4,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/v1/chat/completions",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=90) as response:
+        result = json.loads(response.read().decode("utf-8"))
+
+    choices = result.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError(f"{provider} returned no chat completion choices for '{model_name}'.")
+
+    message = choices[0].get("message") or {}
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    if isinstance(content, list):
+        text_parts = [
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ]
+        joined = "".join(text_parts).strip()
+        if joined:
+            return joined
+    raise RuntimeError(f"{provider} returned an empty chat completion for '{model_name}'.")
 
 
 def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_id: str = "localai_qwen") -> dict[str, Any]:
-    """Run the user-selected LLM model (LocalAI RAM / Ollama / OpenRouter Cloud / NVIDIA Cloud)."""
+    """Run the exact model selected from the live LocalAI/Ollama catalogue."""
     job_id = f"lai_{uuid.uuid4().hex[:8]}"
     out_dir = JOBS_DIR / job_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1529,7 +1597,7 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
         "title_ar": f"تشغيل الذكاء اللغوي ({model_id})",
         "status": "running",
         "progress": 10,
-        "stage_ar": f"جاري الاتصال بالنموذج المختار ({model_id})...",
+        "stage_ar": f"جاري التحقق من النموذج المختار ({model_id})...",
         "outputs": [],
         "report": None,
         "error": None,
@@ -1540,9 +1608,11 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
 
     def _worker() -> None:
         try:
-            if not _tcp_open(8080):
+            requested_provider = model_id.split("::", 1)[0] if "::" in model_id else "localai"
+            if requested_provider == "localai" and not _tcp_open(8080):
                 from start_all_services import start_localai_managed
-                _update_job(job_id, progress=15, stage_ar="جاري تشغيل LocalAI تلقائياً على الرام...")
+
+                _update_job(job_id, progress=15, stage_ar="جاري تشغيل LocalAI لاستخدام النموذج المحدد...")
                 start_localai_managed()
                 for _ in range(15):
                     if _tcp_open(8080):
@@ -1564,53 +1634,29 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
             else:
                 full_prompt = user_q or "اقترح 3 خطوات سريعة لتحسين أصول الألعاب ثلاثية الأبعاد لمحرك Unity URP."
 
-            status = get_localai_status_and_models()
-            reply = ""
-            used_engine = "LocalAI (8080)"
+            sources = get_runtime_llm_model_sources()
+            selected = resolve_model_selection(
+                model_id,
+                sources["localai"]["models"],
+                sources["ollama"]["models"],
+            )
+            provider = selected["provider"]
+            provider_state = sources[provider]
+            if not provider_state["running"]:
+                raise RuntimeError(f"المزود المحدد {provider} غير متاح حالياً؛ لم يتم تحويل الطلب إلى مزود آخر.")
+            if provider_state["error"]:
+                raise RuntimeError(
+                    f"تعذر قراءة قائمة نماذج {provider}: {provider_state['error']}"
+                )
 
-            if status["running"] and status["models"]:
-                _update_job(job_id, progress=50, stage_ar=f"جاري التشغيل عبر LocalAI ({status['models'][0]})...")
-                payload = json.dumps({
-                    "model": status["models"][0],
-                    "messages": [{"role": "user", "content": full_prompt}],
-                    "temperature": 0.4,
-                }).encode("utf-8")
-                req = urllib.request.Request(f"{LOCALAI_URL}/v1/chat/completions", data=payload, headers={"Content-Type": "application/json"}, method="POST")
-                with urllib.request.urlopen(req, timeout=90) as r:
-                    d = json.loads(r.read().decode("utf-8"))
-                    reply = d["choices"][0]["message"]["content"]
-            else:
-                # Try Hybrid Gateway /v1/route if available; otherwise return real structured local asset audit
-                used_engine = "LocalAI / محلل المكتبة المحلي"
-                if _tcp_open(8788):
-                    try:
-                        _update_job(job_id, progress=45, stage_ar="جاري التوجيه عبر بوابة الذكاء الموحّدة (8788)...")
-                        payload = json.dumps({
-                            "messages": [{"role": "user", "content": full_prompt}],
-                            "max_tokens": 350,
-                        }).encode("utf-8")
-                        req = urllib.request.Request(f"{GATEWAY_URL}/v1/route", data=payload, headers={"Content-Type": "application/json"}, method="POST")
-                        with urllib.request.urlopen(req, timeout=30) as r:
-                            d = json.loads(r.read().decode("utf-8"))
-                            reply = d.get("choices", [{}])[0].get("message", {}).get("content") or d.get("content") or ""
-                    except Exception:
-                        reply = ""
-                if not reply:
-                    if asset_info:
-                        mesh_txt = asset_info["primary_mesh"].name if asset_info["primary_mesh"] else "لا يوجد مجسم 3D (أرشيف أو 2D)"
-                        pbr_txt = ", ".join(asset_info["pbr"].keys()) if asset_info["pbr"] else "لا توجد خرائط PBR مفصولة"
-                        reply = (
-                            f"تحليل الأصل: {asset_info['name']}\n"
-                            f"• التصنيف: {asset_info['track']}\n"
-                            f"• المجسم الأساسي: {mesh_txt}\n"
-                            f"• خرائط PBR المكتشفة: {pbr_txt}\n"
-                            f"• عدد الصور: {len(asset_info['images'])}\n"
-                            f"• التوصية لـ Unity URP: "
-                            + ("جاهز لتشغيل «تحسين المجسمات (LOD+ضغط)» و«إكساء PBR» مباشرة." if asset_info["primary_mesh"] else "فك الأرشيف أو اختر أصلاً ثلاثي الأبعاد يحتوي على GLB/OBJ/FBX.")
-                            + "\n\n(ملاحظة: LocalAI يعمل على 8080 — اضغط «تثبيت نموذج سريع Qwen2.5-3B» لإضافة التوليد اللغوي الكامل على الرام)."
-                        )
-                    else:
-                        reply = "LocalAI يعمل الآن على المنفذ 8080. اختر أصلاً من المكتبة لتحليله أو اضغط «تثبيت نموذج سريع (Qwen2.5-3B)» لتحميل نموذج لغوي محلي على الرام."
+            actual_model_id = selected["model"]
+            used_engine = f"{provider.upper()} · {actual_model_id}"
+            _update_job(
+                job_id,
+                progress=50,
+                stage_ar=f"جاري التنفيذ عبر {used_engine} — دون تحويل صامت لمزود آخر...",
+            )
+            reply = _chat_completion_with_selected_model(provider, actual_model_id, full_prompt)
 
             out_txt = out_dir / "localai_result.txt"
             out_txt.write_text(reply, encoding="utf-8")
@@ -1618,12 +1664,18 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
                 job_id,
                 status="done",
                 progress=100,
-                stage_ar=f"تمت المعالجة بنجاح عبر {used_engine}",
+                stage_ar=f"تمت المعالجة عبر النموذج المحدد: {used_engine}",
                 outputs=[{"filename": out_txt.name, "url": f"/api/jobs/output/{job_id}/{out_txt.name}", "is_image": False, "note": used_engine}],
                 report={"verdict_ar": used_engine, "resolution": asset_info["name"] if asset_info else "أمر مباشر", "size_kb": round(len(reply)/1024, 2), "ai_vision_ar": reply},
             )
         except Exception as exc:
-            _update_job(job_id, status="error", progress=100, stage_ar=f"تعذر التشغيل: {exc}", error=str(exc))
+            _update_job(
+                job_id,
+                status="error",
+                progress=100,
+                stage_ar=f"تعذر تشغيل النموذج المحدد: {exc}",
+                error=str(exc),
+            )
 
     threading.Thread(target=_worker, daemon=True).start()
     return job
