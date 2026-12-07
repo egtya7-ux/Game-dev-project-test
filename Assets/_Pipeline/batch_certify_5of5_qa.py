@@ -224,6 +224,7 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
         raise RuntimeError("The orchestrator did not provide a GPU child-process registrar.")
 
     write_qa_worker()
+    # Do not keep a database connection open while Blender workers are running.
     con = studio_core.get_db_connection(DB_PATH)
     try:
         rows = con.execute("""
@@ -236,74 +237,74 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
     finally:
         con.close()
 
+    jobs = []
+    for aid, name, track, path_str in rows:
+        mp = find_best_model(Path(path_str))
+        if mp:
+            jobs.append({"id": aid, "track": track, "model": str(mp)})
+
     started_at = time.time()
     failed_chunks = []
-    jobs = []
-        for aid, name, track, path_str in rows:
-            mp = find_best_model(Path(path_str))
-            if mp:
-                jobs.append({"id": aid, "track": track, "model": str(mp)})
-
-        resources = sample_live_resources()
-        max_workers = calculate_qa_max_workers(resources.get("ram_free_mb", 0))
-        if max_workers < 1:
-            raise RuntimeError(
-                "QA certification has insufficient free RAM for even one Blender worker "
-                f"(free={resources.get('ram_free_mb', 0)} MiB; "
-                f"minimum={QA_RAM_RESERVE_MB + QA_RAM_PER_WORKER_MB} MiB)."
-            )
-
-        chunks = [
-            jobs[i:i + QA_CHUNK_SIZE]
-            for i in range(0, len(jobs), QA_CHUNK_SIZE)
-        ]
-        print(
-            f"[QA-FACTORY v2] Checking {len(jobs)} 3D models in {len(chunks)} crash-proof chunks "
-            f"({max_workers} parallel Blender workers; RAM free={resources.get('ram_free_mb', 0)} MiB).",
-            flush=True,
+    resources = sample_live_resources()
+    max_workers = calculate_qa_max_workers(resources.get("ram_free_mb", 0))
+    if jobs and max_workers < 1:
+        raise RuntimeError(
+            "QA certification has insufficient free RAM for even one Blender worker "
+            f"(free={resources.get('ram_free_mb', 0)} MiB; "
+            f"minimum={QA_RAM_RESERVE_MB + QA_RAM_PER_WORKER_MB} MiB)."
         )
 
-        all_res = []
-        if chunks:
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = {
-                    executor.submit(run_chunk, idx, chunk, register_child): idx
-                    for idx, chunk in enumerate(chunks)
-                }
-                done_chunks = 0
-                for future in as_completed(futures):
-                    done_chunks += 1
-                    try:
-                        chunk_results, chunk_status = future.result()
-                    except Exception as exc:
-                        chunk_results = []
-                        chunk_status = {
-                            "chunk": futures[future],
-                            "ok": False,
-                            "launch_error": f"{type(exc).__name__}: {exc}"[:500],
-                        }
-                    all_res.extend(chunk_results)
-                    if not chunk_status.get("ok"):
-                        failed_chunks.append(chunk_status)
-                    if done_chunks % 10 == 0 or done_chunks == len(chunks):
-                        ok_so_far = sum(1 for item in all_res if item.get("pass"))
-                        print(
-                            f"  [Progress] {done_chunks}/{len(chunks)} chunks | "
-                            f"inspected={len(all_res)} | PASS_5_5={ok_so_far}",
-                            flush=True,
-                        )
+    chunks = [
+        jobs[i:i + QA_CHUNK_SIZE]
+        for i in range(0, len(jobs), QA_CHUNK_SIZE)
+    ]
+    print(
+        f"[QA-FACTORY v2] Checking {len(jobs)} 3D models in {len(chunks)} crash-proof chunks "
+        f"({max_workers} parallel Blender workers; RAM free={resources.get('ram_free_mb', 0)} MiB).",
+        flush=True,
+    )
 
-        promoted_char, promoted_asset = 0, 0
-        track_map = {item["id"]: item["track"] for item in jobs}
-        con = studio_core.get_db_connection(DB_PATH)
-        try:
-            con.execute("BEGIN IMMEDIATE")
-            cur = con.cursor()
-            for result in all_res:
-                if not result.get("pass"):
-                    continue
-                rig = 1 if result.get("bones", 0) >= 5 else 0
-                cur.execute("""
+    all_res = []
+    if chunks:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {
+                executor.submit(run_chunk, idx, chunk, register_child): idx
+                for idx, chunk in enumerate(chunks)
+            }
+            done_chunks = 0
+            for future in as_completed(futures):
+                done_chunks += 1
+                try:
+                    chunk_results, chunk_status = future.result()
+                except Exception as exc:
+                    chunk_results = []
+                    chunk_status = {
+                        "chunk": futures[future],
+                        "ok": False,
+                        "launch_error": f"{type(exc).__name__}: {exc}"[:500],
+                    }
+                all_res.extend(chunk_results)
+                if not chunk_status.get("ok"):
+                    failed_chunks.append(chunk_status)
+                if done_chunks % 10 == 0 or done_chunks == len(chunks):
+                    ok_so_far = sum(1 for item in all_res if item.get("pass"))
+                    print(
+                        f"  [Progress] {done_chunks}/{len(chunks)} chunks | "
+                        f"inspected={len(all_res)} | PASS_5_5={ok_so_far}",
+                        flush=True,
+                    )
+
+    promoted_char, promoted_asset = 0, 0
+    track_map = {item["id"]: item["track"] for item in jobs}
+    con = studio_core.get_db_connection(DB_PATH)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        cur = con.cursor()
+        for result in all_res:
+            if not result.get("pass"):
+                continue
+            rig = 1 if result.get("bones", 0) >= 5 else 0
+            cur.execute("""
                 UPDATE assets
                 SET score=5, status='READY_5_5', qa_verified=1,
                     rigged=CASE WHEN ?=1 THEN 1 ELSE rigged END,
@@ -314,32 +315,32 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
                 result.get("verts", 0),
                 result.get("verts", 0),
                 result["id"],
-                ))
-                if cur.rowcount == 1:
-                    if track_map.get(result["id"]) == "3D_CHARACTER":
-                        promoted_char += 1
-                    else:
-                        promoted_asset += 1
-            con.commit()
+            ))
+            if cur.rowcount == 1:
+                if track_map.get(result["id"]) == "3D_CHARACTER":
+                    promoted_char += 1
+                else:
+                    promoted_asset += 1
+        con.commit()
 
-            tot_qa = cur.execute(
-                "SELECT COUNT(*) FROM assets WHERE qa_verified=1 "
-                "AND track IN ('3D_CHARACTER','3D_ASSET')"
-            ).fetchone()[0]
-            qa_characters = cur.execute(
-                "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_CHARACTER'"
-            ).fetchone()[0]
-            qa_assets = cur.execute(
-                "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_ASSET'"
-            ).fetchone()[0]
-        except Exception:
-            con.rollback()
-            raise
-        finally:
-            con.close()
+        tot_qa = cur.execute(
+            "SELECT COUNT(*) FROM assets WHERE qa_verified=1 "
+            "AND track IN ('3D_CHARACTER','3D_ASSET')"
+        ).fetchone()[0]
+        qa_characters = cur.execute(
+            "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_CHARACTER'"
+        ).fetchone()[0]
+        qa_assets = cur.execute(
+            "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_ASSET'"
+        ).fetchone()[0]
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
 
     print(
-        f"\n[QA-FACTORY v2] CERTIFIED TO 5/5 QA -> "
+        f"\\n[QA-FACTORY v2] CERTIFIED TO 5/5 QA -> "
         f"+{promoted_char} Characters | +{promoted_asset} 3D Assets",
         flush=True,
     )
