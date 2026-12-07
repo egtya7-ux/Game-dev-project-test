@@ -14,6 +14,96 @@ if str(PROJECT_ROOT) not in sys.path:
 import run_3d_team  # noqa: E402
 
 
+class Test3DTeamRuntimeValidation(unittest.TestCase):
+    def test_provider_affinity_checks_selected_station_and_independent_vision_model(self):
+        routing = {"requires_gateway": True}
+        context = {
+            "models": [
+                {
+                    "role": "station:mesh_uv_inspector",
+                    "model_id": "mesh-checker-8b",
+                    "provider": "localai",
+                    "required_for_selected_path": True,
+                },
+                {
+                    "role": "vision_qa",
+                    "model_id": "vision-checker",
+                    "provider": "ollama",
+                    "required_for_selected_path": True,
+                },
+            ]
+        }
+        vision = {
+            "provider": "ollama",
+            "model_id": "vision-checker",
+            "qualified_model": "ollama::vision-checker",
+        }
+        with (
+            mock.patch.object(run_3d_team, "resolve_3d_team_routing", return_value=routing),
+            mock.patch.object(run_3d_team, "require_provider_runtime") as provider_runtime,
+            mock.patch.object(run_3d_team, "_resolve_vision_model_route", return_value=vision),
+            mock.patch.object(run_3d_team, "is_gateway_reachable", return_value=True),
+            mock.patch.object(run_3d_team, "is_model_available", return_value=True),
+            mock.patch.object(run_3d_team, "_assert_vision_model_capable") as capability,
+        ):
+            result = run_3d_team._validate_3d_model_runtime(
+                {"team_3d_settings": {}},
+                station="mesh_uv_inspector",
+                execution_context=context,
+            )
+
+        provider_runtime.assert_called_once_with(
+            routing,
+            selections=[{"provider": "localai", "model_id": "mesh-checker-8b"}],
+        )
+        capability.assert_called_once_with("ollama", "vision-checker")
+        self.assertEqual(
+            result["required_models_available"],
+            ["localai::mesh-checker-8b", "ollama::vision-checker"],
+        )
+        self.assertEqual(
+            result["vision_capability"],
+            "verified_by_provider_metadata",
+        )
+
+    def test_legacy_direct_station_route_checks_exact_model_catalogue(self):
+        context = {
+            "models": [
+                {
+                    "role": "station:mesh_uv_inspector",
+                    "model_id": "qwen3-8b-16k",
+                    "provider": "ollama",
+                    "required_for_selected_path": True,
+                },
+                {
+                    "role": "pbr_art_director_optional",
+                    "model_id": "localai::unsupported-planner",
+                    "provider": None,
+                    "route": "ollama_generate_alias_incompatible",
+                    "required_for_selected_path": False,
+                },
+            ]
+        }
+        with (
+            mock.patch.object(run_3d_team, "resolve_3d_team_routing", return_value={"requires_gateway": False}),
+            mock.patch.object(run_3d_team, "unavailable_model_labels", return_value=[]) as unavailable,
+        ):
+            result = run_3d_team._validate_3d_model_runtime(
+                {"team_3d_settings": {}},
+                station="mesh_uv_inspector",
+                execution_context=context,
+            )
+
+        unavailable.assert_called_once_with(
+            [{"provider": "ollama", "model_id": "qwen3-8b-16k"}]
+        )
+        self.assertIn("ollama::qwen3-8b-16k", result["required_models_available"])
+        self.assertIn(
+            "pbr_art_director:optional_route_not_compatible",
+            result["catalogue_validation"],
+        )
+
+
 class Test3DTeamBatchOrchestration(unittest.TestCase):
     def setUp(self):
         self.item = {
