@@ -204,6 +204,103 @@ class TestResourceOrchestrator(unittest.TestCase):
             "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS",
         )
 
+    def test_three_d_team_factory_profile_enforces_license_and_resource_gates(self) -> None:
+        profile = ro.BACKBONE_PROFILES["three_d_team_factory"]
+        self.assertFalse(profile.commercial_cleared)
+        self.assertEqual(profile.min_free_ram_mb, 4096)
+        self.assertEqual(profile.min_vram_mb, 0)
+        self.assertTrue(profile.sequential_only)
+        self.assertTrue(profile.requires_unity_stopped)
+
+        ready = {
+            "vram_free_mb": 0,
+            "ram_free_mb": 8192,
+            "gpu_lock_held": False,
+            "unity_port_open": False,
+        }
+        blocked = ro.preflight_check(
+            "three_d_team_factory",
+            resources=ready,
+            allow_non_commercial=False,
+        )
+        self.assertFalse(blocked["ok"])
+        self.assertEqual(blocked["state"], "LICENSE_REVIEW_REQUIRED")
+
+        opted_in = ro.preflight_check(
+            "three_d_team_factory",
+            resources=ready,
+            allow_non_commercial=True,
+        )
+        self.assertTrue(opted_in["ok"])
+        self.assertEqual(opted_in["state"], "READY")
+
+        low_ram = {**ready, "ram_free_mb": 4095}
+        self.assertEqual(
+            ro.preflight_check(
+                "three_d_team_factory",
+                resources=low_ram,
+                allow_non_commercial=True,
+            )["state"],
+            "BLOCKED_INSUFFICIENT_RAM",
+        )
+
+        lock_held = {**ready, "gpu_lock_held": True}
+        self.assertEqual(
+            ro.preflight_check(
+                "three_d_team_factory",
+                resources=lock_held,
+                allow_non_commercial=True,
+            )["state"],
+            "BLOCKED_GPU_LOCK_HELD",
+        )
+
+        unity_open = {**ready, "unity_port_open": True}
+        self.assertEqual(
+            ro.preflight_check(
+                "three_d_team_factory",
+                resources=unity_open,
+                allow_non_commercial=True,
+            )["state"],
+            "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS",
+        )
+
+    def test_execution_context_is_returned_and_written_to_telemetry(self) -> None:
+        context = {
+            "routing_mode": "legacy_unqualified",
+            "models": [
+                {"role": "vision_qa", "provider": "ollama", "model_id": "vision-model"}
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "telemetry.jsonl"
+            ready = {
+                "ok": True,
+                "state": "READY",
+                "resources": {"vram_free_mb": 0, "ram_free_mb": 8192},
+            }
+            from contextlib import contextmanager
+
+            @contextmanager
+            def fake_gpu_job(**_kwargs):
+                yield {"owner": "test"}
+
+            with (
+                mock.patch.object(ro, "preflight_check", return_value=ready),
+                mock.patch.object(ro.gpu_guard, "gpu_job", side_effect=fake_gpu_job),
+                mock.patch.object(ro, "sample_live_resources", return_value={
+                    "vram_free_mb": 0, "ram_free_mb": 8192,
+                }),
+            ):
+                result = ro.run_orchestrated_job(
+                    "game_asset_prep",
+                    lambda: {"status": "ok"},
+                    telemetry_path=log_file,
+                    execution_context=context,
+                )
+            self.assertEqual(result["execution_context"], context)
+            record = json.loads(log_file.read_text(encoding="utf-8").strip())
+            self.assertEqual(record["execution_context"], context)
+
     def test_04_live_resource_sampling_and_cpu_orchestrated_job_telemetry(self) -> None:
         live = ro.sample_live_resources()
         self.assertGreater(live["vram_total_mb"], 0)
