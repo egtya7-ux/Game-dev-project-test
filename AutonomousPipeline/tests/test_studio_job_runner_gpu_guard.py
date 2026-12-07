@@ -88,7 +88,7 @@ class TestGuardedBlenderRunner(unittest.TestCase):
         self.assertEqual(result.stdout, "done")
         self.assertEqual(registered, [process.pid])
         self.assertEqual(entered, [{"owner": "test:mesh-cleanup", "uses_comfyui": False}])
-        self.assertEqual(orchestrator_calls, [("game_asset_prep", {"manage_gpu_guard": False})])
+        self.assertEqual(orchestrator_calls, [("blender_headless_geometry", {"manage_gpu_guard": False})])
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0], command)
 
@@ -173,7 +173,7 @@ class TestGuardedBlenderRunner(unittest.TestCase):
 
         orchestrated.assert_called_once()
         args, kwargs = orchestrated.call_args
-        self.assertEqual(args[0], "game_asset_prep")
+        self.assertEqual(args[0], "blender_headless_geometry")
         self.assertFalse(kwargs["manage_gpu_guard"])
         popen.assert_not_called()
 
