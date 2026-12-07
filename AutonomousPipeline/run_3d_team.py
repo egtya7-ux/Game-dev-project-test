@@ -544,7 +544,11 @@ async def run_batch(
 
     for idx, item in enumerate(batch["items"], 1):
         print(f"[3D_TEAM] === Processing {idx}/{batch['count']}: {item['name']} ({item['asset_id']}) ===", flush=True)
-        targets = _artifact_targets_for_item(item, cfg, fresh_preview=station is None)
+        targets = _artifact_targets_for_item(
+            item,
+            cfg,
+            fresh_preview=station is None or station == "lookdev_photographer",
+        )
         plan = inspect_asset_and_plan_materials(item["path"], item["name"])
 
         if station:
