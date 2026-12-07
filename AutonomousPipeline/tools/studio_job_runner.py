@@ -940,11 +940,16 @@ def _run_guarded_comfy_prompt(
     *,
     owner: str,
     timeout_sec: int = 900,
+    free_before: bool = False,
 ) -> list[dict[str, Any]]:
     """Queue and await one ComfyUI workload while holding the shared GPU lock."""
-    from tools.gpu_guard import gpu_job
+    from tools.gpu_guard import comfy_free, gpu_job
 
     with gpu_job(owner=owner, uses_comfyui=True):
+        if free_before:
+            cleanup = comfy_free()
+            if not cleanup.get("ok"):
+                raise RuntimeError(f"ComfyUI VRAM cleanup failed before workload: {cleanup}")
         prompt_id = _comfy_queue_prompt(prompt_graph)
         return _comfy_poll_until_done(job_id, prompt_id, out_dir, timeout_sec=timeout_sec)
 
@@ -1102,8 +1107,6 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
             if image_b64:
                 img_path = _decode_b64_file(image_b64, image_name or "ref.png", out_dir)
             elif style_prompt.strip() and _list_local_checkpoints():
-                from tools.gpu_guard import comfy_free
-                comfy_free()
                 _update_job(
                     job_id,
                     progress=15,
@@ -1130,6 +1133,7 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                     out_dir,
                     owner=f"studio_job_runner:pbr_reference:{job_id}",
                     timeout_sec=240,
+                    free_before=True,
                 )
                 if not sd_outs:
                     raise RuntimeError("فشل توليد الصورة المرجعية قبل الإكساء.")
