@@ -127,7 +127,9 @@ def resolve_configured_agent_routing(config: dict[str, Any]) -> dict[str, Any]:
         if not raw_model:
             child_models[name] = None
             continue
-        child_provider = item.get("provider") or default_provider
+        child_provider = item.get("provider")
+        if not child_provider and "::" not in raw_model:
+            child_provider = default_provider
         child_ref = parse_model_reference(raw_model, child_provider)
         assert child_ref is not None
         child_models[name] = child_ref["qualified_model"]
