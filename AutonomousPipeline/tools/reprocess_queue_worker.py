@@ -360,7 +360,7 @@ def process_one_task(
 
                 def _execute_and_require_success(gpu_info: dict[str, Any] | None = None) -> dict[str, Any]:
                     if uses_default_executor and action != "hunyuan_paint":
-                        result = exec_fn(task, gpu_info=gpu_info, use_gpu_guard=False)
+                        result = _default_executor(task, gpu_info=gpu_info, use_gpu_guard=False)
                     else:
                         result = exec_fn(task)
                     if not isinstance(result, dict):
