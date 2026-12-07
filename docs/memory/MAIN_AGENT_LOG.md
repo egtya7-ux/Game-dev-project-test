@@ -160,8 +160,8 @@
 ## 2026-12-07 — Role-Scoped Blender MCP Access Policy (Review Branch)
 
 - **Status:** `IN_PROGRESS / REVIEW_REQUIRED` — `feat/mcp-role-access-policy`; not merged to `main`.
-- **Changes:** Added `tools/mcp_access_policy.py` with default-deny role resolution, explicit toolset allowlists, and rejection of inherited `auto`; added `config.mcp_access_policy`; updated the 3D station and coordinator builders to consume the policy; Supervisor remains explicitly MCP-disabled; added `tests/test_mcp_access_policy.py`.
+- **Changes:** Added `tools/mcp_access_policy.py` with default-deny role resolution, explicit toolset allowlists, and rejection of inherited `auto`; added `config.mcp_access_policy`; updated the 3D station and coordinator builders to consume the policy; Supervisor remains explicitly MCP-disabled; integrated `audit_mcp_access_policy()` into `compliance_gate.py`; added policy and Admission Gate wiring tests.
 - **Role map:** mesh/UV → `scene,file_ops,mesh_quality,uv`; PBR → `scene,materials,baking,file_ops`; LookDev → `scene,lighting,camera,rendering,render_settings`; QA → `screenshot`; coordinator → explicit union of station toolsets.
-- **Evidence:** Config JSON parsed successfully during source review; builder source and test source reviewed; `SYSTEM_TOOLS_INDEX.md` updated.
+- **Evidence:** Config JSON parsed successfully during source review; builder source and test source reviewed; Admission Gate invokes the MCP audit before other agent checks; `SYSTEM_TOOLS_INDEX.md` updated.
 - **Verification boundary:** Unit tests and Blenderwright MCP startup were not run. No local Blender process or user workspace was accessed.
-- **Next step:** Extend the registry only after enumerating the remaining MCP endpoints and assigning role-specific allowlists; do not grant blanket MCP access to the Supervisor or every program.
+- **Next step:** Extend the registry only after enumerating the remaining MCP endpoints and assigning role-specific allowlists; do not grant blanket MCP access to the Supervisor or every program. Tests and live MCP startup remain unexecuted.
