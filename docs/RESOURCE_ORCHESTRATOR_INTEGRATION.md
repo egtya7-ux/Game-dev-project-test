@@ -242,6 +242,15 @@ the close-up retry; it does not acquire a second nested GPU lock.
 A failed Blender worker or retry is never followed by Vision QA against a
 possibly stale preview file. The asset is reported as failed/partial and its
 old result is not committed from the stale image.
+Each deterministic factory attempt also receives a unique temporary
+\`_Thumbnails/bw_<asset>_<run-token>.png\` path. The exact per-run path is
+removed before the first render and before a retry, so a leftover file from a
+previous run cannot satisfy the worker's \`rendered\` check. A successful DB
+commit copies the temporary render to a new immutable library preview name;
+the temporary source is then removed. The commit transaction rechecks
+\`manual_user_locked\` under \`BEGIN IMMEDIATE\`, and a locked/missing asset
+does not replace its prior thumbnail. The previous thumbnail is deleted only
+after the DB pointer to the new unique file is committed.
 
 
 The default deterministic factory path now writes each run to a unique temporary
