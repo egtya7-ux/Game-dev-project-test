@@ -463,7 +463,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(executed, ["factory_rerun_cleanup"])
             self.assertEqual(
                 orchestration_calls,
-                [("blender_studio_factory", {"allow_non_commercial": True, "manage_gpu_guard": True})],
+                [("blender_studio_factory", {"allow_non_commercial": True, "manage_gpu_guard": True, "pass_gpu_info": False})],
             )
 
     def test_09_blender_factory_license_review_blocks_by_default(self) -> None:
@@ -519,7 +519,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(executed, [])
             self.assertEqual(
                 orchestration_calls,
-                [("hunyuan3d_paint", {"allow_non_commercial": False, "manage_gpu_guard": True})],
+                [("hunyuan3d_paint", {"allow_non_commercial": False, "manage_gpu_guard": True, "pass_gpu_info": False})],
             )
 
     def test_11_resource_preflight_defers_without_consuming_retry(self) -> None:
@@ -650,7 +650,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertEqual(
                 orchestration_calls,
-                [("hunyuan3d_paint", {"allow_non_commercial": True, "manage_gpu_guard": True})],
+                [("hunyuan3d_paint", {"allow_non_commercial": True, "manage_gpu_guard": True, "pass_gpu_info": False})],
             )
 
 
