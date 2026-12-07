@@ -42,6 +42,7 @@ from tools.compliance_gate import audit_all_agents_and_quarantine
 from tools.gpu_guard import GPU_LOCK, INHERIT_ENV, gpu_job, is_unhealthy as gpu_is_unhealthy
 
 PORT = 8787
+_CONTROL_CENTER_OWNERSHIP_FILE = PROJECT_ROOT / "logs" / "control_center_owned_processes.json"
 _DISPATCH_LOCK = threading.Lock()
 
 SERVICES: dict[str, dict[str, Any]] = {
@@ -352,6 +353,88 @@ def _find_pids(substring: str) -> list[int]:
         return [int(x.strip()) for x in out.splitlines() if x.strip().isdigit()]
     except Exception:
         return []
+
+
+def _load_control_center_ownership() -> dict[str, dict[str, Any]]:
+    try:
+        data = json.loads(_CONTROL_CENTER_OWNERSHIP_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_control_center_ownership(records: dict[str, dict[str, Any]]) -> None:
+    _CONTROL_CENTER_OWNERSHIP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = _CONTROL_CENTER_OWNERSHIP_FILE.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+    os.replace(temp_path, _CONTROL_CENTER_OWNERSHIP_FILE)
+
+
+def _query_process_identity(pid: int) -> dict[str, Any] | None:
+    """Return stable Windows process identity fields, or None when unverifiable."""
+    script = (
+        f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}'; "
+        "if ($p) { $p | Select-Object ProcessId,CreationDate,ExecutablePath,CommandLine | "
+        "ConvertTo-Json -Compress }"
+    )
+    try:
+        raw = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", script],
+            text=True, timeout=5, creationflags=_NO_WINDOW,
+        ).strip()
+        if not raw:
+            return None
+        item = json.loads(raw)
+        if not isinstance(item, dict) or int(item.get("ProcessId", 0)) != int(pid):
+            return None
+        if not item.get("CreationDate") or not item.get("ExecutablePath") or not item.get("CommandLine"):
+            return None
+        return {
+            "pid": int(pid),
+            "creation_date": str(item["CreationDate"]),
+            "executable_path": str(item["ExecutablePath"]).casefold(),
+            "command_line": str(item["CommandLine"]),
+        }
+    except Exception:
+        return None
+
+
+def _record_control_center_process(key: str, pid: int) -> bool:
+    identity = _query_process_identity(pid)
+    records = _load_control_center_ownership()
+    if identity is None:
+        records[key] = {"verified": False, "pid": int(pid)}
+        _save_control_center_ownership(records)
+        return False
+    records[key] = {"verified": True, **identity}
+    _save_control_center_ownership(records)
+    return True
+
+
+def _control_center_owns_current_process(key: str) -> tuple[bool, int | None]:
+    record = _load_control_center_ownership().get(key)
+    if not record or record.get("verified") is not True:
+        return False, None
+    try:
+        pid = int(record["pid"])
+    except (KeyError, TypeError, ValueError):
+        return False, None
+    current = _query_process_identity(pid)
+    if not current:
+        return False, pid
+    matches = all(
+        record.get(field) == current.get(field)
+        for field in ("creation_date", "executable_path", "command_line")
+    )
+    return matches, pid
+
+
+def _remove_control_center_process_record(key: str) -> None:
+    records = _load_control_center_ownership()
+    records.pop(key, None)
+    _save_control_center_ownership(records)
 
 
 def _tail_lines(path_str: str | None, n: int = 8) -> list[str]:
@@ -838,34 +921,45 @@ def start_service(key: str) -> dict[str, Any]:
         return {"ok": True, "message": "الخدمة تعمل بالفعل"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     proc = subprocess.Popen(svc["cmd"], cwd=svc["cwd"], creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {"ok": True, "pid": proc.pid, "message": f"تم التشغيل (PID={proc.pid})"}
+    verified = _record_control_center_process(key, proc.pid)
+    if not verified:
+        return {
+            "ok": True, "pid": proc.pid, "owned": False,
+            "message": f"تم بدء الخدمة (PID={proc.pid})، لكن تعذّر إثبات هوية العملية؛ لن توقفها اللوحة تلقائياً.",
+        }
+    return {"ok": True, "pid": proc.pid, "owned": True, "message": f"تم التشغيل وتسجيل الملكية (PID={proc.pid})"}
 
 
 def stop_service(key: str) -> dict[str, Any]:
+    """Stop only a process started by this Control Center and still matching its identity."""
     svc = SERVICES.get(key)
     if not svc or not svc["controllable"]:
         return {"ok": False, "error": "خدمة للمراقبة فقط"}
-    pids = _find_pids(svc["match"])
-    if not pids and svc.get("port"):
-        try:
-            out = subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", f"(Get-NetTCPConnection -LocalPort {svc['port']} -State Listen -ErrorAction SilentlyContinue).OwningProcess"],
-                text=True,
-                timeout=4,
-                creationflags=_NO_WINDOW,
-            )
-            pids = [int(x.strip()) for x in out.splitlines() if x.strip().isdigit()]
-        except Exception:
-            pass
-    killed = []
-    for pid in pids:
-        try:
-            subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"], capture_output=True, timeout=5, creationflags=_NO_WINDOW)
-            killed.append(pid)
-        except Exception:
-            pass
-    _invalidate_slow_cache()
-    return {"ok": True, "killed_pids": killed, "message": f"تم الإيقاف ({len(killed)} عملية)"}
+
+    owned, pid = _control_center_owns_current_process(key)
+    if not owned or pid is None:
+        return {
+            "ok": False,
+            "owned": False,
+            "pid": pid,
+            "error": "لا توجد هوية عملية مؤكدة بدأتها هذه اللوحة. لم يتم إيقاف أي عملية خارجية.",
+        }
+
+    try:
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F", "/T"],
+            capture_output=True, text=True, timeout=8, creationflags=_NO_WINDOW,
+        )
+        if proc.returncode != 0:
+            return {
+                "ok": False, "owned": True, "pid": pid,
+                "error": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف العملية",
+            }
+        _remove_control_center_process_record(key)
+        _invalidate_slow_cache()
+        return {"ok": True, "owned": True, "killed_pids": [pid], "message": f"تم إيقاف العملية المملوكة للوحة (PID={pid})"}
+    except Exception as exc:
+        return {"ok": False, "owned": True, "pid": pid, "error": str(exc)}
 
 
 HTML_PAGE = """<!DOCTYPE html>
