@@ -54,7 +54,11 @@ class Test3DTeamRuntimeValidation(unittest.TestCase):
 
         provider_runtime.assert_called_once_with(
             routing,
-            selections=[{"provider": "localai", "model_id": "mesh-checker-8b"}],
+            selections=[{
+                "provider": "localai",
+                "model_id": "mesh-checker-8b",
+                "qualified_model": "localai::mesh-checker-8b",
+            }],
         )
         capability.assert_called_once_with("ollama", "vision-checker")
         self.assertEqual(
@@ -95,7 +99,11 @@ class Test3DTeamRuntimeValidation(unittest.TestCase):
             )
 
         unavailable.assert_called_once_with(
-            [{"provider": "ollama", "model_id": "qwen3-8b-16k"}]
+            [{
+                "provider": "ollama",
+                "model_id": "qwen3-8b-16k",
+                "qualified_model": "ollama::qwen3-8b-16k",
+            }]
         )
         self.assertIn("ollama::qwen3-8b-16k", result["required_models_available"])
         self.assertIn(
@@ -212,6 +220,74 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
         self.assertEqual(result["status"], "PARTIAL")
         self.assertEqual(result["failed_asset_ids"], ["asset-001"])
         self.assertEqual(result["assets"][0]["status"], "BLENDER_WORKER_FAILED")
+
+    def test_nonzero_blender_exit_never_inspects_or_commits_preview(self):
+        common = self._common_patches()
+        with (
+            common[0],
+            common[1],
+            common[2],
+            common[3],
+            common[4],
+            common[5],
+            mock.patch.object(
+                run_3d_team,
+                "run_blender_factory_worker",
+                return_value={
+                    "ok": True,
+                    "rendered": True,
+                    "glb_exported": True,
+                    "returncode": 1,
+                },
+            ) as worker,
+            mock.patch.object(run_3d_team, "inspect_render_with_vision_model") as vision,
+            mock.patch.object(run_3d_team, "commit_3d_asset_result") as commit,
+        ):
+            result = asyncio.run(
+                run_3d_team.run_batch(1, gpu_info=self.gpu_info)
+            )
+
+        worker.assert_called_once()
+        vision.assert_not_called()
+        commit.assert_not_called()
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["failed_asset_ids"], ["asset-001"])
+        self.assertEqual(result["assets"][0]["status"], "BLENDER_WORKER_FAILED")
+
+    def test_nonzero_blender_retry_exit_never_commits_preview(self):
+        common = self._common_patches()
+        with (
+            common[0],
+            common[1],
+            common[2],
+            common[3],
+            common[4],
+            common[5],
+            mock.patch.object(
+                run_3d_team,
+                "run_blender_factory_worker",
+                side_effect=[
+                    {"ok": True, "rendered": True, "glb_exported": True, "returncode": 0},
+                    {"ok": True, "rendered": True, "glb_exported": True, "returncode": 1},
+                ],
+            ) as worker,
+            mock.patch.object(
+                run_3d_team,
+                "inspect_render_with_vision_model",
+                return_value={"ok": True, "verdict": "REJECT", "reason": "retry required"},
+            ) as vision,
+            mock.patch.object(run_3d_team, "commit_3d_asset_result") as commit,
+        ):
+            result = asyncio.run(
+                run_3d_team.run_batch(1, gpu_info=self.gpu_info)
+            )
+
+        self.assertEqual(worker.call_count, 2)
+        self.assertEqual(vision.call_count, 1)
+        commit.assert_not_called()
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["failed_asset_ids"], ["asset-001"])
+        self.assertEqual(result["assets"][0]["status"], "BLENDER_RETRY_FAILED")
 
     def test_missing_game_ready_glb_blocks_vision_qa_and_commit(self):
         common = self._common_patches()

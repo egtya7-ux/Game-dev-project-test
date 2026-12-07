@@ -567,7 +567,12 @@ async def run_batch(
             use_gpu_guard=False,
         )
         print(f"[3D_TEAM] Worker result: ok={wres.get('ok')} slots={wres.get('slots_wired')} glb={wres.get('glb_exported')} rendered={wres.get('rendered')}", flush=True)
-        if not wres.get("ok") or not wres.get("rendered") or not wres.get("glb_exported"):
+        if (
+            not wres.get("ok")
+            or not wres.get("rendered")
+            or not wres.get("glb_exported")
+            or wres.get("returncode", 0) != 0
+        ):
             _cleanup_fresh_preview(item, targets, cfg)
             per_asset_results.append({
                 "asset_id": item["asset_id"],
@@ -593,7 +598,12 @@ async def run_batch(
                 gpu_info=gpu_info,
                 use_gpu_guard=False,
             )
-            if not wres.get("ok") or not wres.get("rendered") or not wres.get("glb_exported"):
+            if (
+                not wres.get("ok")
+                or not wres.get("rendered")
+                or not wres.get("glb_exported")
+                or wres.get("returncode", 0) != 0
+            ):
                 _cleanup_fresh_preview(item, targets, cfg)
                 per_asset_results.append({
                     "asset_id": item["asset_id"],

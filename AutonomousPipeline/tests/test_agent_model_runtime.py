@@ -454,8 +454,16 @@ class TestSupervisorAndSubagentIntegration(unittest.TestCase):
                 "supervisor_provider": "localai",
             },
             "subagents": [
-                {"name": "docs_maintainer", "model": "qwen-docs"},
-                {"name": "asset_qa_auditor", "model": "ollama::llama-qa"},
+                {
+                    "name": "docs_maintainer",
+                    "model": "qwen-docs",
+                    "description": "Maintain project documentation.",
+                },
+                {
+                    "name": "asset_qa_auditor",
+                    "model": "ollama::llama-qa",
+                    "description": "Audit asset quality.",
+                },
             ],
         }
         built = {item.name: item for item in build_subagents(config)}
