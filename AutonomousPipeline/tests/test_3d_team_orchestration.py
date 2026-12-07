@@ -100,6 +100,33 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
         self.assertEqual(result["failed_asset_ids"], ["asset-001"])
         self.assertEqual(result["assets"][0]["status"], "BLENDER_WORKER_FAILED")
 
+    def test_missing_game_ready_glb_blocks_vision_qa_and_commit(self):
+        common = self._common_patches()
+        with (
+            common[0],
+            common[1],
+            common[2],
+            common[3],
+            common[4],
+            common[5],
+            mock.patch.object(
+                run_3d_team,
+                "run_blender_factory_worker",
+                return_value={"ok": True, "rendered": True, "glb_exported": False},
+            ),
+            mock.patch.object(run_3d_team, "inspect_render_with_vision_model") as vision,
+            mock.patch.object(run_3d_team, "commit_3d_asset_result") as commit,
+        ):
+            result = asyncio.run(
+                run_3d_team.run_batch(1, gpu_info=self.gpu_info)
+            )
+
+        vision.assert_not_called()
+        commit.assert_not_called()
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["failed_asset_ids"], ["asset-001"])
+        self.assertEqual(result["assets"][0]["status"], "BLENDER_WORKER_FAILED")
+
     def test_successful_worker_reuses_parent_guard_for_child_registration(self):
         common = self._common_patches()
         with (
