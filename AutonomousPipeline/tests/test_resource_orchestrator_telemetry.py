@@ -47,6 +47,41 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertEqual(result["result"], "output")
         self.assertEqual(records[0]["event"], "job_completed")
 
+    def test_orchestrator_can_pass_parent_gpu_info_for_child_registration(self):
+        received = {}
+        records = []
+
+        @contextmanager
+        def gpu_job(**_kwargs):
+            info = {"register_child": lambda pid: received.setdefault("pid", pid)}
+            yield info
+
+        def workload(gpu_info):
+            received["same_context"] = gpu_info
+            gpu_info["register_child"](43210)
+            return "factory-result"
+
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(resource_orchestrator.gpu_guard, "gpu_job", gpu_job),
+            mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
+                "vram_free_mb": 5000, "ram_free_mb": 10000,
+            }),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "blender_studio_factory",
+                workload,
+                allow_non_commercial=True,
+                pass_gpu_info=True,
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"], "factory-result")
+        self.assertEqual(received["pid"], 43210)
+        self.assertIsNotNone(received["same_context"])
+        self.assertEqual(records[0]["event"], "job_completed")
+
     def test_workload_exception_records_failure_and_is_reraised(self):
         records = []
         failure = RuntimeError("worker crashed")
