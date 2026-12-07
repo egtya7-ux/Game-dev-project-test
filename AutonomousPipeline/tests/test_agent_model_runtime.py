@@ -157,6 +157,54 @@ class TestPinnedGatewayRouting(unittest.TestCase):
         self.assertEqual(source, "localai_ram")
         self.assertEqual(seen, [("localai_ram", "remote/model-a")])
 
+    def test_ollama_model_is_sent_only_to_ollama_and_prefix_is_removed(self):
+        self.controller.pick_candidates = mock.Mock(return_value=[self.localai, self.ollama])
+        seen = []
+
+        def request_fn(upstream, payload, timeout):
+            seen.append((upstream["name"], payload["model"]))
+            return 200, b"ok"
+
+        with mock.patch.object(hybrid_gateway, "_log_route"):
+            code, _, source = self.controller._run_upstream_loop(
+                {"model": "ollama::llama3.2:latest", "messages": []},
+                timeout_sec=1,
+                max_attempts=3,
+                dedup_key="",
+                request_fn=request_fn,
+            )
+
+        self.assertEqual(code, 200)
+        self.assertEqual(source, "ollama_local")
+        self.assertEqual(seen, [("ollama_local", "llama3.2:latest")])
+
+    def test_remote_localai_passthrough_can_run_during_gpu_lock(self):
+        remote_localai = {**self.localai, "resource_class": "remote"}
+        gpu_ollama = {**self.ollama, "resource_class": "gpu"}
+        self.controller.upstreams = [remote_localai, gpu_ollama]
+        seen = []
+
+        def request_fn(upstream, payload, timeout):
+            seen.append((upstream["name"], payload["model"]))
+            return 200, b"ok"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            lock_path = Path(temp_dir) / "gpu.lock"
+            lock_path.write_text("locked", encoding="utf-8")
+            with mock.patch.object(hybrid_gateway, "GPU_LOCK", lock_path):
+                with mock.patch.object(hybrid_gateway, "_log_route"):
+                    code, _, source = self.controller._run_upstream_loop(
+                        {"model": "localai::remote/cloud-model", "messages": []},
+                        timeout_sec=1,
+                        max_attempts=3,
+                        dedup_key="",
+                        request_fn=request_fn,
+                    )
+
+        self.assertEqual(code, 200)
+        self.assertEqual(source, "localai_ram")
+        self.assertEqual(seen, [("localai_ram", "remote/cloud-model")])
+
     def test_pinned_provider_failure_never_falls_through_to_another_provider(self):
         self.controller.pick_candidates = mock.Mock(return_value=[self.localai, self.ollama])
         seen = []
