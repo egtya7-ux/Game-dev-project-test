@@ -443,8 +443,148 @@ def record_subagent_memory(subagent_name: str, summary: str, status: str = "OK")
     return {"logged": "true", "path": str(target), "timestamp": ts}
 
 
+def _resolve_vision_model_route(team_3d_settings: dict[str, Any]) -> dict[str, str]:
+    """Resolve the independent Vision QA model to one exact local provider."""
+    configured_model = str(
+        team_3d_settings.get("vision_qa_model", "qwen35-08b-vision:latest") or ""
+    ).strip()
+    configured_provider = str(team_3d_settings.get("vision_qa_provider", "") or "").strip().lower()
+
+    if "::" in configured_model:
+        embedded_provider, model_id = configured_model.split("::", 1)
+        embedded_provider = embedded_provider.strip().lower()
+        if configured_provider and configured_provider != embedded_provider:
+            raise ValueError(
+                "VISION_PROVIDER_CONFLICT: vision_qa_provider conflicts with vision_qa_model prefix."
+            )
+        provider = embedded_provider
+    else:
+        provider = configured_provider or "ollama"
+        model_id = configured_model
+
+    if provider not in {"localai", "ollama"}:
+        raise ValueError(f"VISION_PROVIDER_UNSUPPORTED: {provider or '(empty)'}")
+    if not model_id.strip():
+        raise ValueError("VISION_MODEL_EMPTY")
+
+    return {
+        "provider": provider,
+        "model_id": model_id.strip(),
+        "qualified_model": f"{provider}::{model_id.strip()}",
+    }
+
+
+def _assert_vision_model_capable(
+    provider: str,
+    model_id: str,
+    opener: Any = None,
+) -> None:
+    """Fail closed unless the selected provider explicitly reports image input support."""
+    open_url = opener or urllib.request.urlopen
+    if provider == "ollama":
+        request = urllib.request.Request(
+            "http://127.0.0.1:11434/api/show",
+            data=json.dumps({"model": model_id}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with open_url(request, timeout=10) as response:
+            metadata = json.loads(response.read().decode("utf-8", errors="replace"))
+        capabilities = metadata.get("capabilities", [])
+        if not isinstance(capabilities, list) or "vision" not in capabilities:
+            raise ValueError(f"VISION_CAPABILITY_MISSING: Ollama model '{model_id}' does not declare vision.")
+        return
+
+    if provider == "localai":
+        request = urllib.request.Request(
+            "http://127.0.0.1:8080/v1/models/capabilities",
+            headers={"Accept": "application/json"},
+            method="GET",
+        )
+        with open_url(request, timeout=10) as response:
+            catalogue = json.loads(response.read().decode("utf-8", errors="replace"))
+        entries = catalogue.get("data", []) if isinstance(catalogue, dict) else []
+        selected = next(
+            (item for item in entries if str(item.get("id", "")) == model_id),
+            None,
+        )
+        if not selected:
+            raise ValueError(f"VISION_MODEL_NOT_FOUND: LocalAI model '{model_id}' is not in its live catalogue.")
+        capabilities = selected.get("capabilities", [])
+        modalities = selected.get("input_modalities", [])
+        if not (
+            isinstance(capabilities, list) and "vision" in capabilities
+            or isinstance(modalities, list) and "image" in modalities
+        ):
+            raise ValueError(f"VISION_CAPABILITY_MISSING: LocalAI model '{model_id}' does not declare image input.")
+        return
+
+    raise ValueError(f"VISION_PROVIDER_UNSUPPORTED: {provider}")
+
+
+def _build_vision_chat_payload(
+    qualified_model: str,
+    prompt: str,
+    image_base64: str,
+) -> dict[str, Any]:
+    """Build an OpenAI-compatible multimodal request for the Hybrid Gateway."""
+    return {
+        "model": qualified_model,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{image_base64}"},
+                    },
+                ],
+            }
+        ],
+        "temperature": 0.1,
+        "max_tokens": 160,
+        "response_format": {"type": "json_object"},
+        "stream": False,
+    }
+
+
+def _extract_vision_response_text(body: dict[str, Any]) -> str:
+    choices = body.get("choices", [])
+    if not isinstance(choices, list) or not choices:
+        raise ValueError("VISION_EMPTY_RESPONSE: Gateway returned no completion choices.")
+    message = choices[0].get("message", {})
+    content = message.get("content", "")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        return "\n".join(
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict) and part.get("type") in {"text", "output_text"}
+        ).strip()
+    raise ValueError("VISION_INVALID_RESPONSE: completion content has an unsupported shape.")
+
+
+def _parse_vision_verdict(raw: str) -> tuple[str, str]:
+    """Accept only an explicit PASS/REJECT verdict; malformed output fails closed."""
+    try:
+        first = raw.find("{")
+        last = raw.rfind("}")
+        if first < 0 or last <= first:
+            raise ValueError("missing JSON object")
+        parsed = json.loads(raw[first : last + 1])
+        verdict = str(parsed.get("verdict", "")).strip().upper()
+        if verdict not in {"PASS", "REJECT"}:
+            raise ValueError("missing explicit PASS/REJECT verdict")
+        reason = str(parsed.get("reason", "") or raw)[:240]
+        return verdict, reason
+    except Exception as exc:
+        return "REJECT", f"INVALID_VISION_QA_RESPONSE:{exc}"
+
+
 def inspect_render_with_vision_model(image_path: str, asset_name: str) -> dict[str, Any]:
-    """Inspect a rendered 3D preview PNG using local Ollama vision model (qwen35-08b-vision)."""
+    """Inspect a rendered preview through the provider-pinned, GPU-lock-aware Gateway."""
     p = Path(image_path)
     if not p.is_file():
         return {"ok": False, "verdict": "REJECT", "reason": f"IMAGE_NOT_FOUND:{image_path}"}
@@ -460,58 +600,46 @@ def inspect_render_with_vision_model(image_path: str, asset_name: str) -> dict[s
             "size_kb": size_kb,
         }
 
-    cfg = _load_cfg()
-    t3d = cfg.get("team_3d_settings", {})
-    vision_model = t3d.get("vision_qa_model", "qwen35-08b-vision:latest")
-    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
-    prompt = (
-        f"You are a strict 3D Game Asset Visual QA Lead inspecting '{asset_name}'. "
-        "Check: (1) model is clearly framed and fills most of the view (not tiny/distant), "
-        "(2) real PBR materials/textures are visible (not flat untextured grey/white clay or purple normal map), "
-        "(3) lighting is crisp without blown-out white-wash or pitch-black shadows. "
-        "Reply ONLY as compact JSON: {\"verdict\":\"PASS\" or \"REJECT\", \"reason\":\"short factual reason\"}."
-    )
-    payload = json.dumps({
-        "model": vision_model,
-        "prompt": prompt,
-        "images": [b64],
-        "stream": False,
-        "think": False,
-        "format": "json",
-        "options": {"temperature": 0.1, "num_predict": 160},
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        "http://127.0.0.1:11434/api/generate",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    vision_model = ""
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            body = json.loads(resp.read().decode("utf-8", errors="replace"))
-        raw = str(body.get("response", "")).strip()
-        verdict = "PASS" if ("\"PASS\"" in raw or "verdict\": \"PASS" in raw or raw.upper().startswith("PASS")) else "REJECT"
-        reason = raw[:240]
-        try:
-            s_idx = raw.find("{")
-            e_idx = raw.rfind("}")
-            if s_idx != -1 and e_idx > s_idx:
-                parsed = json.loads(raw[s_idx : e_idx + 1])
-                v = str(parsed.get("verdict", "")).upper()
-                if v in ("PASS", "REJECT"):
-                    verdict = v
-                if parsed.get("reason"):
-                    reason = str(parsed["reason"])[:240]
-        except Exception:
-            pass
+        cfg = _load_cfg()
+        route = _resolve_vision_model_route(cfg.get("team_3d_settings", {}))
+        vision_model = route["qualified_model"]
+        _assert_vision_model_capable(route["provider"], route["model_id"])
+
+        prompt = (
+            f"You are a strict 3D Game Asset Visual QA Lead inspecting '{asset_name}'. "
+            "Check: (1) model is clearly framed and fills most of the view (not tiny/distant), "
+            "(2) real PBR materials/textures are visible (not flat untextured grey/white clay or purple normal map), "
+            "(3) lighting is crisp without blown-out white-wash or pitch-black shadows. "
+            "Reply ONLY as compact JSON: {\"verdict\":\"PASS\" or \"REJECT\", \"reason\":\"short factual reason\"}."
+        )
+        payload = json.dumps(
+            _build_vision_chat_payload(
+                vision_model,
+                prompt,
+                base64.b64encode(p.read_bytes()).decode("ascii"),
+            )
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:8788/v1/chat/completions",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=120) as response:
+            body = json.loads(response.read().decode("utf-8", errors="replace"))
+        raw = _extract_vision_response_text(body)
+        verdict, reason = _parse_vision_verdict(raw)
         return {
-            "ok": True,
+            "ok": verdict in {"PASS", "REJECT"} and not reason.startswith("INVALID_VISION_QA_RESPONSE:"),
             "verdict": verdict,
             "reason": reason,
             "width": w,
             "height": h,
             "size_kb": size_kb,
             "model": vision_model,
+            "provider": route["provider"],
         }
     except Exception as exc:
         return {
@@ -521,9 +649,8 @@ def inspect_render_with_vision_model(image_path: str, asset_name: str) -> dict[s
             "width": w,
             "height": h,
             "size_kb": size_kb,
-            "model": vision_model,
+            "model": vision_model or None,
         }
-
 
 def commit_3d_asset_result(
     asset_id: str,
