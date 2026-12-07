@@ -154,3 +154,14 @@
     - **Universal GLB Compatibility & MaskMap Fixes:** Switched `gltf-transform optimize` to `--compress false` (standard glTF 2.0 compatible with Windows 3D Viewer, Blender 5.3, F3D, and Unity), fixed `URP MaskMap` dimensions and missing-map validation (`512×512`), and verified Blender 5.3 cleanup/smooth/Smart UV (`kz2_btb_hgh_assault`, `216 KB` F3D preview).
     - **Restored `274/274` Free ComfyUI Templates (`0` missing, `458` paid APIs removed):** Served all original animated WebP previews, `95` interactive before/after pairs (`80` `compareSlider`, `14` `hoverDissolve`), `6` inline `.mp3` audio players, and generalized Model Selector (`/api/models/catalog` across 6 categories with Accuracy, Est. Time, and Hardware stats).
     - **Known Pending Polish (Honest Status):** Default PBR Paint style prompt needs asset-aware multi-material auto-description + Image-to-Image reference preview before starting 4–5 min Hunyuan3D paint; `Tools/UniRig` cloned (requires isolated Linux/CUDA `flash_attn` build if full neural auto-rigging is pursued later).
+
+---
+
+## 2026-12-07 — Role-Scoped Blender MCP Access Policy (Review Branch)
+
+- **Status:** `IN_PROGRESS / REVIEW_REQUIRED` — `feat/mcp-role-access-policy`; not merged to `main`.
+- **Changes:** Added `tools/mcp_access_policy.py` with default-deny role resolution, explicit toolset allowlists, and rejection of inherited `auto`; added `config.mcp_access_policy`; updated the 3D station and coordinator builders to consume the policy; Supervisor remains explicitly MCP-disabled; added `tests/test_mcp_access_policy.py`.
+- **Role map:** mesh/UV → `scene,file_ops,mesh_quality,uv`; PBR → `scene,materials,baking,file_ops`; LookDev → `scene,lighting,camera,rendering,render_settings`; QA → `screenshot`; coordinator → explicit union of station toolsets.
+- **Evidence:** Config JSON parsed successfully during source review; builder source and test source reviewed; `SYSTEM_TOOLS_INDEX.md` updated.
+- **Verification boundary:** Unit tests and Blenderwright MCP startup were not run. No local Blender process or user workspace was accessed.
+- **Next step:** Extend the registry only after enumerating the remaining MCP endpoints and assigning role-specific allowlists; do not grant blanket MCP access to the Supervisor or every program.
