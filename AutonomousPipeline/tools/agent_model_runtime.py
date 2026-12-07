@@ -228,9 +228,20 @@ def resolve_3d_station_model(
 ) -> tuple[str, dict[str, Any]]:
     """Return the exact configured model for one station, with coordinator fallback."""
     routing = resolve_3d_team_routing(config)
-    if station_name not in routing["station_models"]:
-        raise ValueError(f"No enabled model configuration found for 3D station '{station_name}'.")
-    return routing["station_models"][station_name], routing
+    selected = routing["station_models"].get(station_name)
+    if selected:
+        return selected, routing
+    # Preserve the previous 3D runner contract: an omitted station model inherits
+    # the coordinator model. Explicitly disabled station entries remain unavailable.
+    disabled = any(
+        isinstance(item, dict)
+        and str(item.get("name") or "").strip() == station_name
+        and not item.get("enabled", True)
+        for item in (config.get("team_3d_subagents") or [])
+    )
+    if disabled:
+        raise ValueError(f"3D station '{station_name}' is disabled in configuration.")
+    return routing["coordinator_model"], routing
 
 
 def require_provider_runtime(
