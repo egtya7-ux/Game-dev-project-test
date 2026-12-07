@@ -63,6 +63,16 @@ class TestControlCenterProcessOwnership(unittest.TestCase):
         self.assertTrue(owned)
         self.assertEqual(pid, 321)
 
+    def test_stop_revalidates_identity_before_taskkill(self):
+        with (
+            mock.patch("control_center._control_center_owns_current_process", side_effect=[(True, 321), (False, 321)]),
+            mock.patch("control_center.subprocess.run") as taskkill,
+        ):
+            result = stop_service("hybrid_gateway")
+        taskkill.assert_not_called()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["owned"])
+
 
 if __name__ == "__main__":
     unittest.main()
