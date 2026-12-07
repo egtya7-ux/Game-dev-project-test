@@ -68,6 +68,46 @@ def _tcp_open(port: int, timeout: float = 0.35) -> bool:
         return False
 
 
+
+def _run_guarded_blender(
+    command: list[str],
+    *,
+    owner: str,
+    timeout_sec: int = 180,
+) -> subprocess.CompletedProcess[str]:
+    """Run a headless Blender process under the shared GPU lock and child tracking."""
+    from tools.gpu_guard import gpu_job
+
+    with gpu_job(owner=owner, uses_comfyui=False) as gpu_info:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        )
+        register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
+        if callable(register_child):
+            register_child(proc.pid)
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            proc.kill()
+            try:
+                stdout, stderr = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                stdout, stderr = "", "Blender process did not exit after termination request."
+            raise subprocess.TimeoutExpired(
+                command,
+                timeout_sec,
+                output=stdout or exc.output,
+                stderr=stderr or exc.stderr,
+            ) from exc
+
+    return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
 def _save_job(job: dict[str, Any]) -> None:
     with _JOBS_LOCK:
         _JOBS[job["id"]] = job
