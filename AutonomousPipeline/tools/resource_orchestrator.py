@@ -247,6 +247,24 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         commercial_cleared=True,
         notes="CPU-only geometry prep (LOD0-2, UCX colliders, wheel pivots, MaskMap, meshopt GLB).",
     ),
+    "blender_headless_geometry": WorkloadProfile(
+        workload_id="blender_headless_geometry",
+        display_name="Blender 5.3 Headless Mesh Cleanup and Rigify",
+        classification="LOCAL_BLENDER_WORKLOAD",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=2048,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned scripts",
+        model_license="N/A (no external model)",
+        commercial_cleared=True,
+        notes="Headless mesh cleanup and Rigify; RAM preflight plus the existing shared GPU lock and child-PID lifecycle guard. No model-specific VRAM threshold is asserted.",
+    ),
 }
 
 
