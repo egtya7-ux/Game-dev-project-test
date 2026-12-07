@@ -31,8 +31,10 @@ from tools.studio_job_runner import (  # noqa: E402
     _ro_db,
     get_job,
     resolve_asset_files,
+    get_runtime_llm_model_sources,
     _save_job,
 )
+from tools.model_registry import build_llm_catalog
 
 # ---------------------------------------------------------------------------
 # 1. Generalized Model Catalog (Accuracy, Est. Time, Hardware Requirement)
@@ -185,7 +187,25 @@ MODEL_CATALOG: dict[str, list[dict[str, Any]]] = {
 
 
 def get_model_catalog() -> dict[str, Any]:
-    return {"ok": True, "catalog": MODEL_CATALOG}
+    """Return static task engines plus real, currently discoverable LLM provider models."""
+    sources = get_runtime_llm_model_sources()
+    catalog = {key: list(entries) for key, entries in MODEL_CATALOG.items()}
+    catalog["llm_analysis"] = build_llm_catalog(
+        sources["localai"]["models"],
+        sources["ollama"]["models"],
+    )
+    return {
+        "ok": True,
+        "catalog": catalog,
+        "model_sources": {
+            provider: {
+                "running": source["running"],
+                "model_count": len(source["models"]),
+                "error": source["error"],
+            }
+            for provider, source in sources.items()
+        },
+    }
 
 
 # ---------------------------------------------------------------------------
