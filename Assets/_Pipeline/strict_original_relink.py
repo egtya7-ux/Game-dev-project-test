@@ -653,6 +653,9 @@ def main(
         orchestrated = run_orchestrated_job(
             "strict_original_relink",
             lambda gpu_info: _run_strict_original_relink_workload(plans, gpu_info),
+            result_is_success=lambda result: (
+                isinstance(result, dict) and result.get("status") == "OK"
+            ),
             allow_non_commercial=allow_non_commercial,
             pass_gpu_info=True,
         )
@@ -672,6 +675,13 @@ def main(
 
     if not orchestrated.get("ok"):
         state = str(orchestrated.get("state") or "PREFLIGHT_BLOCKED")
+        workload_result = orchestrated.get("result")
+        if state == "JOB_PARTIAL" and isinstance(workload_result, dict):
+            return {
+                **workload_result,
+                "orchestrator_state": state,
+                "telemetry_warning": orchestrated.get("telemetry_warning"),
+            }
         reason = str(orchestrated.get("reason") or state)
         try:
             studio_core.record_audit_event(
@@ -706,6 +716,11 @@ def main(
         "telemetry_warning": orchestrated.get("telemetry_warning"),
     }
 
+
+def _exit_code_for_status(status: str) -> int:
+    return 0 if status in {"OK", "SKIPPED"} else 1
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Gate 3: Strict Original-Only Relink")
     ap.add_argument("--limit", type=int, default=15)
@@ -722,4 +737,4 @@ if __name__ == "__main__":
         allow_non_commercial=args.allow_non_commercial,
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    raise SystemExit(0 if result.get("status") in {"OK", "PARTIAL", "SKIPPED"} else 1)
+    raise SystemExit(_exit_code_for_status(str(result.get("status", ""))))

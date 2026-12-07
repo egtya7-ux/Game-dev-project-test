@@ -48,6 +48,29 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertEqual(result["result"], "output")
         self.assertEqual(records[0]["event"], "job_completed")
 
+    def test_partial_workload_result_is_recorded_as_partial_without_losing_result(self):
+        records = []
+        partial_result = {"status": "PARTIAL", "passed": 1, "failed": 1}
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(resource_orchestrator.gpu_guard, "gpu_job", self._guard()),
+            mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
+                "vram_free_mb": 5000, "ram_free_mb": 10000,
+            }),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "strict_original_relink",
+                lambda: partial_result,
+                result_is_success=lambda value: value.get("status") == "OK",
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "JOB_PARTIAL")
+        self.assertEqual(result["result"], partial_result)
+        self.assertEqual(records[0]["event"], "job_partial")
+        self.assertEqual(records[0]["result_status"], "PARTIAL")
+
     def test_resource_snapshot_distinguishes_inherited_lock_from_other_job(self):
         with tempfile.TemporaryDirectory() as tmp:
             lock_path = Path(tmp) / "gpu.lock"

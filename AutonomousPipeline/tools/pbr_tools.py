@@ -226,15 +226,23 @@ def _select_smart_pbr_with_llm(asset_ctx: dict[str, Any], catalog: list[dict[str
     if not catalog:
         return None
     cfg = _load_cfg()
-    model = str(cfg.get("models", {}).get("supervisor_model", "ministral-8b-16k:latest") or "").strip()
+    models_cfg = cfg.get("models") or {}
+    model = str(models_cfg.get("supervisor_model", "ministral-8b-16k:latest") or "").strip()
+    configured_provider = str(models_cfg.get("supervisor_provider") or "").strip().lower()
     if "::" in model:
-        configured_provider, configured_model_id = model.split("::", 1)
+        model_provider, configured_model_id = model.split("::", 1)
+        model_provider = model_provider.strip().lower()
+        if configured_provider and configured_provider != model_provider:
+            return None
+        configured_provider = model_provider
         # This planner currently calls Ollama's native /api/generate endpoint.
         # A provider-qualified LocalAI/other reference must not be sent to Ollama
         # as a model name; fall back to deterministic catalogue matching instead.
-        if configured_provider.strip().lower() != "ollama" or not configured_model_id.strip():
+        if model_provider != "ollama" or not configured_model_id.strip():
             return None
         model = configured_model_id.strip()
+    elif configured_provider and configured_provider != "ollama":
+        return None
     if not model:
         return None
     cat_lines = "\n".join(f"{i}: {c['name']} ({c['sub_cat']})" for i, c in enumerate(catalog))

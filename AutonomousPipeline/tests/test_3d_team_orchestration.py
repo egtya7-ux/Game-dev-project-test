@@ -354,6 +354,40 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
         self.assertEqual(result["status"], "OK")
         self.assertEqual(result["failed_asset_ids"], [])
 
+    def test_rejected_vision_qa_is_failed_even_when_rejection_is_committed(self):
+        common = self._common_patches()
+        self.config["team_3d_settings"]["max_retries"] = 0
+        with (
+            common[0],
+            common[1],
+            common[2],
+            common[3],
+            common[4],
+            common[5],
+            mock.patch.object(
+                run_3d_team,
+                "run_blender_factory_worker",
+                return_value={"ok": True, "rendered": True, "glb_exported": True},
+            ),
+            mock.patch.object(
+                run_3d_team,
+                "inspect_render_with_vision_model",
+                return_value={"ok": True, "verdict": "REJECT", "reason": "poor framing"},
+            ),
+            mock.patch.object(
+                run_3d_team,
+                "commit_3d_asset_result",
+                return_value={"ok": True, "vision_qa_status": "REJECT"},
+            ),
+            mock.patch.object(run_3d_team, "record_subagent_memory"),
+        ):
+            result = asyncio.run(run_3d_team.run_batch(1, gpu_info=self.gpu_info))
+
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["failed_asset_ids"], ["asset-001"])
+        self.assertEqual(result["assets"][0]["status"], "VISION_QA_REJECTED")
+        self.assertTrue(result["assets"][0]["commit"]["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

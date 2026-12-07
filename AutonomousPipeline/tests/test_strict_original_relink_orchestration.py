@@ -250,6 +250,32 @@ class TestStrictRelinkOrchestratorEntry(unittest.TestCase):
         self.assertFalse(runner.call_args.kwargs["allow_non_commercial"])
         self.assertTrue(runner.call_args.kwargs["pass_gpu_info"])
 
+    def test_partial_workload_result_is_returned_and_marked_failed_for_orchestration(self):
+        plans = [{"asset_id": "asset-1"}]
+        partial = {"status": "PARTIAL", "passed": 1, "failed": 1}
+
+        def fake_orchestrator(_workload, workload_fn, **kwargs):
+            workload_result = workload_fn({"register_child": lambda _pid: None})
+            self.assertFalse(kwargs["result_is_success"](workload_result))
+            return {"ok": False, "state": "JOB_PARTIAL", "result": workload_result}
+
+        with (
+            mock.patch.object(relink, "WORKER", mock.Mock(is_file=mock.Mock(return_value=True))),
+            mock.patch.object(relink, "scan_relink_candidates", return_value=plans),
+            mock.patch.object(relink, "_run_strict_original_relink_workload", return_value=partial),
+            mock.patch.object(relink, "run_orchestrated_job", side_effect=fake_orchestrator),
+        ):
+            result = relink.main(limit=1, allow_non_commercial=True)
+
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(result["orchestrator_state"], "JOB_PARTIAL")
+
+    def test_partial_result_uses_failure_exit_code(self):
+        self.assertEqual(relink._exit_code_for_status("PARTIAL"), 1)
+        self.assertEqual(relink._exit_code_for_status("OK"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

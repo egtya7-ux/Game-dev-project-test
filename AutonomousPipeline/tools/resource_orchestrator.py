@@ -504,6 +504,7 @@ def run_orchestrated_job(
     workload_id: str,
     fn: Callable[..., Any],
     *,
+    result_is_success: Callable[[Any], bool] | None = None,
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
     manage_gpu_guard: bool = True,
@@ -515,6 +516,7 @@ def run_orchestrated_job(
     Set manage_gpu_guard=False only when fn acquires the same shared gpu_guard itself.
     Set pass_gpu_info=True only when manage_gpu_guard=True and fn accepts the guard info
     as its first argument, allowing child PID registration in this exact guard scope.
+    result_is_success can classify structured partial outcomes without discarding them.
     execution_context is a JSON-serializable snapshot of selected providers/models and
     per-model execution policy; it is written into blocked, failed and completed telemetry.
     """
@@ -560,6 +562,11 @@ def run_orchestrated_job(
             raise ValueError("pass_gpu_info requires manage_gpu_guard=True")
         with guard as gpu_info:
             result = fn(gpu_info) if pass_gpu_info else fn()
+        succeeded = (
+            bool(result_is_success(result))
+            if result_is_success is not None
+            else True
+        )
     except Exception as exc:
         elapsed = round(time.time() - t0, 3)
         try:
@@ -591,9 +598,14 @@ def run_orchestrated_job(
         post_res = {}
     elapsed = round(time.time() - t0, 3)
     record = {
-        "event": "job_completed",
+        "event": "job_completed" if succeeded else "job_partial",
         "workload_id": workload_id,
         "state": pre["state"],
+        "result_status": (
+            str(result.get("status"))
+            if isinstance(result, dict) and result.get("status") is not None
+            else None
+        ),
         "elapsed_sec": elapsed,
         "vram_free_before_mb": pre_res.get("vram_free_mb"),
         "vram_free_after_mb": post_res.get("vram_free_mb"),
@@ -605,8 +617,8 @@ def run_orchestrated_job(
     if telemetry_warning:
         record["telemetry_write_error"] = telemetry_warning
     outcome = {
-        "ok": True,
-        "state": pre["state"],
+        "ok": succeeded,
+        "state": pre["state"] if succeeded else "JOB_PARTIAL",
         "result": result,
         "telemetry": record,
         "execution_context": execution_context,

@@ -96,6 +96,25 @@ class TestPBRPlannerProviderRoute(unittest.TestCase):
         body = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
         self.assertEqual(body["model"], "ministral-8b-16k:latest")
 
+    def test_localai_supervisor_provider_does_not_send_unqualified_model_to_ollama(self):
+        with (
+            mock.patch.object(
+                pbr_tools,
+                "_load_cfg",
+                return_value={
+                    "models": {
+                        "supervisor_model": "ministral-8b-16k:latest",
+                        "supervisor_provider": "localai",
+                    }
+                },
+            ),
+            mock.patch.object(pbr_tools.urllib.request, "urlopen") as urlopen,
+        ):
+            result = pbr_tools._select_smart_pbr_with_llm({"asset": "test"}, self.catalog)
+
+        self.assertIsNone(result)
+        urlopen.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

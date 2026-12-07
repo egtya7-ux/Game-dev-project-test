@@ -617,10 +617,12 @@ async def run_batch(
             qa = inspect_render_with_vision_model(targets["preview_png"], item["name"])
             print(f"[3D_TEAM] Vision QA (attempt 2): verdict={qa.get('verdict')} | {qa.get('reason')}", flush=True)
 
+        qa_verdict = str(qa.get("verdict", "REJECT")).strip().upper()
+        qa_passed = bool(qa.get("ok")) and qa_verdict == "PASS"
         commit = commit_3d_asset_result(
             asset_id=item["asset_id"],
             preview_path=targets["preview_png"],
-            vision_verdict=str(qa.get("verdict", "REJECT")),
+            vision_verdict=qa_verdict if qa_passed else "REJECT",
             notes=str(qa.get("reason", "")),
             rebuild_gallery=bool(t3d.get("auto_rebuild_gallery", True)),
         )
@@ -637,13 +639,22 @@ async def run_batch(
             "strategy": plan.get("strategy"),
             "worker": wres,
             "vision_qa": qa,
+            "status": (
+                "VISION_QA_REJECTED"
+                if not qa_passed
+                else "OK" if commit.get("ok") else "ASSET_COMMIT_FAILED"
+            ),
             "commit": commit,
             "targets": targets,
         })
     failed_assets = [
         item["asset_id"]
         for item in per_asset_results
-        if item.get("status") in {"BLENDER_WORKER_FAILED", "BLENDER_RETRY_FAILED"}
+        if item.get("status") in {
+            "BLENDER_WORKER_FAILED",
+            "BLENDER_RETRY_FAILED",
+            "VISION_QA_REJECTED",
+        }
         or (
             item.get("commit") is not None
             and not item.get("commit", {}).get("ok", False)
