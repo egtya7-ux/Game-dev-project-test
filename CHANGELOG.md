@@ -4,6 +4,23 @@
 
 ---
 
+## [2026-12-07 — Draft MCP Role Access Policy] — صلاحيات MCP صريحة حسب دور الـAgent
+
+### Implemented on Review Branch (Not Merged / Not Runtime-Verified)
+- إضافة `AutonomousPipeline/tools/mcp_access_policy.py` كحارس افتراضي-المنع لاتصالات MCP؛ لا يحصل أي دور على خادم إلا بتفعيل صريح في `config.json`.
+- إضافة `mcp_access_policy` إلى `config.json`: منع MCP عن Supervisor، وقوائم toolsets مستقلة لـ`mesh_uv_inspector` و`pbr_material_artist` و`lookdev_photographer` و`visual_qa_judge`، مع قائمة اتحاد صريحة للمنسق.
+- تحديث `run_3d_team.py` ليبني خوادم Blenderwright من السياسة المركزية بدلاً من تكرار toolsets داخل `STATION_SPECS` أو استخدام `auto` للمنسق.
+- إضافة `tests/test_mcp_access_policy.py` لاختبار المنع الافتراضي، والقوائم المحددة، ورفض `auto`، ورفض الخادم غير المسجل.
+- تحديث `SYSTEM_TOOLS_INDEX.md` لتوثيق السياسة ونقاط استخدامها.
+
+### Verification Status
+- تمت مراجعة JSON ومصدر بناء الاتصالات واختبارات السياسة على الفرع؛ الاختبارات أُضيفت ولم تُشغّل.
+- لم يتم تشغيل Blenderwright أو خادم MCP، ولم يتم فتح Blender أو تنفيذ أي أمر على الجهاز المحلي.
+- هذا التغيير يضبط Blenderwright في فريق 3D فقط؛ لا يدّعي توحيد جميع خوادم MCP في Unity وVisual Studio وبقية البرامج بعد.
+- غير مدمج في `main`.
+
+---
+
 ## [2026-12-07 — Phase 10 / Unified Action Studio] — لوحة التوليد والترميم الموحّدة، ربط LocalAI v5.2.0، الفحص الهندسي العميق، ومعرض القوالب التفاعلي
 
 ### Added & Verified
