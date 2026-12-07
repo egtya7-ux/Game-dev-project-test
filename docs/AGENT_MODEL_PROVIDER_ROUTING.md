@@ -84,10 +84,26 @@ The `SUPERVISOR_PROVIDER` environment variable can set or override
 
 ## Scope and verification
 
-This phase covers the main Supervisor and the three core subagents. The separate 3D
-factory coordinator/station model routing is not changed here. Model IDs must be
-present in the selected provider's live catalogue; this code does not invent model
-names or assume that a remote/cloud model is configured in LocalAI.
+This phase covers the main Supervisor, the three core subagents, and the 3D
+factory coordinator plus its four stations. The 3D team uses the same provider
+prefixes and runtime catalogue validation:
+
+- `models.supervisor_provider` (or `SUPERVISOR_PROVIDER`) selects the default
+  provider for the 3D coordinator.
+- Each `team_3d_subagents` entry may set `provider`, or use a qualified
+  `model` such as `localai::qwen-mesh`.
+- Unqualified station models inherit the coordinator provider when explicit
+  provider mode is enabled.
+- A station with no configured model inherits the coordinator model, matching
+  the previous 3D runner fallback.
+- The standalone station runner validates only the selected station model before
+  creating that station; the full coordinator validates the coordinator and all
+  enabled station models.
+
+Model IDs must be present in the selected provider's live catalogue; this code
+does not invent model names or assume that a remote/cloud model is configured in
+LocalAI. The separate deterministic Blender worker and its GPU lock remain
+unchanged.
 
 Regression tests are included under
 `AutonomousPipeline/tests/test_agent_model_runtime.py`. They have been added to the
