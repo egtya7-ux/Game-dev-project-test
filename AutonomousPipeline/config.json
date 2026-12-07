@@ -37,11 +37,11 @@
     "smooth_angle_deg": 35,
     "ground_static_pivot": true,
     "vision_qa_model": "qwen35-08b-vision:latest",
+    "vision_qa_provider": "ollama",
     "max_retries": 1,
     "pack_textures_in_blend": false,
     "auto_commit_db": true,
-    "auto_rebuild_gallery": true,
-    "vision_qa_provider": "ollama"
+    "auto_rebuild_gallery": true
   },
   "mcp_servers": {
     "blenderwright": {
