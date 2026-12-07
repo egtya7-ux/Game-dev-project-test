@@ -82,6 +82,32 @@ class TestResourceOrchestrator(unittest.TestCase):
             "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS",
         )
 
+    def test_blender_studio_factory_profile_requires_license_opt_in(self) -> None:
+        profile = ro.BACKBONE_PROFILES["blender_studio_factory"]
+        self.assertFalse(profile.commercial_cleared)
+        self.assertIn("models.supervisor_model", profile.model_license)
+
+        fake_resources = {
+            "vram_free_mb": 0,
+            "ram_free_mb": 8192,
+            "gpu_lock_held": False,
+            "unity_port_open": False,
+        }
+        blocked = ro.preflight_check(
+            "blender_studio_factory",
+            resources=fake_resources,
+            allow_non_commercial=False,
+        )
+        self.assertFalse(blocked["ok"])
+        self.assertEqual(blocked["state"], "LICENSE_REVIEW_REQUIRED")
+
+        opted_in = ro.preflight_check(
+            "blender_studio_factory",
+            resources=fake_resources,
+            allow_non_commercial=True,
+        )
+        self.assertTrue(opted_in["ok"])
+
     def test_04_live_resource_sampling_and_cpu_orchestrated_job_telemetry(self) -> None:
         live = ro.sample_live_resources()
         self.assertGreater(live["vram_total_mb"], 0)
