@@ -265,11 +265,83 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         commercial_cleared=True,
         notes="Headless mesh cleanup and Rigify; RAM preflight plus the existing shared GPU lock and child-PID lifecycle guard. No model-specific VRAM threshold is asserted.",
     ),
+    "blender_studio_factory": WorkloadProfile(
+        workload_id="blender_studio_factory",
+        display_name="Blender 5.3 Studio Factory Worker",
+        classification="LOCAL_BLENDER_WORKLOAD",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=2048,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned factory scripts",
+        model_license="Config-selected Ollama models.supervisor_model used by optional PBR Art Director (license review required)",
+        commercial_cleared=False,
+        notes="Per-asset Blender factory actions. PBR planning can invoke the configured local Ollama supervisor model when original textures are missing; keep commercial use blocked until that model's license is reviewed. Explicit non-commercial opt-in is required meanwhile.",
+    ),
+    "blender_qa_certification": WorkloadProfile(
+        workload_id="blender_qa_certification",
+        display_name="Blender 5.3 Six-Worker QA Certification",
+        classification="LOCAL_BLENDER_QA_WORKLOAD",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=4096,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned QA worker script",
+        model_license="N/A (deterministic mesh and loaded-texture checks; no AI model)",
+        commercial_cleared=True,
+        notes="Directly guarded six-worker maximum. Runtime concurrency is capped at one worker per 2 GiB free RAM after retaining a 2 GiB system reserve; no model-specific VRAM minimum is asserted.",
+    ),
+    "strict_original_relink": WorkloadProfile(
+        workload_id="strict_original_relink",
+        display_name="Strict Original-Only Texture Relinking + Local Vision QA",
+        classification="LOCAL_BLENDER_AND_VISION_WORKLOAD",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=4096,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned strict relink worker",
+        model_license="Local Ollama model aliases: qwen35-08b-vision:latest, qwen3vl-8b-vision:latest, gemma4-e4b-vision:latest; exact model manifests and applicable terms require confirmation.",
+        commercial_cleared=False,
+        notes="Uses Blender EEVEE plus local Ollama vision verification. No model-specific VRAM minimum is asserted. Commercial execution remains fail-closed until exact local model builds and licenses are verified.",
+    ),
+    "three_d_team_factory": WorkloadProfile(
+        workload_id="three_d_team_factory",
+        display_name="Provider-Aware 3D Team and Blender Factory",
+        classification="LOCAL_BLENDER_AND_MULTI_MODEL_WORKFLOW",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=4096,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned factory scripts and MCP integration",
+        model_license="Coordinator, enabled 3D station models and independent Vision QA are selected from config.json; exact model manifests, routes and terms must be confirmed per selection.",
+        commercial_cleared=False,
+        notes="Live provider/model catalogue checks are performed for configured selections. Per-model VRAM requirements are not inferred from names; optional resource profiles may be added when measured or documented. Explicit non-commercial R&D opt-in is required until every selected model is commercially cleared.",
+    ),
 }
 
 
 def sample_live_resources() -> dict[str, Any]:
-    """Read actual live VRAM (nvidia-smi) and System RAM (Windows GlobalMemoryStatusEx)."""
+    """Read live resources and treat a verified inherited/current-process lock as available to this job."""
     vram_total, vram_used, vram_free, gpu_name = 0, 0, 0, "UNKNOWN"
     try:
         r = subprocess.run(
@@ -317,7 +389,10 @@ def sample_live_resources() -> dict[str, Any]:
         "vram_free_mb": vram_free,
         "ram_total_mb": ram_total_mb,
         "ram_free_mb": ram_free_mb,
-        "gpu_lock_held": gpu_guard.GPU_LOCK.exists(),
+        "gpu_lock_held": (
+            gpu_guard.GPU_LOCK.exists()
+            and not gpu_guard.is_lock_owned_by_current_process(gpu_guard.GPU_LOCK)
+        ),
         "unity_port_open": gpu_guard.port_open(gpu_guard.UNITY_PORT),
     }
 
@@ -414,20 +489,47 @@ def _append_telemetry(record: dict[str, Any], log_path: Path = TELEMETRY_LOG) ->
 
 def run_orchestrated_job(
     workload_id: str,
-    fn: Callable[[], Any],
+    fn: Callable[..., Any],
     *,
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
     manage_gpu_guard: bool = True,
+    pass_gpu_info: bool = False,
+    execution_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Execute a workload with preflight and telemetry, optionally reusing an outer GPU guard.
+    """Execute a workload with preflight and telemetry, optionally passing its guard context.
 
     Set manage_gpu_guard=False only when fn acquires the same shared gpu_guard itself.
-    This preserves preflight and outcome telemetry without creating a nested lock scope.
+    Set pass_gpu_info=True only when manage_gpu_guard=True and fn accepts the guard info
+    as its first argument, allowing child PID registration in this exact guard scope.
+    execution_context is a JSON-serializable snapshot of selected providers/models and
+    per-model execution policy; it is written into blocked, failed and completed telemetry.
     """
+    if execution_context is not None:
+        if not isinstance(execution_context, dict):
+            raise TypeError("execution_context must be a dictionary")
+        try:
+            # Snapshot now so later caller mutation cannot rewrite the audit record.
+            execution_context = json.loads(json.dumps(execution_context, ensure_ascii=False))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"execution_context must be JSON-serializable: {exc}") from exc
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
-        _append_telemetry({"event": "preflight_blocked", "workload_id": workload_id, "state": pre["state"], "reason": pre.get("reason")}, telemetry_path)
+        blocked_record = {
+            "event": "preflight_blocked",
+            "workload_id": workload_id,
+            "state": pre["state"],
+            "reason": pre.get("reason"),
+            "execution_context": execution_context,
+        }
+        try:
+            _append_telemetry(blocked_record, telemetry_path)
+        except Exception as telemetry_exc:
+            # A blocked preflight remains a blocked preflight even when its audit log is unavailable.
+            pre = {
+                **pre,
+                "telemetry_write_error": f"{type(telemetry_exc).__name__}: {telemetry_exc}"[:500],
+            }
         return pre
 
     prof = BACKBONE_PROFILES[workload_id]
@@ -444,8 +546,10 @@ def run_orchestrated_job(
             if manage_gpu_guard
             else nullcontext()
         )
-        with guard:
-            result = fn()
+        if pass_gpu_info and not manage_gpu_guard:
+            raise ValueError("pass_gpu_info requires manage_gpu_guard=True")
+        with guard as gpu_info:
+            result = fn(gpu_info) if pass_gpu_info else fn()
     except Exception as exc:
         elapsed = round(time.time() - t0, 3)
         try:
@@ -463,6 +567,7 @@ def run_orchestrated_job(
             "vram_free_after_mb": post_res.get("vram_free_mb"),
             "ram_free_before_mb": pre_res.get("ram_free_mb"),
             "ram_free_after_mb": post_res.get("ram_free_mb"),
+            "execution_context": execution_context,
         }
         # Preserve the original workload/guard exception if telemetry itself is unavailable.
         try:
@@ -471,7 +576,12 @@ def run_orchestrated_job(
             pass
         raise
 
-    post_res = sample_live_resources()
+    # A failed post-run snapshot or telemetry write must not turn a successful side effect
+    # into an apparent workload failure that the caller may retry.
+    try:
+        post_res = sample_live_resources()
+    except Exception:
+        post_res = {}
     elapsed = round(time.time() - t0, 3)
     record = {
         "event": "job_completed",
@@ -482,6 +592,21 @@ def run_orchestrated_job(
         "vram_free_after_mb": post_res.get("vram_free_mb"),
         "ram_free_before_mb": pre_res.get("ram_free_mb"),
         "ram_free_after_mb": post_res.get("ram_free_mb"),
+        "execution_context": execution_context,
     }
-    _append_telemetry(record, telemetry_path)
-    return {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    telemetry_error = None
+    try:
+        _append_telemetry(record, telemetry_path)
+    except Exception as telemetry_exc:
+        telemetry_error = f"{type(telemetry_exc).__name__}: {telemetry_exc}"[:500]
+        record["telemetry_write_error"] = telemetry_error
+    response = {
+        "ok": True,
+        "state": pre["state"],
+        "result": result,
+        "telemetry": record,
+        "execution_context": execution_context,
+    }
+    if telemetry_error:
+        response["telemetry_warning"] = telemetry_error
+    return response

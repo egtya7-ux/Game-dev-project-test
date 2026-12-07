@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,12 +40,69 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5000, "ram_free_mb": 10000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job("game_asset_prep", lambda: "output")
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["result"], "output")
+        self.assertEqual(records[0]["event"], "job_completed")
+
+    def test_resource_snapshot_distinguishes_inherited_lock_from_other_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "gpu.lock"
+            lock_path.write_text("held", encoding="utf-8")
+            with (
+                mock.patch.object(resource_orchestrator.gpu_guard, "GPU_LOCK", lock_path),
+                mock.patch.object(resource_orchestrator.gpu_guard, "is_lock_owned_by_current_process", return_value=True),
+                mock.patch.object(resource_orchestrator.gpu_guard, "port_open", return_value=False),
+                mock.patch.object(resource_orchestrator.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")),
+            ):
+                inherited = resource_orchestrator.sample_live_resources()
+            self.assertFalse(inherited["gpu_lock_held"])
+
+            with (
+                mock.patch.object(resource_orchestrator.gpu_guard, "GPU_LOCK", lock_path),
+                mock.patch.object(resource_orchestrator.gpu_guard, "is_lock_owned_by_current_process", return_value=False),
+                mock.patch.object(resource_orchestrator.gpu_guard, "port_open", return_value=False),
+                mock.patch.object(resource_orchestrator.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")),
+            ):
+                external = resource_orchestrator.sample_live_resources()
+            self.assertTrue(external["gpu_lock_held"])
+
+    def test_orchestrator_can_pass_parent_gpu_info_for_child_registration(self):
+        received = {}
+        records = []
+
+        @contextmanager
+        def gpu_job(**_kwargs):
+            info = {"register_child": lambda pid: received.setdefault("pid", pid)}
+            yield info
+
+        def workload(gpu_info):
+            received["same_context"] = gpu_info
+            gpu_info["register_child"](43210)
+            return "factory-result"
+
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(resource_orchestrator.gpu_guard, "gpu_job", gpu_job),
+            mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
+                "vram_free_mb": 5000, "ram_free_mb": 10000,
+            }),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "blender_studio_factory",
+                workload,
+                allow_non_commercial=True,
+                pass_gpu_info=True,
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"], "factory-result")
+        self.assertEqual(received["pid"], 43210)
+        self.assertIsNotNone(received["same_context"])
         self.assertEqual(records[0]["event"], "job_completed")
 
     def test_workload_exception_records_failure_and_is_reraised(self):
@@ -56,7 +114,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5500, "ram_free_mb": 11000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             with self.assertRaisesRegex(RuntimeError, "worker crashed") as raised:
                 resource_orchestrator.run_orchestrated_job(
@@ -82,7 +140,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5100, "ram_free_mb": 10500,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job(
                 "blender_headless_geometry",
@@ -94,6 +152,42 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["result"], "already-guarded")
         self.assertEqual(records[0]["event"], "job_completed")
+
+    def test_successful_workload_is_not_reclassified_when_telemetry_write_fails(self):
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(resource_orchestrator.gpu_guard, "gpu_job", self._guard()),
+            mock.patch.object(resource_orchestrator, "sample_live_resources", side_effect=OSError("snapshot unavailable")),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=OSError("disk unavailable")),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "game_asset_prep",
+                lambda: "completed-side-effect",
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"], "completed-side-effect")
+        self.assertIn("telemetry_warning", result)
+        self.assertIn("telemetry_write_error", result["telemetry"])
+
+    def test_preflight_block_is_preserved_when_blocked_event_cannot_be_written(self):
+        blocked = {
+            "ok": False,
+            "state": "BLOCKED_INSUFFICIENT_RAM",
+            "reason": "not enough free RAM",
+        }
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=blocked),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=OSError("disk unavailable")),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "game_asset_prep",
+                lambda: self.fail("blocked workload must not execute"),
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "BLOCKED_INSUFFICIENT_RAM")
+        self.assertIn("telemetry_write_error", result)
 
     def test_telemetry_failure_does_not_mask_original_workload_exception(self):
         failure = RuntimeError("original failure")

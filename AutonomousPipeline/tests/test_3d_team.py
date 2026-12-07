@@ -1,8 +1,10 @@
 """TDD test suite for the standalone 3D Asset Factory SDK Team."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -15,7 +17,13 @@ from tools.pbr_tools import (
     inspect_render_with_vision_model,
     record_subagent_memory,
 )
-from run_3d_team import STATION_SPECS, _artifact_targets_for_item, _load_config, build_3d_factory_agent
+from run_3d_team import (
+    STATION_SPECS,
+    _artifact_targets_for_item,
+    _load_config,
+    build_3d_factory_agent,
+    run_blender_factory_worker,
+)
 
 
 class Test3DTeamSDK(unittest.TestCase):
@@ -49,6 +57,42 @@ class Test3DTeamSDK(unittest.TestCase):
             self.assertIn(required, sub_names)
         for sub in cfg.subagents:
             self.assertIsNotNone(sub.skills_config, f"Subagent {sub.name} missing skills_config")
+
+    def test_blender_factory_worker_reuses_parent_guard_and_registers_child(self):
+        registered = []
+
+        def fake_popen(command, **_kwargs):
+            job = json.loads(Path(command[-1]).read_text(encoding="utf-8"))
+            Path(job["result_json"]).write_text(
+                json.dumps({"ok": True, "rendered": True}),
+                encoding="utf-8",
+            )
+            proc = mock.Mock()
+            proc.pid = 24680
+            proc.returncode = 0
+            proc.communicate.return_value = ("worker output", "")
+            return proc
+
+        parent_gpu_info = {"register_child": registered.append}
+        with (
+            mock.patch("run_3d_team.subprocess.Popen", side_effect=fake_popen),
+            mock.patch(
+                "tools.gpu_guard.gpu_job",
+                side_effect=AssertionError("worker must not open a nested GPU guard"),
+            ) as nested_guard,
+        ):
+            result = run_blender_factory_worker(
+                {"model_file": "test.blend"},
+                {"out_blend": "test_textured.blend"},
+                {},
+                gpu_info=parent_gpu_info,
+                use_gpu_guard=False,
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["rendered"])
+        self.assertEqual(registered, [24680])
+        nested_guard.assert_not_called()
 
     def test_control_center_exposes_3d_team_stats_and_dispatch(self):
         import control_center
