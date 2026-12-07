@@ -254,7 +254,7 @@ class ProcessOwnershipRegistry:
         owner: str,
         key: str,
         expected_pid: int | None = None,
-        identity_provider: Callable[[int], dict[str, Any] | None] = query_windows_process_identity,
+        identity_provider: Callable[[int], dict[str, Any] | None] | None = None,
     ) -> tuple[bool, int | None]:
         try:
             record = self.read_owner(owner).get(key)
@@ -268,7 +268,7 @@ class ProcessOwnershipRegistry:
             return False, None
         if expected_pid is not None and pid != int(expected_pid):
             return False, pid
-        current = identity_provider(pid)
+        current = (identity_provider or query_windows_process_identity)(pid)
         return process_identity_matches(record, current, expected_pid), pid
 
     def remove_process(self, owner: str, key: str, expected_pid: int | None = None) -> bool:
