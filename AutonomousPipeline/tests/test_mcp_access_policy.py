@@ -11,7 +11,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from tools.mcp_access_policy import resolve_role_mcp_server, role_has_mcp_access
+from tools.mcp_access_policy import (
+    audit_mcp_access_policy,
+    resolve_role_mcp_server,
+    role_has_mcp_access,
+)
 
 
 class TestMcpAccessPolicy(unittest.TestCase):
@@ -54,6 +58,33 @@ class TestMcpAccessPolicy(unittest.TestCase):
         self.assertTrue(resolved["toolsets"])
         self.assertNotIn("auto", resolved["toolsets"])
         self.assertEqual(resolved["args"][-2], "--toolsets")
+
+    def test_current_policy_passes_startup_admission_audit(self):
+        self.assertEqual(audit_mcp_access_policy(self.config), [])
+
+    def test_startup_audit_rejects_supervisor_mcp_access(self):
+        cfg = json.loads(json.dumps(self.config))
+        cfg["mcp_access_policy"]["supervisor"]["enabled"] = True
+
+        violations = audit_mcp_access_policy(cfg)
+
+        self.assertTrue(any("Supervisor must remain explicitly MCP-disabled" in item for item in violations))
+
+    def test_startup_audit_rejects_missing_required_role(self):
+        cfg = json.loads(json.dumps(self.config))
+        del cfg["mcp_access_policy"]["visual_qa_judge"]
+
+        violations = audit_mcp_access_policy(cfg)
+
+        self.assertTrue(any("visual_qa_judge" in item for item in violations))
+
+    def test_startup_audit_rejects_auto_toolsets_before_startup(self):
+        cfg = json.loads(json.dumps(self.config))
+        cfg["mcp_access_policy"]["mesh_uv_inspector"]["toolsets"] = ["auto"]
+
+        violations = audit_mcp_access_policy(cfg)
+
+        self.assertTrue(any("mesh_uv_inspector" in item and "Unsafe or invalid" in item for item in violations))
 
     def test_missing_server_definition_fails_closed(self):
         cfg = {
