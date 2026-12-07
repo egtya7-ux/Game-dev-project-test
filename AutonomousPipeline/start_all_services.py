@@ -109,7 +109,11 @@ def _record_owned_pid(service_id: str, pid: int) -> None:
     _save_owned_pids(pids)
 
     identity = _query_process_identity(pid)
-    _PROCESS_OWNERSHIP.record_process("launcher", service_id, int(pid), identity)
+    try:
+        _PROCESS_OWNERSHIP.record_process("launcher", service_id, int(pid), identity)
+    except Exception as exc:
+        # Startup may continue, but this process will not be eligible for automatic shutdown.
+        _log(f"WARNING: could not persist ownership for {service_id} PID={pid}: {exc}")
 
 
 def _port_open(port: int) -> bool:
