@@ -456,16 +456,40 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
                     db_path=db,
                     executor_fn=executor,
                     use_gpu_guard=True,
+                    allow_non_commercial=True,
                 )
 
             self.assertEqual(result["status"], "completed")
             self.assertEqual(executed, ["factory_rerun_cleanup"])
             self.assertEqual(
                 orchestration_calls,
-                [("blender_studio_factory", {"allow_non_commercial": False})],
+                [("blender_studio_factory", {"allow_non_commercial": True})],
             )
 
-    def test_09_hunyuan_license_review_blocks_by_default(self) -> None:
+    def test_09_blender_factory_license_review_blocks_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db = self._seed_single_task(td, "a_blender_license_gate", "factory_rerun_cleanup")
+            executed = []
+            with mock.patch.object(
+                reprocess_queue_worker,
+                "run_orchestrated_job",
+                return_value={
+                    "ok": False,
+                    "state": "LICENSE_REVIEW_REQUIRED",
+                    "reason": "configured PBR Art Director model license is not cleared",
+                },
+            ):
+                result = reprocess_queue_worker.process_one_task(
+                    {"asset_id": "a_blender_license_gate", "action": "factory_rerun_cleanup"},
+                    db_path=db,
+                    executor_fn=lambda task: (executed.append(task), {"ok": True})[1],
+                    use_gpu_guard=True,
+                )
+
+            self.assertEqual(result["status"], "needs_manual_review")
+            self.assertEqual(executed, [])
+
+    def test_10_hunyuan_license_review_blocks_by_default
         with tempfile.TemporaryDirectory() as td:
             db = self._seed_single_task(td, "a_hy3d_gate", "hunyuan_paint")
             executed = []
@@ -498,7 +522,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
                 [("hunyuan3d_paint", {"allow_non_commercial": False})],
             )
 
-    def test_10_resource_preflight_defers_without_consuming_retry(self) -> None:
+    def test_11_resource_preflight_defers_without_consuming_retry(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db = self._seed_single_task(td, "a_resource_gate", "factory_rerun_cleanup")
             executed = []
@@ -532,7 +556,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(status, "queued")
             self.assertEqual(attempts, 0)
 
-    def test_11_non_commercial_approval_is_explicitly_propagated(self) -> None:
+    def test_12_non_commercial_approval_is_explicitly_propagated(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db = self._seed_single_task(td, "a_hy3d_approved", "hunyuan_paint")
             orchestration_calls = []
