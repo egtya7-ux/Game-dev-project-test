@@ -463,7 +463,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(executed, ["factory_rerun_cleanup"])
             self.assertEqual(
                 orchestration_calls,
-                [("blender_studio_factory", {"allow_non_commercial": True})],
+                [("blender_studio_factory", {"allow_non_commercial": True, "manage_gpu_guard": True})],
             )
 
     def test_09_blender_factory_license_review_blocks_by_default(self) -> None:
@@ -489,7 +489,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(result["status"], "needs_manual_review")
             self.assertEqual(executed, [])
 
-    def test_10_hunyuan_license_review_blocks_by_default
+    def test_10_hunyuan_license_review_blocks_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db = self._seed_single_task(td, "a_hy3d_gate", "hunyuan_paint")
             executed = []
@@ -519,7 +519,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(executed, [])
             self.assertEqual(
                 orchestration_calls,
-                [("hunyuan3d_paint", {"allow_non_commercial": False})],
+                [("hunyuan3d_paint", {"allow_non_commercial": False, "manage_gpu_guard": True})],
             )
 
     def test_11_resource_preflight_defers_without_consuming_retry(self) -> None:
@@ -581,7 +581,7 @@ class TestPhase2ReprocessQueueWorker(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertEqual(
                 orchestration_calls,
-                [("hunyuan3d_paint", {"allow_non_commercial": True})],
+                [("hunyuan3d_paint", {"allow_non_commercial": True, "manage_gpu_guard": True})],
             )
 
 
