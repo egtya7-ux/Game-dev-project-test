@@ -290,17 +290,31 @@ def _run_relink_blender(plans: list[dict], register_child) -> tuple[list[dict], 
     return outputs, worker_status
 
 
-def _cleanup_generated_render(plan: dict) -> None:
-    """Delete only the cache-busted render created for this exact plan."""
-    expected = Path(str(plan.get("out_png") or ""))
+def _cleanup_generated_outputs(plan: dict) -> None:
+    """Delete only cache-busted artifacts generated for this exact relink plan."""
+    expected_render = Path(str(plan.get("out_png") or ""))
     try:
         if (
-            expected.is_absolute()
-            and expected.parent.resolve() == THUMBS.resolve()
-            and expected.name.startswith("origrelink_")
-            and expected.suffix.lower() == ".png"
+            expected_render.is_absolute()
+            and expected_render.parent.resolve() == THUMBS.resolve()
+            and expected_render.name.startswith("origrelink_")
+            and expected_render.suffix.lower() == ".png"
         ):
-            expected.unlink(missing_ok=True)
+            expected_render.unlink(missing_ok=True)
+    except (OSError, RuntimeError):
+        pass
+
+    expected_blend = Path(str(plan.get("out_blend") or ""))
+    try:
+        resolved_root = ROOT.resolve()
+        resolved_blend = expected_blend.resolve()
+        if (
+            expected_blend.is_absolute()
+            and resolved_blend.is_relative_to(resolved_root)
+            and "_OrigRelinked_" in expected_blend.stem
+            and expected_blend.suffix.lower() == ".blend"
+        ):
+            expected_blend.unlink(missing_ok=True)
     except (OSError, RuntimeError):
         pass
 
@@ -410,7 +424,12 @@ def _commit_relink_results(
 def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> dict:
     """Render, verify and commit original-only relinks inside one shared GPU guard."""
     register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
-    outputs, worker_status = _run_relink_blender(plans, register_child)
+    try:
+        outputs, worker_status = _run_relink_blender(plans, register_child)
+    except Exception:
+        for plan in plans:
+            _cleanup_generated_outputs(plan)
+        raise
 
     plan_by_id = {str(plan["asset_id"]): plan for plan in plans}
     output_by_id = {
@@ -499,7 +518,13 @@ def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> d
             })
 
     memory = img_agent.StudioMemoryStore()
-    committed = _commit_relink_results(passed_items, failed_items, memory)
+    try:
+        committed = _commit_relink_results(passed_items, failed_items, memory)
+    except Exception:
+        # The transaction is rolled back; remove only this run's unique generated outputs.
+        for plan in plans:
+            _cleanup_generated_outputs(plan)
+        raise
     committed_passes = committed["committed_passes"]
     committed_failures = committed["committed_failures"]
     skipped_ids = set(committed["skipped_locked_or_missing"])
@@ -517,7 +542,7 @@ def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> d
         if asset_id in failed_committed_ids or asset_id in skipped_ids or any(
             str(item["asset_id"]) == asset_id for item in failed_items
         ):
-            _cleanup_generated_render(plan)
+            _cleanup_generated_outputs(plan)
 
     gallery_status = {"attempted": False, "ok": True}
     if committed_passes:
@@ -544,6 +569,8 @@ def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> d
     failed_count = len(committed_failures)
     skipped_count = len(skipped_ids)
     warnings = list(committed["memory_warnings"])
+    if worker_status.get("returncode") != 0 or worker_status.get("timed_out"):
+        warnings.append("blender_worker_nonzero_or_timeout")
     if not gallery_status["ok"]:
         warnings.append("gallery_rebuild_failed")
 
@@ -567,7 +594,7 @@ def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> d
         studio_core.record_audit_event(
             "strict_original_relink",
             time.strftime("%Y-%m-%d %H:%M:%S"),
-            "OK",
+            "OK" if status == "OK" else "FAILED",
             reason=(
                 f"candidates={len(plans)}, passed={passed_count}, "
                 f"failed={failed_count}, skipped={skipped_count}"
