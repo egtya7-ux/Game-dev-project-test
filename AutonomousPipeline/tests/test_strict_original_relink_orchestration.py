@@ -222,7 +222,7 @@ class TestStrictRelinkOrchestratorEntry(unittest.TestCase):
         plans = [{"asset_id": "asset-1"}]
         orchestrated = {"ok": False, "state": "LICENSE_REVIEW_REQUIRED", "reason": "license gate"}
         with (
-            mock.patch.object(relink.WORKER, "is_file", return_value=True),
+            mock.patch.object(relink, "WORKER", mock.Mock(is_file=mock.Mock(return_value=True))),
             mock.patch.object(relink, "scan_relink_candidates", return_value=plans),
             mock.patch.object(relink, "run_orchestrated_job", return_value=orchestrated) as runner,
             mock.patch.object(relink.studio_core, "record_audit_event"),
