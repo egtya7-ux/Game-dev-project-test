@@ -210,11 +210,27 @@ class TestStrictRelinkChildLifecycle(unittest.TestCase):
             unrelated = root / "keep.png"
             generated.write_bytes(b"generated")
             unrelated.write_bytes(b"keep")
-            with mock.patch.object(relink, "THUMBS", thumbs):
-                relink._cleanup_generated_render({"out_png": str(generated)})
-                relink._cleanup_generated_render({"out_png": str(unrelated)})
+            generated_blend = root / "Asset_OrigRelinked_run-123.blend"
+            unrelated_blend = root / "Asset_OrigRelinked_other-run.blend"
+            generated_blend.write_bytes(b"generated blend")
+            unrelated_blend.write_bytes(b"other run")
+            generated_plan = {
+                "run_token": "run-123",
+                "out_png": str(generated),
+                "out_blend": str(generated_blend),
+            }
+            unrelated_plan = {
+                "run_token": "other-run",
+                "out_png": str(unrelated),
+                "out_blend": str(unrelated_blend),
+            }
+            with mock.patch.object(relink, "THUMBS", thumbs), mock.patch.object(relink, "ROOT", root):
+                relink._cleanup_generated_outputs(generated_plan)
+                relink._cleanup_generated_outputs(unrelated_plan)
             self.assertFalse(generated.exists())
+            self.assertFalse(generated_blend.exists())
             self.assertTrue(unrelated.exists())
+            self.assertTrue(unrelated_blend.exists())
 
 
 class TestStrictRelinkOrchestratorEntry(unittest.TestCase):
