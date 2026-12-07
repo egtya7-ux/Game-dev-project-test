@@ -108,6 +108,56 @@ class TestResourceOrchestrator(unittest.TestCase):
         )
         self.assertTrue(opted_in["ok"])
 
+    def test_strict_original_relink_requires_license_opt_in_and_resources(self) -> None:
+        profile = ro.BACKBONE_PROFILES["strict_original_relink"]
+        self.assertEqual(profile.min_free_ram_mb, 4096)
+        self.assertEqual(profile.min_vram_mb, 0)
+        self.assertTrue(profile.sequential_only)
+        self.assertTrue(profile.requires_unity_stopped)
+        self.assertFalse(profile.commercial_cleared)
+
+        ready = {
+            "vram_free_mb": 0,
+            "ram_free_mb": 8192,
+            "gpu_lock_held": False,
+            "unity_port_open": False,
+        }
+        blocked_license = ro.preflight_check(
+            "strict_original_relink",
+            resources=ready,
+            allow_non_commercial=False,
+        )
+        self.assertFalse(blocked_license["ok"])
+        self.assertEqual(blocked_license["state"], "LICENSE_REVIEW_REQUIRED")
+
+        allowed_rnd = ro.preflight_check(
+            "strict_original_relink",
+            resources=ready,
+            allow_non_commercial=True,
+        )
+        self.assertTrue(allowed_rnd["ok"])
+        self.assertEqual(allowed_rnd["state"], "READY")
+
+        low_ram = {**ready, "ram_free_mb": 4095}
+        self.assertEqual(
+            ro.preflight_check(
+                "strict_original_relink",
+                resources=low_ram,
+                allow_non_commercial=True,
+            )["state"],
+            "BLOCKED_INSUFFICIENT_RAM",
+        )
+
+        unity_open = {**ready, "unity_port_open": True}
+        self.assertEqual(
+            ro.preflight_check(
+                "strict_original_relink",
+                resources=unity_open,
+                allow_non_commercial=True,
+            )["state"],
+            "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS",
+        )
+
     def test_blender_qa_certification_profile_enforces_resource_gates(self) -> None:
         profile = ro.BACKBONE_PROFILES["blender_qa_certification"]
         self.assertEqual(profile.min_free_ram_mb, 4096)
