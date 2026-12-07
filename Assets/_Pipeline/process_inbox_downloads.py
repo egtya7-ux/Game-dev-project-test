@@ -135,8 +135,12 @@ def safe_extract_zip(archive: Path, destination: Path) -> int:
                 target.mkdir(parents=True, exist_ok=True)
                 continue
             # Do not overwrite existing files from earlier archive members.
-            if target.exists():
-                raise FileExistsError(f"ZIP extraction collision: {target}")
+            if target.is_symlink() or target.exists():
+                raise FileExistsError(f"ZIP extraction collision or symlink: {target}")
+            try:
+                target.resolve().relative_to(destination_resolved)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"ZIP target escaped destination: {target}") from exc
             with zf.open(info, "r") as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst, length=1024 * 1024)
             extracted += 1
