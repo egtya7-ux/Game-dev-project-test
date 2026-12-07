@@ -162,10 +162,11 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
 
     def test_lookdev_station_uses_unique_preview_instead_of_overwriting_library_thumbnail(self):
         common = self._common_patches()
+        targets_patch = common[2]
         with (
             common[0],
             common[1],
-            common[2] as targets,
+            targets_patch,
             common[3],
             common[4],
             common[5],
