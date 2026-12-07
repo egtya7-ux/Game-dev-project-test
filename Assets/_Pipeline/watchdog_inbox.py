@@ -17,6 +17,13 @@ from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler, FileCreatedEvent, DirCreatedEvent, FileMovedEvent
 
 ROOT = Path(r"G:\Games-dev\Assets")
+PROJECT_ROOT = ROOT.parent
+AUTONOMOUS_PIPELINE = PROJECT_ROOT / "AutonomousPipeline"
+if str(AUTONOMOUS_PIPELINE) not in sys.path:
+    sys.path.insert(0, str(AUTONOMOUS_PIPELINE))
+
+from tools.inbox_policy import inbox_auto_processing_enabled
+
 INBOX = Path(r"G:\Games-dev\Assets\00_Inbox_Downloads")
 PIPE = Path(r"G:\Games-dev\Assets\_Pipeline")
 PYTHON = sys.executable
@@ -68,7 +75,15 @@ class InboxEventHandler(FileSystemEventHandler):
         self.process_timer.start()
     
     def run_processing(self):
-        """Run the ingestion script."""
+        """Run ingestion only after the shared policy explicitly enables it."""
+        if not inbox_auto_processing_enabled():
+            print(
+                f"[{time.strftime('%H:%M:%S')}] [Watchdog] Automatic processing is disabled; "
+                "inbox remains untouched (monitor-only mode).",
+                flush=True,
+            )
+            return
+
         print(f"[{time.strftime('%H:%M:%S')}] [Watchdog] Triggering inbox processing...", flush=True)
         try:
             result = subprocess.run(
@@ -111,6 +126,8 @@ def main():
     print("WATCHDOG INBOX MONITOR STARTING")
     print("=" * 60)
     print(f"Monitoring: {INBOX}")
+    auto_enabled = inbox_auto_processing_enabled()
+    print(f"Automatic processing: {'ENABLED' if auto_enabled else 'DISABLED (monitor-only)'}")
     print(f"Debounce: {DEBOUNCE_SECONDS}s")
     print("Press Ctrl+C to stop")
     print("-" * 60)
