@@ -13,3 +13,10 @@ Shutdown verifies all recorded identity fields against the current Windows proce
 The identity metadata file is written through a temporary file and atomic replacement. Failure to capture identity does not prevent the service from starting, but it makes automatic shutdown fail closed for that process.
 
 This protection applies to processes recorded by `start_all_services.py`. Other launchers that write only `studio_owned_pids.json`, including the Control Center's independent start/stop path, are not covered by this change and require a separate migration.
+
+
+## Individual service shutdown
+
+The dashboard's individual stop action applies the same verified identity check as bulk shutdown. It checks the recorded PID, creation timestamp, executable path, and command line, then re-reads that identity immediately before issuing the PID-scoped termination. If verification fails or changes, the action is cancelled and ownership metadata is retained for review.
+
+Stop commands target only the verified root PID; they do not use Windows `taskkill /T` tree termination, which could terminate descendants that were not independently verified as launcher-owned. Child processes that outlive the root must be handled by an explicit, separately verified cleanup path.
