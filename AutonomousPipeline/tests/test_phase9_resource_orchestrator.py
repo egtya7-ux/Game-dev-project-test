@@ -158,6 +158,16 @@ class TestResourceOrchestrator(unittest.TestCase):
             "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS",
         )
 
+        lock_held = {**ready, "gpu_lock_held": True}
+        self.assertEqual(
+            ro.preflight_check(
+                "strict_original_relink",
+                resources=lock_held,
+                allow_non_commercial=True,
+            )["state"],
+            "BLOCKED_GPU_LOCK_HELD",
+        )
+
     def test_blender_qa_certification_profile_enforces_resource_gates(self) -> None:
         profile = ro.BACKBONE_PROFILES["blender_qa_certification"]
         self.assertEqual(profile.min_free_ram_mb, 4096)
