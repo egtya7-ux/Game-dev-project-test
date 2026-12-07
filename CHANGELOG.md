@@ -10,7 +10,8 @@
 - إضافة `AutonomousPipeline/tools/mcp_access_policy.py` كحارس افتراضي-المنع لاتصالات MCP؛ لا يحصل أي دور على خادم إلا بتفعيل صريح في `config.json`.
 - إضافة `mcp_access_policy` إلى `config.json`: منع MCP عن Supervisor، وقوائم toolsets مستقلة لـ`mesh_uv_inspector` و`pbr_material_artist` و`lookdev_photographer` و`visual_qa_judge`، مع قائمة اتحاد صريحة للمنسق.
 - تحديث `run_3d_team.py` ليبني خوادم Blenderwright من السياسة المركزية بدلاً من تكرار toolsets داخل `STATION_SPECS` أو استخدام `auto` للمنسق.
-- إضافة `tests/test_mcp_access_policy.py` لاختبار المنع الافتراضي، والقوائم المحددة، ورفض `auto`، ورفض الخادم غير المسجل.
+- إضافة `tests/test_mcp_access_policy.py` لاختبار المنع الافتراضي، والقوائم المحددة، ورفض `auto`، ورفض الخادم غير المسجل، والتحقق من تهيئة MCP قبل التشغيل.
+- ربط `audit_mcp_access_policy()` ببوابة `compliance_gate.py`، وإضافة اختبار يؤكد أن Admission Gate يستدعي فحص سياسة MCP قبل تشغيل الوكلاء.
 - تحديث `SYSTEM_TOOLS_INDEX.md` لتوثيق السياسة ونقاط استخدامها.
 
 ### Verification Status
