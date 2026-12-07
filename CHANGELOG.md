@@ -4,6 +4,20 @@
 
 ---
 
+## [2026-12-07 — Draft Agent Routing Fix] — احترام نموذج كل محطة في فريق 3D
+
+### Implemented on Review Branch (Not Merged / Not Runtime-Verified)
+- إصلاح `run_3d_team.py`: أصبح كل Agent Station يقرأ `model` من تعريفه المطابق في `team_3d_subagents` بدلاً من استخدام `models.supervisor_model` لجميع المحطات.
+- إضافة رجوع صريح إلى `supervisor_model` فقط إذا لم يوجد نموذج خاص بالمحطة، وإظهار النموذج المختار في مخرجات التشغيل وملخص `--dry-run`.
+- إضافة اختبارات لاختيار نموذج المحطة واختبار fallback.
+
+### Verification Status
+- الاختبارات أُضيفت ولم تُشغّل في بيئة Windows المحلية؛ هذا إصلاح لمسار إعداد الاختيار ولا يثبت توفر النموذج على المزود أو نجاح inference.
+- التغيير موجود في فرع مراجعة منفصل وغير مدمج في `main`.
+- لا يزال توجيه model ID إلى مزود متوافق (LocalAI/Ollama/Cloud) ومزامنة كتالوج النماذج مهمة مستقلة لاحقة.
+
+---
+
 ## [2026-12-07 — Phase 10 / Unified Action Studio] — لوحة التوليد والترميم الموحّدة، ربط LocalAI v5.2.0، الفحص الهندسي العميق، ومعرض القوالب التفاعلي
 
 ### Added & Verified
