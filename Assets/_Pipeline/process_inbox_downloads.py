@@ -88,13 +88,17 @@ def quarantine_path(source: Path, reason: str) -> Path:
 
 
 def _safe_zip_member_path(root: Path, member_name: str) -> Path | None:
-    normalized = member_name.replace("\\\\", "/")
+    # Treat both separators as path separators on every platform. Reject rather than
+    # normalize backslash-based traversal into an apparently harmless filename.
+    normalized = member_name.replace("\\", "/")
     pure = Path(normalized)
-    # Reject absolute paths, drive-qualified paths, parent traversal and Windows ADS.
-    if pure.is_absolute() or re.match(r"^[A-Za-z]:", normalized) or ":" in normalized:
+    if pure.is_absolute() or normalized.startswith("//") or re.match(r"^[A-Za-z]:", normalized) or ":" in normalized:
         return None
-    parts = [part for part in normalized.split("/") if part not in ("", ".")]
-    if not parts or any(part == ".." for part in parts):
+    parts = normalized.split("/")
+    if not parts or any(part in ("..", "") for part in parts if part != ""):
+        return None
+    parts = [part for part in parts if part not in ("", ".")]
+    if not parts:
         return None
     target = root.joinpath(*parts)
     try:
@@ -105,16 +109,17 @@ def _safe_zip_member_path(root: Path, member_name: str) -> Path | None:
 
 
 def safe_extract_zip(archive: Path, destination: Path) -> int:
-    """Extract ZIP members manually after path, type, and expansion-limit validation."""
+    """Extract ZIP members only after validating paths, collisions, types and actual byte counts."""
     with zipfile.ZipFile(archive) as zf:
         infos = zf.infolist()
         if len(infos) > ZIP_MAX_MEMBERS:
             raise ValueError(f"ZIP member limit exceeded: {len(infos)}")
-        total_size = sum(info.file_size for info in infos)
-        if total_size > ZIP_MAX_UNPACKED_BYTES:
-            raise ValueError(f"ZIP expansion limit exceeded: {total_size} bytes")
+        declared_total = sum(info.file_size for info in infos)
+        if declared_total > ZIP_MAX_UNPACKED_BYTES:
+            raise ValueError(f"ZIP expansion limit exceeded: {declared_total} bytes")
 
         validated = []
+        seen: dict[str, bool] = {}
         for info in infos:
             target = _safe_zip_member_path(destination, info.filename)
             if target is None:
@@ -124,28 +129,56 @@ def safe_extract_zip(archive: Path, destination: Path) -> int:
             mode = (info.external_attr >> 16) & 0xFFFF
             if (mode & 0o170000) == 0o120000:
                 raise ValueError(f"ZIP symlink rejected: {info.filename[:160]}")
+
+            key = target.relative_to(destination).as_posix().casefold()
+            is_dir = info.is_dir()
+            if key in seen:
+                raise ValueError(f"ZIP duplicate or case-colliding path rejected: {info.filename[:160]}")
+            # A file cannot also be a parent directory (or vice versa) in the same archive.
+            parents = ["/".join(key.split("/")[:i]) for i in range(1, len(key.split("/")))]
+            if any(parent in seen and not seen[parent] for parent in parents):
+                raise ValueError(f"ZIP file/directory path conflict: {info.filename[:160]}")
+            if not is_dir and any(existing.startswith(key + "/") for existing in seen):
+                raise ValueError(f"ZIP file/directory path conflict: {info.filename[:160]}")
+            seen[key] = is_dir
             validated.append((info, target))
 
+        destination.mkdir(parents=True, exist_ok=True)
         destination_resolved = destination.resolve()
         extracted = 0
+        actual_total = 0
         for info, target in validated:
+            # Reject symlinks in every existing path component, not just the leaf.
+            current = destination
+            for part in target.relative_to(destination).parts[:-1]:
+                current = current / part
+                if current.is_symlink():
+                    raise ValueError(f"ZIP symlinked parent rejected: {current}")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.parent.resolve().relative_to(destination_resolved)
             if info.is_dir():
+                if target.is_symlink():
+                    raise ValueError(f"ZIP symlink directory rejected: {target}")
                 target.mkdir(parents=True, exist_ok=True)
                 continue
-            # Do not overwrite existing files from earlier archive members.
             if target.is_symlink() or target.exists():
                 raise FileExistsError(f"ZIP extraction collision or symlink: {target}")
-            try:
-                target.resolve().relative_to(destination_resolved)
-            except (OSError, ValueError) as exc:
-                raise ValueError(f"ZIP target escaped destination: {target}") from exc
+            target.resolve().relative_to(destination_resolved)
+            member_bytes = 0
             with zf.open(info, "r") as src, target.open("xb") as dst:
-                shutil.copyfileobj(src, dst, length=1024 * 1024)
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    member_bytes += len(chunk)
+                    actual_total += len(chunk)
+                    if member_bytes > ZIP_MAX_MEMBER_BYTES or actual_total > ZIP_MAX_UNPACKED_BYTES:
+                        raise ValueError("ZIP actual expanded byte limit exceeded")
+                    dst.write(chunk)
+            if member_bytes != info.file_size:
+                raise ValueError(f"ZIP member size mismatch: {info.filename[:160]}")
             extracted += 1
         return extracted
-
 
 def find_existing_duplicate(name: str, inbox_bytes: int):
     """Check if an identical or already-extracted version of this pack exists under 02_3D_Assets."""
