@@ -355,10 +355,16 @@ def process_one_task(
                         raise _ExecutorResultFailure(result)
                     return result
 
+                # The default Hunyuan executor already owns the ComfyUI-aware GPU guard.
+                # Do not wrap it in a second ComfyUI guard (which would issue duplicate /free calls).
+                # Blender factory planning has an optional Ollama LLM step before its child-aware
+                # Blender guard, so it retains the outer orchestrator guard.
+                manage_gpu_guard = not (action == "hunyuan_paint" and executor_fn is None)
                 orchestration = run_orchestrated_job(
                     workload_id,
                     _execute_and_require_success,
                     allow_non_commercial=allow_non_commercial,
+                    manage_gpu_guard=manage_gpu_guard,
                 )
                 if not orchestration.get("ok"):
                     state = str(orchestration.get("state") or "ORCHESTRATOR_BLOCKED")
