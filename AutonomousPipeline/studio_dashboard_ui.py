@@ -245,9 +245,13 @@ UNIFIED_HTML_PAGE = r"""<!DOCTYPE html>
       <div class="card">
         <div class="card-title">الذكاء اللغوي (LocalAI على الرام + السحابة)</div>
         <div class="field">
-          <label>اختر النموذج المنفّذ</label>
+          <label>اختر النموذج المنفّذ من LocalAI أو Ollama (بما في ذلك النماذج السحابية المسجلة في LocalAI)</label>
           <select id="gen-llm-model" onchange="renderModelStats('llm_analysis', this.value, 'gen-llm-stats')"></select>
           <div id="gen-llm-stats" class="stats-strip"></div>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button class="btn sm" onclick="loadModelCatalog()">تحديث قائمة النماذج المتاحة</button>
+          <span class="meta-line" id="gen-llm-state">يتم اكتشاف النماذج من المزودات...</span>
         </div>
         <div class="field"><label>اكتب أمراً أو سؤالاً</label><textarea id="localai-prompt" placeholder="مثال: اقترح إعدادات إضاءة وخامات URP لمشهد لعبة واقعي"></textarea></div>
         <button class="btn primary" onclick="launchLlmModal()">تشغيل الآن</button>
@@ -414,25 +418,46 @@ function renderModelStats(catKey, modelId, targetElId) {
 }
 
 async function loadModelCatalog() {
-  const r = await fetch('/api/models/catalog');
-  const d = await r.json();
-  MODEL_CATALOG = d.catalog || {};
-  [['image_gen', 'gen-img-model', 'gen-img-stats'],
-   ['llm_analysis', 'gen-llm-model', 'gen-llm-stats'],
-   ['pbr_paint', 'gen-pbr-model', 'gen-pbr-stats']].forEach(([cat, selId, statId]) => {
-    const sel = document.getElementById(selId);
-    if (!sel) return;
-    const models = MODEL_CATALOG[cat] || [];
-    sel.disabled = models.length === 0;
-    sel.innerHTML = models.length
-      ? models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name_ar)}</option>`).join('')
-      : '<option value="">لا توجد نماذج متاحة من LocalAI أو Ollama حالياً</option>';
-    if (sel.value) renderModelStats(cat, sel.value, statId);
-    if (cat === 'llm_analysis' && !models.length) {
-      const status = document.getElementById('localai-status-line');
-      if (status) status.textContent = 'لم يتم اكتشاف نماذج متاحة؛ تحقق من تشغيل LocalAI أو Ollama وإضافة النماذج إليهما.';
+  const stateEl = document.getElementById('gen-llm-state');
+  try {
+    const r = await fetch('/api/models/catalog');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    MODEL_CATALOG = d.catalog || {};
+
+    [['image_gen', 'gen-img-model', 'gen-img-stats'],
+     ['llm_analysis', 'gen-llm-model', 'gen-llm-stats'],
+     ['pbr_paint', 'gen-pbr-model', 'gen-pbr-stats']].forEach(([cat, selId, statId]) => {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      const models = MODEL_CATALOG[cat] || [];
+      sel.disabled = models.length === 0;
+      sel.innerHTML = models.length
+        ? models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name_ar)}</option>`).join('')
+        : '<option value="">لا توجد نماذج متاحة</option>';
+      if (sel.value) renderModelStats(cat, sel.value, statId);
+    });
+
+    const sources = d.model_sources || {};
+    const sourceSummary = ['localai', 'ollama'].map(provider => {
+      const source = sources[provider] || {};
+      const label = provider === 'localai' ? 'LocalAI' : 'Ollama';
+      if (source.error) return `${label}: تعذر قراءة النماذج`;
+      return `${label}: ${source.running ? source.model_count + ' نموذج' : 'متوقف'}`;
+    });
+    if (stateEl) {
+      stateEl.textContent = sourceSummary.join(' · ') +
+        (MODEL_CATALOG.llm_analysis?.length ? ` · الإجمالي: ${MODEL_CATALOG.llm_analysis.length}` : ' · لا توجد نماذج قابلة للاختيار');
     }
-  });
+  } catch (error) {
+    MODEL_CATALOG = MODEL_CATALOG || {};
+    const select = document.getElementById('gen-llm-model');
+    if (select) {
+      select.disabled = true;
+      select.innerHTML = '<option value="">تعذر تحميل قائمة النماذج</option>';
+    }
+    if (stateEl) stateEl.textContent = `تعذر تحديث الكتالوج: ${escapeHtml(error.message || error)}`;
+  }
 }
 
 function fileToBase64(file) {
