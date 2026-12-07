@@ -225,7 +225,17 @@ def _select_smart_pbr_with_llm(asset_ctx: dict[str, Any], catalog: list[dict[str
     if not catalog:
         return None
     cfg = _load_cfg()
-    model = cfg.get("models", {}).get("supervisor_model", "ministral-8b-16k:latest")
+    model = str(cfg.get("models", {}).get("supervisor_model", "ministral-8b-16k:latest") or "").strip()
+    if "::" in model:
+        configured_provider, configured_model_id = model.split("::", 1)
+        # This planner currently calls Ollama's native /api/generate endpoint.
+        # A provider-qualified LocalAI/other reference must not be sent to Ollama
+        # as a model name; fall back to deterministic catalogue matching instead.
+        if configured_provider.strip().lower() != "ollama" or not configured_model_id.strip():
+            return None
+        model = configured_model_id.strip()
+    if not model:
+        return None
     cat_lines = "\n".join(f"{i}: {c['name']} ({c['sub_cat']})" for i, c in enumerate(catalog))
     prompt = (
         "You are a Senior 3D Game Art Director assigning realistic PBR materials to an untextured 3D model.\n"
