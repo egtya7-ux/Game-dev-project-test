@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
             "http://127.0.0.1:8789/health", timeout_sec=10.0
         ),
         "watchdog_inbox": _wait_process("watchdog_inbox.py", timeout_sec=8.0),
-        "supervisor": _wait_process("AutonomousPipeline\\\\supervisor.py", timeout_sec=8.0),
+        "supervisor": _wait_process("AutonomousPipeline\\supervisor.py", timeout_sec=8.0),
     }
 
     if args.with_comfyui:
