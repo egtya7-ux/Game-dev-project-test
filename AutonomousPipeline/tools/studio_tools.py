@@ -73,8 +73,16 @@ def scan_inbox_status() -> dict[str, Any]:
     """Scan 00_Inbox_Downloads for ready items while ignoring partial downloads."""
     cfg = _load_config()
     inbox_dir = Path(cfg["paths"]["inbox_dir"])
+    auto_enabled = inbox_auto_processing_enabled(cfg)
+    automation_mode = "automatic" if auto_enabled else "monitor_only"
     if not inbox_dir.exists():
-        return {"exists": False, "ready_items": [], "count": 0}
+        return {
+            "exists": False,
+            "ready_items": [],
+            "count": 0,
+            "auto_processing_enabled": auto_enabled,
+            "automation_mode": automation_mode,
+        }
 
     ignore_names = {"README_INBOX.txt", "report.md", "selection.json", "Site-background-dark"}
     valid_suffixes = {".zip", ".rar", ".7z", ".gma", ".iso", ".exr", ".hdr", ".fbx", ".blend"}
@@ -90,6 +98,8 @@ def scan_inbox_status() -> dict[str, Any]:
         "exists": True,
         "ready_items": sorted(ready_items)[:50],
         "count": len(ready_items),
+        "auto_processing_enabled": auto_enabled,
+        "automation_mode": automation_mode,
     }
 
 
