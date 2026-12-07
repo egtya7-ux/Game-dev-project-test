@@ -112,6 +112,7 @@ class TestGuardedBlenderRunner(unittest.TestCase):
 
         fake_guard = types.ModuleType("tools.gpu_guard")
         fake_guard.gpu_job = blocked_gpu_job
+        fake_guard.comfy_free = lambda: {"ok": True}
         with (
             mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
             mock.patch.object(studio_job_runner.subprocess, "Popen") as popen,
@@ -141,6 +142,7 @@ class TestGuardedComfyRunner(unittest.TestCase):
 
         fake_guard = types.ModuleType("tools.gpu_guard")
         fake_guard.gpu_job = gpu_job
+        fake_guard.comfy_free = lambda: {"ok": True}
         expected_outputs = [{"filename": "result.png"}]
 
         def queue(_graph):
