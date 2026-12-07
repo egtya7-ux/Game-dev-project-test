@@ -262,9 +262,7 @@ def stop_comfyui_managed() -> dict[str, Any]:
     if not _port_open(8188):
         pids.pop("comfyui_api", None)
         _save_owned_pids(pids)
-        records = _load_owned_processes()
-        records.pop("comfyui_api", None)
-        _save_owned_processes(records)
+        _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
         return {"ok": True, "stopped": False, "message": "ComfyUI متوقف بالفعل."}
     if not pid or not _pid_alive(pid) or not _owned_process_is_current("comfyui_api", pid):
         return {
@@ -300,9 +298,7 @@ def stop_comfyui_managed() -> dict[str, Any]:
                 "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف ComfyUI."}
     pids.pop("comfyui_api", None)
     _save_owned_pids(pids)
-    records = _load_owned_processes()
-    records.pop("comfyui_api", None)
-    _save_owned_processes(records)
+    _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
     _log(f"Stopped studio-owned ComfyUI PID={pid}")
     return {"ok": True, "stopped": True, "pid": pid, "message": "تم إيقاف ComfyUI وتفريغ الذاكرة بأمان."}
 
@@ -365,9 +361,7 @@ def stop_service_by_id(service_id: str) -> dict[str, Any]:
         if pid and not _pid_alive(pid):
             pids.pop(pid_key, None)
             _save_owned_pids(pids)
-            records = _load_owned_processes()
-            records.pop(pid_key, None)
-            _save_owned_processes(records)
+            _PROCESS_OWNERSHIP.remove_process("launcher", pid_key, expected_pid=pid)
         return {"ok": True, "stopped": False, "message": "الخدمة متوقفة بالفعل."}
     if pid and _pid_alive(pid):
         if not _owned_process_is_current(pid_key, pid):
@@ -390,9 +384,7 @@ def stop_service_by_id(service_id: str) -> dict[str, Any]:
                     "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف العملية."}
         pids.pop(pid_key, None)
         _save_owned_pids(pids)
-        records = _load_owned_processes()
-        records.pop(pid_key, None)
-        _save_owned_processes(records)
+        _PROCESS_OWNERSHIP.remove_process("launcher", pid_key, expected_pid=pid)
         _log(f"Stopped verified service {service_id} PID={pid}")
         return {"ok": True, "stopped": True, "pid": pid, "message": f"تم إيقاف {service_id} بنجاح."}
     return {"ok": False, "stopped": False, "message": "تم تشغيل هذه الخدمة من خارج لوحة التحكم؛ أغلقها من نافذتها مباشرة."}
