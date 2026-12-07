@@ -323,11 +323,18 @@ def run_blender_factory_worker(
     targets: dict[str, str],
     settings: dict[str, Any],
     camera_angle: str = "hero",
+    *,
+    gpu_info: dict[str, Any] | None = None,
+    use_gpu_guard: bool = True,
 ) -> dict[str, Any]:
-    """Execute deterministic Blender 5.3 studio cleanup, PBR texturing, GLB export, and HDRI LookDev under shared GPU guard."""
+    """Run Blender under a child-aware GPU guard, or reuse a caller-owned guard context."""
     from tools.gpu_guard import gpu_job
 
-    with gpu_job(owner="run_3d_team:blender_factory", uses_comfyui=False) as gpu_info:
+    def _run_with_guard_info(active_gpu_info: dict[str, Any]) -> dict[str, Any]:
+        register_child = active_gpu_info.get("register_child")
+        if not callable(register_child):
+            raise RuntimeError("GPU_GUARD_CHILD_REGISTRATION_UNAVAILABLE")
+
         with tempfile.TemporaryDirectory(prefix="bw_factory_") as tmpdir:
             job_file = Path(tmpdir) / "job.json"
             res_file = Path(tmpdir) / "result.json"
@@ -354,7 +361,7 @@ def run_blender_factory_worker(
                 errors="replace",
                 creationflags=_NO_WINDOW,
             )
-            gpu_info["register_child"](proc.pid)
+            register_child(proc.pid)
             try:
                 stdout, stderr = proc.communicate(timeout=180)
             except subprocess.TimeoutExpired:
@@ -375,6 +382,13 @@ def run_blender_factory_worker(
                 "error": (stderr or stdout or "Blender worker produced no result")[-400:],
             }
 
+    if use_gpu_guard:
+        with gpu_job(owner="run_3d_team:blender_factory", uses_comfyui=False) as owned_gpu_info:
+            return _run_with_guard_info(owned_gpu_info)
+
+    if not isinstance(gpu_info, dict):
+        raise ValueError("An active parent gpu_info context is required when use_gpu_guard=False")
+    return _run_with_guard_info(gpu_info)
 
 async def run_batch(batch_size: int, station: str | None = None) -> dict[str, Any]:
     cfg = _load_config()
