@@ -30,3 +30,47 @@ They should be connected only after each operation has an accurate profile for i
 ## Validation status
 
 Regression tests were added for profile gates, guard reuse without nesting, child registration, timeout behavior, and preflight blocking. They have not been executed in this environment. No Windows process, Blender, ComfyUI, GPU, or live service test was performed.
+
+## Per-action reprocess queue
+
+The reprocess queue now selects an orchestrator profile per GPU-backed action,
+rather than applying one batch-wide profile:
+
+| Queue action group | Profile | Gate behavior |
+|---|---|---|
+| Blender factory actions (`professional_rerig`, `factory_rerun_cleanup`, `factory_rerun_uv_unwrap`, texture relink/factory reruns, preview regeneration) | `blender_studio_factory` | Requires at least 2 GiB free RAM, an available shared GPU lock, and Unity stopped |
+| `hunyuan_paint` | `hunyuan3d_paint` | Uses the existing ComfyUI-specific profile and license clearance gate |
+
+The queue worker retains its per-asset lock, atomic `in_progress` claim,
+bounded retry count, stage ordering, and `manual_user_locked=1` protection.
+The orchestrator wraps the actual action callback and records completion or
+failure telemetry for that action.
+
+### Explicit license policy
+
+The Blender factory profile is also conservatively marked as requiring license
+review because `pbr_tools.inspect_asset_and_plan_materials` can invoke the
+configured Ollama `models.supervisor_model` for optional PBR Art Director
+selection when an asset has no original diffuse texture. That model's license
+has not been verified in this source review. Until it is reviewed, the default
+is fail-closed and the task becomes `needs_manual_review`.
+
+Hunyuan3D paint remains blocked by its existing license profile by default.
+The CLI flag `--allow-non-commercial` is an explicit opt-in for non-commercial
+or research execution. It is not set automatically and must not be interpreted
+as commercial clearance.
+
+Resource blocks such as insufficient RAM, Unity still open, or a busy/unhealthy
+GPU are treated as temporary deferrals: the queue row returns to `queued`
+without adding a retry record. The worker stops the current batch on a resource
+deferral. License-review states remain visible for human review rather than
+being retried automatically.
+
+## Telemetry failure behavior
+
+A telemetry write failure must not cause a successfully completed workload to
+be treated as failed and retried. Completion remains successful, while the
+response carries a `telemetry_warning`. A preflight block likewise remains a
+block even if its audit event cannot be written; the response exposes the
+telemetry write error. Failure-event telemetry remains best-effort and never
+masks the original workload exception.
