@@ -264,4 +264,3 @@ Tests cover execution-context snapshots, provider route classification,
 license/resource admission, parent guard reuse, and the failed-worker
 stale-preview case. These tests have not been executed in this environment;
 no live model inference, Blender render, or Control Center run is claimed.
-

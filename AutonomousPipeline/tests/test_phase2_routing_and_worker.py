@@ -17,8 +17,8 @@ from pathlib import Path
 from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PIPE_DIR = Path(r"G:\Games-dev\Assets\_Pipeline")
-for _p in (str(PROJECT_ROOT), str(PIPE_DIR)):
+PIPE_DIR = PROJECT_ROOT.parent / "Assets" / "_Pipeline"
+for _p in (str(PIPE_DIR), str(PROJECT_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -206,10 +206,12 @@ class TestPhase2UnifiedGateway(unittest.TestCase):
             return 200, b'{"choices": []}'
 
         self.assertIsNone(self.ctrl.pick_upstream(gpu_locked=True))
-        code, body, source = self.ctrl.execute_chat_completion(
-            {"model": "auto", "messages": [{"role": "user", "content": "hello"}]},
-            request_fn=fake_request,
-        )
+        with mock.patch.object(hybrid_gateway, "GPU_LOCK") as gpu_lock:
+            gpu_lock.exists.return_value = True
+            code, body, source = self.ctrl.execute_chat_completion(
+                {"model": "auto", "messages": [{"role": "user", "content": "hello"}]},
+                request_fn=fake_request,
+            )
 
         self.assertEqual(code, 503)
         self.assertEqual(source, "none")
