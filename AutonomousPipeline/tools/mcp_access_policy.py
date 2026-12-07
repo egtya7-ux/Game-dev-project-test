@@ -74,6 +74,42 @@ def resolve_role_mcp_server(role: str, config: dict[str, Any]) -> dict[str, Any]
     }
 
 
+REQUIRED_MCP_AGENT_ROLES = (
+    "3d_factory_coordinator",
+    "mesh_uv_inspector",
+    "pbr_material_artist",
+    "lookdev_photographer",
+    "visual_qa_judge",
+)
+
+
+def audit_mcp_access_policy(config: dict[str, Any]) -> list[str]:
+    """Validate required role permissions before any agent process is admitted."""
+    violations: list[str] = []
+    if not isinstance(config, dict):
+        return ["MCP access policy config must be an object."]
+
+    access = config.get("mcp_access_policy")
+    if not isinstance(access, dict):
+        return ["config.mcp_access_policy is missing or is not an object."]
+
+    supervisor_policy = access.get("supervisor")
+    if not isinstance(supervisor_policy, dict) or supervisor_policy.get("enabled") is not False:
+        violations.append("Supervisor must remain explicitly MCP-disabled.")
+
+    for role in REQUIRED_MCP_AGENT_ROLES:
+        role_policy = access.get(role)
+        if not isinstance(role_policy, dict) or role_policy.get("enabled") is not True:
+            violations.append(f"Required MCP role '{role}' must be explicitly enabled.")
+            continue
+        try:
+            resolve_role_mcp_server(role, config)
+        except (PermissionError, ValueError, TypeError) as exc:
+            violations.append(f"MCP role '{role}' has invalid access configuration: {exc}")
+
+    return violations
+
+
 def role_has_mcp_access(role: str, config: dict[str, Any]) -> bool:
     """Return True only for a role with an explicit enabled MCP policy."""
     access = config.get("mcp_access_policy", {})
