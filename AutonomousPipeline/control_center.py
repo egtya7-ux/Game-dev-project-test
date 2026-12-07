@@ -39,6 +39,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tools.compliance_gate import audit_all_agents_and_quarantine
+from tools.inbox_policy import inbox_auto_processing_enabled
 from tools.gpu_guard import GPU_LOCK, INHERIT_ENV, gpu_job, is_unhealthy as gpu_is_unhealthy
 
 PORT = 8787
@@ -589,6 +590,15 @@ def cancel_dispatch(track: str) -> dict[str, Any]:
 
 
 def _run_dispatch_worker(track: str, batch_size: int = 3) -> None:
+    if track == "inbox" and not inbox_auto_processing_enabled():
+        with _DISPATCH_LOCK:
+            job = DISPATCH_JOBS[track]
+            job["status"] = "waiting_approval"
+            job["failed"] = 0
+            job["message"] = "معالجة الـInbox التلقائية معطلة؛ يلزم تفعيل صريح ومراجعة بشرية"
+            job["updated_at"] = time.strftime("%H:%M:%S")
+        return
+
     with _DISPATCH_LOCK:
         job = DISPATCH_JOBS[track]
         start_rem = max(job["remaining"], 1 if track in ("supervisor_once", "rescue_corrupt", "close_non3d", "legacy_audit", "reprocess_worker") else job["remaining"])
@@ -730,6 +740,15 @@ def _run_dispatch_worker(track: str, batch_size: int = 3) -> None:
 def dispatch_track(track: str, batch_size: int = 3) -> dict[str, Any]:
     if track not in DISPATCH_JOBS:
         return {"ok": False, "error": f"Unknown track: {track}"}
+    if track == "inbox" and not inbox_auto_processing_enabled():
+        return {
+            "ok": False,
+            "status": "WAITING_APPROVAL",
+            "error": (
+                "معالجة الـInbox التلقائية معطلة افتراضياً لحماية الملفات. "
+                "تحتاج إلى إصلاح آلية العزل والحذف ثم تفعيلها صراحةً من الإعدادات."
+            ),
+        }
     if track == "team_3d":
         if not _port_open(9876):
             return {"ok": False, "error": "Blenderwright MCP (9876) غير شغّال — افتح Blender وشغّل Start Server أولاً"}
