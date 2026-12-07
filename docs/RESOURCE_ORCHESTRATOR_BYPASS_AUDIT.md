@@ -1,0 +1,75 @@
+# Resource Orchestrator Bypass Audit
+
+This audit maps the currently visible GPU-backed dispatch paths against
+`tools.resource_orchestrator.run_orchestrated_job`. It distinguishes:
+- a shared GPU guard (mutual exclusion / child lifecycle),
+- Resource Orchestrator preflight (RAM/VRAM/Unity/license decision),
+- Resource Orchestrator outcome telemetry.
+
+Having the first does not imply the other two are present.
+
+## Newly integrated path
+
+| Entry point | Current protection | Orchestrator state |
+|---|---|---|
+| `studio_job_runner._run_guarded_blender` — headless mesh cleanup and Rigify | The helper retains `gpu_guard.gpu_job`, registers the Blender PID, and retains timeout handling | Integrated through `blender_headless_geometry`; RAM, lock and Unity preflight plus completion/failure telemetry |
+
+The orchestrator is called with `manage_gpu_guard=False` only because the callable itself enters the existing shared GPU guard. This avoids acquiring a second guard while retaining preflight and telemetry.
+
+## Remaining Control Center dispatch tracks
+
+The Control Center's `_GPU_TRACKS` and `cmd_map` currently expose the following paths. They have varying degrees of guarding, but are not yet run through Resource Orchestrator.
+
+| Dispatch track | Target / operation | Existing guard evidence | Why it needs a dedicated profile or follow-up |
+|---|---|---|---|
+| `team_3d` | `run_3d_team.py` — provider-routed 3D agents plus headless Blender factory work | Outer `gpu_job`; Blender factory worker also enters `gpu_job` and registers its child | Agent models/providers come from configuration; a static profile must account for selected coordinator and station models, plus Blender. |
+| `visual_qa` | `Assets/_Pipeline/batch_certify_5of5_qa.py` — six parallel Blender QA workers | Control Center dispatch owns a GPU guard and passes the inherited-lock environment to the child | The script creates up to six concurrent Blender workers. Its resource profile must account for concurrency and direct invocation, not reuse the single-process Blender profile. |
+| `relink` | `Assets/_Pipeline/strict_original_relink.py` — original-texture relinking and render verification | Acquires the shared lock directly through `studio_core.acquire_lock` | Uses a separate lock-entry path and performs render/vision verification. Needs guard unification and a profile for its actual vision/runtime route. |
+| `siglip2_batch` | `semantic_classifier.py --batch-3d` | Batch function has its own `gpu_job` | Uses the configurable SigLIP 2 model ID and may be used through local inference or a Gateway fallback in other entry points. Profile and fallback telemetry need to reflect the actual execution path. |
+| `clap_batch` | `semantic_classifier.py --batch-audio` | Batch function has its own `gpu_job` | Uses the configurable CLAP model ID; resource and model policy should be explicit rather than inherited from an unrelated profile. |
+| `studio_factory_defects`, `studio_factory_unify5` | `batch_studio_factory.py` — Blender factory plus visual QA | GPU modes enter `gpu_job` | Visual QA model/provider is resolved from `team_3d_settings` and checked against live provider capabilities. A correct profile must reflect that configured route as well as Blender. |
+| `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action `gpu_job`; only `hunyuan_paint` sets `uses_comfyui=True` | One batch can execute different actions (rigging, Blender factory, ComfyUI paint, preview/QA). The correct orchestration boundary is per action/stage, with action-specific resources and licensing, not one batch-wide profile. |
+
+The Control Center itself wraps GPU tracks in a shared GPU guard and sets the
+inherited-lock environment for the child. This protects dispatch started from
+that UI path, but it does not add Resource Orchestrator preflight or telemetry
+and should not be treated as a substitute for integration inside each worker.
+
+## Other relevant worker paths
+
+- `semantic_classifier.py` single-image and single-audio helpers use a local
+  guard for local inference and can fall back to Gateway text classification
+  when local inference fails. If orchestrated later, telemetry should distinguish
+  local execution from Gateway fallback rather than reporting both as the same
+  model workload.
+- `vision_qa_client.py` uses a guarded Ollama vision request and unloads the
+  model after the request. Its model argument is configurable; a future profile
+  should bind to the selected model, not assume every vision model has the same
+  resource requirements.
+- `pbr_tools.inspect_render_with_vision_model` resolves a provider-pinned
+  vision model from configuration, verifies image capability, then sends the
+  request through the Hybrid Gateway. It does not use a local model profile
+  inside that function; the provider route and GPU-lock routing policy must be
+  represented accurately before adding Resource Orchestrator preflight.
+- `reprocess_queue_worker.py` is intentionally left as an action-level
+  integration task. In particular, this audit does not bypass the existing
+  commercial-clearance decision for Hunyuan3D paint.
+
+## Recommended order for future integrations
+
+1. Add explicit per-action profiles to the reprocess worker, preserving its
+   per-asset transaction/retry behavior and Hunyuan paint license gate.
+2. Add a dedicated profile for the six-worker QA certification batch, including
+   concurrency-aware RAM/resource limits and a direct-invocation guard.
+3. Unify the direct `studio_core.acquire_lock` entry in strict relinking with
+   the shared `gpu_guard` lifecycle before adding preflight and telemetry.
+4. Add provider/model-aware profiles to the 3D factory and 3D team workflows.
+5. Add explicit SigLIP 2 and CLAP profiles and record local-versus-Gateway
+   fallback outcomes.
+
+## Validation status
+
+This is a source-level path inventory. It does not assert that these workers
+were executed or that their external services are currently available. The
+integration tests added in the related pull requests have not been run in a
+live Windows/Blender/ComfyUI/GPU environment.
