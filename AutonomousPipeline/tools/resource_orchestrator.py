@@ -25,6 +25,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -399,8 +400,13 @@ def run_orchestrated_job(
     *,
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
+    manage_gpu_guard: bool = True,
 ) -> dict[str, Any]:
-    """Execute a workload under dynamic preflight, shared GPU guard, and outcome telemetry."""
+    """Execute a workload with preflight and telemetry, optionally reusing an outer GPU guard.
+
+    Set manage_gpu_guard=False only when fn acquires the same shared gpu_guard itself.
+    This preserves preflight and outcome telemetry without creating a nested lock scope.
+    """
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
         _append_telemetry({"event": "preflight_blocked", "workload_id": workload_id, "state": pre["state"], "reason": pre.get("reason")}, telemetry_path)
@@ -411,11 +417,16 @@ def run_orchestrated_job(
     pre_res = pre["resources"]
 
     try:
-        with gpu_guard.gpu_job(
-            owner=f"orchestrator:{workload_id}",
-            uses_comfyui=prof.uses_comfyui,
-            require_unity_stopped=prof.requires_unity_stopped,
-        ):
+        guard = (
+            gpu_guard.gpu_job(
+                owner=f"orchestrator:{workload_id}",
+                uses_comfyui=prof.uses_comfyui,
+                require_unity_stopped=prof.requires_unity_stopped,
+            )
+            if manage_gpu_guard
+            else nullcontext()
+        )
+        with guard:
             result = fn()
     except Exception as exc:
         elapsed = round(time.time() - t0, 3)
