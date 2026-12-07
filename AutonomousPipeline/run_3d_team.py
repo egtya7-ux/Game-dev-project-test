@@ -248,6 +248,7 @@ async def run_station_once(
 ) -> dict[str, Any]:
     cfg = cfg or _load_config()
     t3d = cfg.get("team_3d_settings", {})
+    selected_model = _resolve_station_model(station_name, cfg)
     agent = build_station_agent(station_name, cfg)
     retry_note = f"\nCRITICAL RETRY FIX REQUIRED from Vision QA: {retry_feedback}" if retry_feedback else ""
     station_directives = {
@@ -278,7 +279,7 @@ async def run_station_once(
             "vision_verdict=<PASS or REJECT>, notes=<reason>, rebuild_gallery=True). Log verified result via record_subagent_memory."
         ),
     }
-    print(f"[3D_TEAM] Asset={item['name']} | Station={station_name}", flush=True)
+    print(f"[3D_TEAM] Asset={item['name']} | Station={station_name} | Model={selected_model}", flush=True)
     async with agent:
         prompt = (
             f"Single-Asset Station '{station_name}' for asset: {json.dumps(item, ensure_ascii=False)}.\n"
@@ -301,6 +302,7 @@ async def run_station_once(
         "asset_id": item["asset_id"],
         "asset_name": item["name"],
         "station": station_name,
+        "model": selected_model,
         "status": "OK",
         "preview_png": targets["preview_png"],
         "out_blend": targets["out_blend"],
@@ -443,6 +445,7 @@ def main() -> int:
             station_summary[sname] = {
                 "toolsets": ag._config.mcp_servers[0].args[-1],
                 "base_url": ag._config.base_url,
+                "model": _resolve_station_model(sname, cfg),
                 "persona": STATION_SPECS[sname]["persona_file"].name,
             }
         print(json.dumps({
