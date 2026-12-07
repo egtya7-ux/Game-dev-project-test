@@ -40,13 +40,17 @@
     "max_retries": 1,
     "pack_textures_in_blend": false,
     "auto_commit_db": true,
-    "auto_rebuild_gallery": true
+    "auto_rebuild_gallery": true,
+    "vision_qa_provider": "ollama"
   },
   "mcp_servers": {
     "blenderwright": {
       "name": "blenderwright",
       "command": "C:\\Users\\mrfad\\AppData\\Local\\Programs\\Python\\Python311\\Scripts\\blenderwright.exe",
-      "args": ["--toolsets", "auto"],
+      "args": [
+        "--toolsets",
+        "auto"
+      ],
       "env": {
         "BLENDERWRIGHT_TOKEN_FILE": "C:\\Users\\mrfad\\AppData\\Local\\Packages\\BlenderFoundation.Blender_ppwjx1n5r4v9t\\LocalCache\\Roaming\\blenderwright\\token",
         "BLENDERWRIGHT_TOOLSETS": "auto",
