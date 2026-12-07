@@ -15,6 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from tools import studio_tools
 from tools.inbox_policy import inbox_auto_processing_enabled
 from workflows import studio_cycle
+import control_center
 
 
 class TestInboxAutomationPolicy(unittest.TestCase):
@@ -67,6 +68,14 @@ class TestInboxAutomationPolicy(unittest.TestCase):
 
         run_script.assert_not_called()
         self.assertEqual(result["status"], "BLOCKED_MANUAL_REVIEW_REQUIRED")
+
+    def test_control_center_direct_inbox_dispatch_requires_explicit_opt_in(self) -> None:
+        with mock.patch.object(control_center, "inbox_auto_processing_enabled", return_value=False):
+            result = control_center.dispatch_track("inbox", batch_size=1)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "WAITING_APPROVAL")
+        self.assertIn("معطلة افتراضياً", result["error"])
 
     def test_supervisor_tool_keeps_non_inbox_scripts_available(self) -> None:
         cfg = {
