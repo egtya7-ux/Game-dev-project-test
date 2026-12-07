@@ -75,38 +75,55 @@ def _run_guarded_blender(
     owner: str,
     timeout_sec: int = 180,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a headless Blender process under the shared GPU lock and child tracking."""
+    """Run Blender with game-asset preflight/telemetry and the existing child-aware GPU guard."""
     from tools.gpu_guard import gpu_job
+    from tools.resource_orchestrator import run_orchestrated_job
 
-    with gpu_job(owner=owner, uses_comfyui=False) as gpu_info:
-        proc = subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-        )
-        register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
-        if callable(register_child):
-            register_child(proc.pid)
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout_sec)
-        except subprocess.TimeoutExpired as exc:
-            proc.kill()
-            try:
-                stdout, stderr = proc.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                stdout, stderr = "", "Blender process did not exit after termination request."
-            raise subprocess.TimeoutExpired(
+    def _execute_under_existing_gpu_guard() -> subprocess.CompletedProcess[str]:
+        with gpu_job(owner=owner, uses_comfyui=False) as gpu_info:
+            proc = subprocess.Popen(
                 command,
-                timeout_sec,
-                output=stdout or exc.output,
-                stderr=stderr or exc.stderr,
-            ) from exc
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+            register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
+            if callable(register_child):
+                register_child(proc.pid)
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout_sec)
+            except subprocess.TimeoutExpired as exc:
+                proc.kill()
+                try:
+                    stdout, stderr = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    stdout, stderr = "", "Blender process did not exit after termination request."
+                raise subprocess.TimeoutExpired(
+                    command,
+                    timeout_sec,
+                    output=stdout or exc.output,
+                    stderr=stderr or exc.stderr,
+                ) from exc
 
-    return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+        return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+    orchestration = run_orchestrated_job(
+        "game_asset_prep",
+        _execute_under_existing_gpu_guard,
+        manage_gpu_guard=False,
+    )
+    if not orchestration.get("ok"):
+        state = orchestration.get("state", "ORCHESTRATOR_BLOCKED")
+        reason = orchestration.get("reason") or orchestration.get("message") or "No further details."
+        raise RuntimeError(f"Resource Orchestrator blocked Blender workload ({state}): {reason}")
+
+    result = orchestration.get("result")
+    if not isinstance(result, subprocess.CompletedProcess):
+        raise RuntimeError("Resource Orchestrator returned no valid Blender process result.")
+    return result
 
 def _save_job(job: dict[str, Any]) -> None:
     with _JOBS_LOCK:
