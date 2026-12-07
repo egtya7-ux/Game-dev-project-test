@@ -13,6 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tools import studio_job_runner
+from tools import studio_repair_engine
 from tools.model_registry import (
     build_llm_catalog,
     extract_model_ids,
@@ -93,6 +94,40 @@ class TestRuntimeModelRegistry(unittest.TestCase):
             resolve_model_selection("openrouter_cloud", [], [])
         with self.assertRaisesRegex(ValueError, "غير مدعوم"):
             resolve_model_selection("unknown::model", [], [])
+
+
+class TestModelCatalogueIntegration(unittest.TestCase):
+    def test_api_catalog_uses_live_provider_models_not_static_aliases(self):
+        sources = {
+            "localai": {
+                "running": True,
+                "models": ["qwen-local", "remote/claude-compatible"],
+                "error": None,
+            },
+            "ollama": {
+                "running": True,
+                "models": ["llama3.2:latest"],
+                "error": None,
+            },
+        }
+        with mock.patch.object(
+            studio_repair_engine,
+            "get_runtime_llm_model_sources",
+            return_value=sources,
+        ):
+            result = studio_repair_engine.get_model_catalog()
+
+        ids = {item["id"] for item in result["catalog"]["llm_analysis"]}
+        self.assertEqual(
+            ids,
+            {
+                "localai::qwen-local",
+                "localai::remote/claude-compatible",
+                "ollama::llama3.2:latest",
+            },
+        )
+        self.assertEqual(result["model_sources"]["localai"]["model_count"], 2)
+        self.assertTrue(result["model_sources"]["ollama"]["running"])
 
 
 class TestSelectedModelExecution(unittest.TestCase):
