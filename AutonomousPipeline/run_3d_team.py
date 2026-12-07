@@ -41,10 +41,15 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from agents.subagents import build_3d_team_subagents
 from tools.agent_model_runtime import (
+    build_3d_execution_context,
+    infer_provider_from_base_url,
+    is_gateway_reachable,
+    is_model_available,
     parse_model_reference,
     require_provider_runtime,
     resolve_3d_station_model,
     resolve_3d_team_routing,
+    unavailable_model_labels,
 )
 from tools.compliance_gate import GATE_FUNCTION_TEXT, audit_all_agents_and_quarantine
 from tools.pbr_tools import (
@@ -54,8 +59,11 @@ from tools.pbr_tools import (
     inspect_asset_and_plan_materials,
     inspect_render_with_vision_model,
     record_subagent_memory,
+    _assert_vision_model_capable,
+    _resolve_vision_model_route,
 )
 from tools.studio_tools import get_studio_health, update_work_log
+from tools.resource_orchestrator import run_orchestrated_job
 
 STATION_SPECS: dict[str, dict[str, Any]] = {
     "mesh_uv_inspector": {
@@ -129,6 +137,95 @@ def _load_persona_excerpt(path: Path, max_chars: int = 700) -> str:
         return ""
     text = path.read_text(encoding="utf-8", errors="replace").strip()
     return text[:max_chars]
+
+
+def _prepare_3d_model_runtime(
+    cfg: dict[str, Any],
+    *,
+    station: str | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Resolve and validate the exact model/provider selections used by this 3D run."""
+    routing = resolve_3d_team_routing(cfg)
+    vision_active = station is None or station == "visual_qa_judge"
+    vision_route = _resolve_vision_model_route(cfg.get("team_3d_settings", {})) if vision_active else None
+    context = build_3d_execution_context(
+        cfg,
+        station=station,
+        vision_route=vision_route,
+        vision_active=vision_active,
+    )
+
+    validation: dict[str, Any] = {
+        "gateway_reachable": None,
+        "required_models_available": [],
+        "optional_models_available": [],
+        "vision_capability": "not_required",
+    }
+
+    if routing.get("requires_gateway"):
+        # Explicit provider affinity is already pinned by resolve_3d_team_routing.
+        require_provider_runtime(routing)
+        validation["gateway_reachable"] = True
+        validation["required_models_available"] = [
+            f"{item['provider']}::{item['model_id']}"
+            for item in routing.get("selections", [])
+        ]
+    else:
+        required_refs: list[dict[str, str]] = []
+        for item in context["models"]:
+            if not item.get("required_for_selected_path") or not item.get("provider"):
+                continue
+            ref = parse_model_reference(item["model_id"], item["provider"])
+            if ref:
+                required_refs.append(ref)
+        missing = unavailable_model_labels(required_refs)
+        if missing:
+            raise RuntimeError(
+                "Configured 3D provider/model IDs are unavailable: " + ", ".join(missing)
+            )
+        validation["required_models_available"] = [
+            f"{item['provider']}::{item['model_id']}"
+            for item in required_refs
+        ]
+
+    # The PBR planner is currently an optional Ollama /api/generate enhancement;
+    # if absent, inspect_asset_and_plan_materials falls back to semantic PBR search.
+    for item in context["models"]:
+        if item["role"] != "pbr_art_director_optional" or not item.get("provider") or not item.get("model_id"):
+            continue
+        ref = parse_model_reference(item["model_id"], item["provider"])
+        if ref and is_model_available(ref):
+            validation["optional_models_available"].append(
+                f"{ref['provider']}::{ref['model_id']}"
+            )
+        else:
+            validation.setdefault("optional_model_warnings", []).append(
+                f"optional PBR Art Director model unavailable: {item.get('provider')}::{item.get('model_id')}"
+            )
+
+    if vision_route is not None:
+        if not is_gateway_reachable():
+            raise RuntimeError(
+                "Hybrid Gateway is unavailable; the configured Vision QA route requires 8788."
+            )
+        vision_ref = parse_model_reference(
+            vision_route["qualified_model"],
+            vision_route["provider"],
+        )
+        if not vision_ref or not is_model_available(vision_ref):
+            raise RuntimeError(
+                "Configured Vision QA model is unavailable: "
+                f"{vision_route['qualified_model']}"
+            )
+        _assert_vision_model_capable(
+            vision_route["provider"],
+            vision_route["model_id"],
+        )
+        validation["gateway_reachable"] = True
+        validation["vision_capability"] = "verified_by_provider_metadata"
+        validation["vision_model"] = vision_route["qualified_model"]
+
+    return context, validation
 
 
 def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) -> Agent:
@@ -391,7 +488,12 @@ def run_blender_factory_worker(
     return _run_with_guard_info(gpu_info)
 
 
-async def run_batch(batch_size: int, station: str | None = None) -> dict[str, Any]:
+async def run_batch(
+    batch_size: int,
+    station: str | None = None,
+    *,
+    gpu_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     cfg = _load_config()
     t3d = cfg.get("team_3d_settings", {})
     max_retries = int(t3d.get("max_retries", 1))
@@ -409,7 +511,14 @@ async def run_batch(batch_size: int, station: str | None = None) -> dict[str, An
             continue
 
         print(f"[3D_TEAM] Strategy={plan.get('strategy')} | Running deterministic Blender Factory Worker...", flush=True)
-        wres = run_blender_factory_worker(plan, targets, t3d, camera_angle="hero")
+        wres = run_blender_factory_worker(
+            plan,
+            targets,
+            t3d,
+            camera_angle="hero",
+            gpu_info=gpu_info,
+            use_gpu_guard=False,
+        )
         print(f"[3D_TEAM] Worker result: ok={wres.get('ok')} slots={wres.get('slots_wired')} glb={wres.get('glb_exported')} rendered={wres.get('rendered')}", flush=True)
 
         qa = inspect_render_with_vision_model(targets["preview_png"], item["name"])
@@ -417,7 +526,14 @@ async def run_batch(batch_size: int, station: str | None = None) -> dict[str, An
 
         if qa.get("verdict") != "PASS" and max_retries >= 1:
             print("[3D_TEAM] Vision QA REJECTED -> Retrying with closer hero studio angle...", flush=True)
-            wres = run_blender_factory_worker(plan, targets, t3d, camera_angle="closeup")
+            wres = run_blender_factory_worker(
+                plan,
+                targets,
+                t3d,
+                camera_angle="closeup",
+                gpu_info=gpu_info,
+                use_gpu_guard=False,
+            )
             qa = inspect_render_with_vision_model(targets["preview_png"], item["name"])
             print(f"[3D_TEAM] Vision QA (attempt 2): verdict={qa.get('verdict')} | {qa.get('reason')}", flush=True)
 
@@ -450,6 +566,11 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Verify Gate, 4 Stations, Hybrid Gateway, and print batch")
     parser.add_argument("--batch", type=int, default=1, help="Number of 3D assets to process")
     parser.add_argument("--station", choices=list(STATION_SPECS.keys()), default=None, help="Run only one station")
+    parser.add_argument(
+        "--allow-non-commercial",
+        action="store_true",
+        help="Explicitly allow configured local models for non-commercial R&D only.",
+    )
     args = parser.parse_args()
 
     gate = audit_all_agents_and_quarantine(PROJECT_ROOT)
@@ -477,13 +598,54 @@ def main() -> int:
         }, indent=2, ensure_ascii=False))
         return 0
 
-    from tools.gpu_guard import gpu_job
+    try:
+        execution_context, model_validation = _prepare_3d_model_runtime(
+            cfg,
+            station=args.station,
+        )
 
-    with gpu_job(owner="cli:run_3d_team", uses_comfyui=False):
-        res = asyncio.run(run_batch(args.batch, station=args.station))
-    print(json.dumps(res, indent=2, ensure_ascii=False))
-    return 0
+        def _execute(gpu_info: dict[str, Any]) -> dict[str, Any]:
+            result = asyncio.run(
+                run_batch(
+                    args.batch,
+                    station=args.station,
+                    gpu_info=gpu_info,
+                )
+            )
+            return {
+                "batch": result,
+                "model_validation": model_validation,
+            }
 
+        orchestrated = run_orchestrated_job(
+            "three_d_team_factory",
+            _execute,
+            allow_non_commercial=args.allow_non_commercial,
+            pass_gpu_info=True,
+            execution_context={
+                **execution_context,
+                "model_validation": model_validation,
+                "non_commercial_opt_in": args.allow_non_commercial,
+            },
+        )
+    except Exception as exc:
+        print(
+            json.dumps(
+                {"ok": False, "state": "JOB_FAILED", "error": f"{type(exc).__name__}: {exc}"},
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+
+    if not orchestrated.get("ok"):
+        print(json.dumps(orchestrated, indent=2, ensure_ascii=False), flush=True)
+        return 2
+
+    print(json.dumps(orchestrated.get("result"), indent=2, ensure_ascii=False), flush=True)
+    batch_result = orchestrated.get("result", {}).get("batch", {})
+    return 0 if batch_result.get("status") == "OK" else 1
 
 if __name__ == "__main__":
     raise SystemExit(main())
