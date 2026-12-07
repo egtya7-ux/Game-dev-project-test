@@ -70,6 +70,31 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertEqual(records[0]["error_type"], "RuntimeError")
         self.assertEqual(records[0]["error"], "worker crashed")
 
+    def test_pre_guarded_workload_skips_nested_gpu_guard_but_keeps_telemetry(self):
+        records = []
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(
+                resource_orchestrator.gpu_guard,
+                "gpu_job",
+                side_effect=AssertionError("orchestrator must not acquire a nested GPU guard"),
+            ) as nested_guard,
+            mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
+                "vram_free_mb": 5100, "ram_free_mb": 10500,
+            }),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "game_asset_prep",
+                lambda: "already-guarded",
+                manage_gpu_guard=False,
+            )
+
+        nested_guard.assert_not_called()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"], "already-guarded")
+        self.assertEqual(records[0]["event"], "job_completed")
+
     def test_telemetry_failure_does_not_mask_original_workload_exception(self):
         failure = RuntimeError("original failure")
         with (
