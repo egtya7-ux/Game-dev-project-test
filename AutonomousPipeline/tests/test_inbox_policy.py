@@ -20,6 +20,7 @@ from workflows import studio_cycle
 class TestInboxAutomationPolicy(unittest.TestCase):
     def test_missing_or_disabled_flag_never_enables_automatic_processing(self) -> None:
         self.assertFalse(inbox_auto_processing_enabled({}))
+        self.assertFalse(inbox_auto_processing_enabled([]))  # type: ignore[arg-type]
         self.assertFalse(inbox_auto_processing_enabled({"workflows": {}}))
         self.assertFalse(
             inbox_auto_processing_enabled({"workflows": {"auto_run_inbox_on_new_items": False}})
@@ -46,7 +47,7 @@ class TestInboxAutomationPolicy(unittest.TestCase):
                 result = studio_cycle.run_maintenance_cycle(cfg, inbox_count=3)
 
             run_script.assert_not_called()
-            self.assertEqual(result["status"], "OK")
+            self.assertEqual(result["status"], "WAITING_APPROVAL")
             self.assertEqual(
                 result["steps"][0]["status"],
                 "SKIPPED_MANUAL_REVIEW_REQUIRED",
