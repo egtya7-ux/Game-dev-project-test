@@ -138,6 +138,6 @@
       "layer3_build_studio_gallery.py",
       "studio_folder_audit.py"
     ],
-    "auto_run_inbox_on_new_items": true
+    "auto_run_inbox_on_new_items": false
   }
 }
