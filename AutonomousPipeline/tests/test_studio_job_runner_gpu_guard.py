@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from tools import studio_job_runner
+from tools import resource_orchestrator, studio_job_runner
 
 
 class _FakeProcess:
@@ -39,6 +39,12 @@ class _FakeProcess:
 
 
 class TestGuardedBlenderRunner(unittest.TestCase):
+    def _orchestrate_inline(self, calls):
+        def run_orchestrated_job(workload_id, fn, **kwargs):
+            calls.append((workload_id, kwargs))
+            return {"ok": True, "result": fn()}
+        return run_orchestrated_job
+
     def _fake_gpu_guard(self, registered, entered):
         @contextmanager
         def gpu_job(**kwargs):
@@ -62,8 +68,14 @@ class TestGuardedBlenderRunner(unittest.TestCase):
         fake_guard = self._fake_gpu_guard(registered, entered)
         command = ["blender.exe", "-b", "--python", "cleanup.py"]
 
+        orchestrator_calls = []
         with (
             mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(
+                resource_orchestrator,
+                "run_orchestrated_job",
+                side_effect=self._orchestrate_inline(orchestrator_calls),
+            ),
             mock.patch.object(studio_job_runner.subprocess, "Popen", return_value=process) as popen,
         ):
             result = studio_job_runner._run_guarded_blender(
@@ -76,6 +88,7 @@ class TestGuardedBlenderRunner(unittest.TestCase):
         self.assertEqual(result.stdout, "done")
         self.assertEqual(registered, [process.pid])
         self.assertEqual(entered, [{"owner": "test:mesh-cleanup", "uses_comfyui": False}])
+        self.assertEqual(orchestrator_calls, [("blender_headless_geometry", {"manage_gpu_guard": False})])
         popen.assert_called_once()
         self.assertEqual(popen.call_args.args[0], command)
 
@@ -89,8 +102,14 @@ class TestGuardedBlenderRunner(unittest.TestCase):
         ])
         fake_guard = self._fake_gpu_guard(registered, entered)
 
+        orchestrator_calls = []
         with (
             mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(
+                resource_orchestrator,
+                "run_orchestrated_job",
+                side_effect=self._orchestrate_inline(orchestrator_calls),
+            ),
             mock.patch.object(studio_job_runner.subprocess, "Popen", return_value=process),
         ):
             with self.assertRaises(subprocess.TimeoutExpired):
@@ -113,8 +132,14 @@ class TestGuardedBlenderRunner(unittest.TestCase):
         fake_guard = types.ModuleType("tools.gpu_guard")
         fake_guard.gpu_job = blocked_gpu_job
         fake_guard.comfy_free = lambda: {"ok": True}
+        orchestrator_calls = []
         with (
             mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(
+                resource_orchestrator,
+                "run_orchestrated_job",
+                side_effect=self._orchestrate_inline(orchestrator_calls),
+            ),
             mock.patch.object(studio_job_runner.subprocess, "Popen") as popen,
         ):
             with self.assertRaisesRegex(RuntimeError, "GPU_LOCK_HELD"):
@@ -123,6 +148,33 @@ class TestGuardedBlenderRunner(unittest.TestCase):
                     owner="test:blocked",
                 )
 
+        popen.assert_not_called()
+
+    def test_orchestrator_preflight_block_prevents_blender_spawn(self):
+        fake_guard = self._fake_gpu_guard([], [])
+        with (
+            mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(
+                resource_orchestrator,
+                "run_orchestrated_job",
+                return_value={
+                    "ok": False,
+                    "state": "BLOCKED_INSUFFICIENT_RAM",
+                    "reason": "not enough available RAM",
+                },
+            ) as orchestrated,
+            mock.patch.object(studio_job_runner.subprocess, "Popen") as popen,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "BLOCKED_INSUFFICIENT_RAM"):
+                studio_job_runner._run_guarded_blender(
+                    ["blender.exe", "-b"],
+                    owner="test:preflight-block",
+                )
+
+        orchestrated.assert_called_once()
+        args, kwargs = orchestrated.call_args
+        self.assertEqual(args[0], "blender_headless_geometry")
+        self.assertFalse(kwargs["manage_gpu_guard"])
         popen.assert_not_called()
 
 
