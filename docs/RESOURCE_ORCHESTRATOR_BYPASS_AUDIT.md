@@ -31,10 +31,12 @@ The Control Center's `_GPU_TRACKS` and `cmd_map` currently expose the following 
 | `studio_factory_defects`, `studio_factory_unify5` | `batch_studio_factory.py` — Blender factory plus visual QA | GPU modes enter `gpu_job` | Visual QA model/provider is resolved from `team_3d_settings` and checked against live provider capabilities. A correct profile must reflect that configured route as well as Blender. |
 | `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action GPU protection is now delegated to Resource Orchestrator, which owns the guard by default | Partially integrated per action: Blender factory actions use `blender_studio_factory`; `hunyuan_paint` uses `hunyuan3d_paint`. Both have fail-closed license requirements. CPU-only actions and any future queue action need an explicit profile before being added to the GPU set. |
 
-The Control Center itself wraps GPU tracks in a shared GPU guard and sets the
-inherited-lock environment for the child. This protects dispatch started from
-that UI path, but it does not add Resource Orchestrator preflight or telemetry
-and should not be treated as a substitute for integration inside each worker.
+For GPU dispatch tracks that are not yet integrated, the Control Center
+still supplies only the shared GPU guard and inherited-lock environment; that
+outer wrapper is not a substitute for a workload-specific Resource Orchestrator
+profile. The `visual_qa` worker is now an exception: it performs its own
+preflight and telemetry while reusing the inherited lock and registering its
+Blender children in the active guard.
 
 ## Other relevant worker paths
 
