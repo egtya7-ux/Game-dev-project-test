@@ -117,6 +117,132 @@ class TestPhase2UnifiedGateway(unittest.TestCase):
         self.assertEqual(calls, ["primary_bad", "secondary_good", "secondary_good"])
 
 
+    def test_02_gpu_lock_excludes_local_backends_but_keeps_cloud_routes(self) -> None:
+        self.ctrl.upstreams = [
+            {
+                "name": "localai_ram",
+                "kind": "localai_ram",
+                "base_url": "http://127.0.0.1:8080/v1",
+                "api_key": "localai",
+                "supports_tools": True,
+                "resource_class": "gpu",
+                "cooldown": 0.0,
+            },
+            {
+                "name": "ollama_local",
+                "kind": "ollama_local",
+                "base_url": "http://127.0.0.1:11434/v1",
+                "api_key": "ollama",
+                "supports_tools": True,
+                "resource_class": "gpu",
+                "cooldown": 0.0,
+            },
+            {
+                "name": "remote_cloud",
+                "kind": "cloud",
+                "base_url": "https://example.invalid/v1",
+                "api_key": "remote-key",
+                "supports_tools": True,
+                "resource_class": "remote",
+                "cooldown": 0.0,
+            },
+        ]
+
+        candidates = self.ctrl.pick_candidates(gpu_locked=True)
+
+        self.assertEqual([item["name"] for item in candidates], ["remote_cloud"])
+
+    def test_03_explicit_cpu_local_backend_can_run_during_gpu_lock(self) -> None:
+        self.ctrl.upstreams = [
+            {
+                "name": "localai_cpu",
+                "kind": "localai_ram",
+                "base_url": "http://127.0.0.1:8080/v1",
+                "api_key": "localai",
+                "supports_tools": True,
+                "resource_class": "cpu",
+                "cooldown": 0.0,
+            },
+            {
+                "name": "ollama_gpu",
+                "kind": "ollama_local",
+                "base_url": "http://127.0.0.1:11434/v1",
+                "api_key": "ollama",
+                "supports_tools": True,
+                "resource_class": "gpu",
+                "cooldown": 0.0,
+            },
+        ]
+
+        candidates = self.ctrl.pick_candidates(gpu_locked=True)
+
+        self.assertEqual([item["name"] for item in candidates], ["localai_cpu"])
+
+    def test_04_no_eligible_route_fails_closed_instead_of_falling_back_locally(self) -> None:
+        self.ctrl.upstreams = [
+            {
+                "name": "localai_ram",
+                "kind": "localai_ram",
+                "base_url": "http://127.0.0.1:8080/v1",
+                "api_key": "localai",
+                "supports_tools": True,
+                "resource_class": "gpu",
+                "cooldown": 0.0,
+            },
+            {
+                "name": "ollama_local",
+                "kind": "ollama_local",
+                "base_url": "http://127.0.0.1:11434/v1",
+                "api_key": "ollama",
+                "supports_tools": True,
+                "resource_class": "gpu",
+                "cooldown": 0.0,
+            },
+        ]
+        calls: list[str] = []
+
+        def fake_request(up: dict, payload: dict, timeout_sec: float):
+            calls.append(up["name"])
+            return 200, b'{"choices": []}'
+
+        self.assertIsNone(self.ctrl.pick_upstream(gpu_locked=True))
+        code, body, source = self.ctrl.execute_chat_completion(
+            {"model": "auto", "messages": [{"role": "user", "content": "hello"}]},
+            request_fn=fake_request,
+        )
+
+        self.assertEqual(code, 503)
+        self.assertEqual(source, "none")
+        self.assertEqual(json.loads(body)["error"], "NO_ELIGIBLE_UPSTREAM")
+        self.assertEqual(calls, [])
+
+    def test_05_tool_requests_exclude_providers_without_tool_support(self) -> None:
+        self.ctrl.upstreams = [
+            {
+                "name": "no_tools",
+                "kind": "cloud",
+                "base_url": "https://no-tools.invalid/v1",
+                "api_key": "key-a",
+                "supports_tools": False,
+                "resource_class": "remote",
+                "cooldown": 0.0,
+            },
+            {
+                "name": "tools_ok",
+                "kind": "cloud",
+                "base_url": "https://tools-ok.invalid/v1",
+                "api_key": "key-b",
+                "supports_tools": True,
+                "resource_class": "remote",
+                "cooldown": 0.0,
+            },
+        ]
+
+        candidates = self.ctrl.pick_candidates(has_tools=True, gpu_locked=True)
+
+        self.assertEqual([item["name"] for item in candidates], ["tools_ok"])
+
+
 class TestPhase2GpuResourceControl(unittest.TestCase):
     def test_02_child_pid_survives_blocks_lock_release_and_marks_unhealthy(self) -> None:
         with tempfile.TemporaryDirectory() as td:
