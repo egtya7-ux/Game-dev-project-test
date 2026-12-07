@@ -179,7 +179,9 @@ class TestPinnedGatewayRouting(unittest.TestCase):
         self.assertEqual(seen, ["localai_ram"])
 
     def test_gpu_lock_blocks_pinned_gpu_provider_without_fallback(self):
-        self.controller.upstreams = [self.localai, self.ollama]
+        gpu_localai = {**self.localai, "resource_class": "gpu"}
+        gpu_ollama = {**self.ollama, "resource_class": "gpu"}
+        self.controller.upstreams = [gpu_localai, gpu_ollama]
         with tempfile.TemporaryDirectory() as temp_dir:
             lock_path = Path(temp_dir) / "gpu.lock"
             lock_path.write_text("locked", encoding="utf-8")
