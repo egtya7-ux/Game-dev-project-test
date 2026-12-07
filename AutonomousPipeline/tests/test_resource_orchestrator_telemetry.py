@@ -39,7 +39,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5000, "ram_free_mb": 10000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job("game_asset_prep", lambda: "output")
 
@@ -56,7 +56,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5500, "ram_free_mb": 11000,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             with self.assertRaisesRegex(RuntimeError, "worker crashed") as raised:
                 resource_orchestrator.run_orchestrated_job(
@@ -82,7 +82,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
                 "vram_free_mb": 5100, "ram_free_mb": 10500,
             }),
-            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
+            mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=lambda record, _path: records.append(record)),
         ):
             result = resource_orchestrator.run_orchestrated_job(
                 "blender_headless_geometry",
@@ -94,6 +94,48 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["result"], "already-guarded")
         self.assertEqual(records[0]["event"], "job_completed")
+
+    def test_success_is_preserved_when_telemetry_write_fails(self):
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(resource_orchestrator.gpu_guard, "gpu_job", self._guard()),
+            mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
+                "vram_free_mb": 5000, "ram_free_mb": 10000,
+            }),
+            mock.patch.object(
+                resource_orchestrator,
+                "_append_telemetry",
+                side_effect=OSError("disk unavailable"),
+            ),
+        ):
+            result = resource_orchestrator.run_orchestrated_job("game_asset_prep", lambda: "output")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"], "output")
+        self.assertIn("disk unavailable", result["telemetry_warning"])
+
+    def test_preflight_block_is_preserved_when_telemetry_write_fails(self):
+        blocked = {
+            "ok": False,
+            "state": "BLOCKED_INSUFFICIENT_RAM",
+            "reason": "Not enough free RAM.",
+        }
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=blocked),
+            mock.patch.object(
+                resource_orchestrator,
+                "_append_telemetry",
+                side_effect=OSError("disk unavailable"),
+            ),
+        ):
+            result = resource_orchestrator.run_orchestrated_job(
+                "game_asset_prep",
+                lambda: self.fail("blocked workload must not run"),
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "BLOCKED_INSUFFICIENT_RAM")
+        self.assertIn("disk unavailable", result["telemetry_warning"])
 
     def test_telemetry_failure_does_not_mask_original_workload_exception(self):
         failure = RuntimeError("original failure")
