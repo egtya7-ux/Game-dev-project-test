@@ -445,7 +445,20 @@ def run_orchestrated_job(
     """
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
-        _append_telemetry({"event": "preflight_blocked", "workload_id": workload_id, "state": pre["state"], "reason": pre.get("reason")}, telemetry_path)
+        blocked_record = {
+            "event": "preflight_blocked",
+            "workload_id": workload_id,
+            "state": pre["state"],
+            "reason": pre.get("reason"),
+        }
+        try:
+            _append_telemetry(blocked_record, telemetry_path)
+        except Exception as telemetry_exc:
+            # A blocked preflight remains a blocked preflight even when its audit log is unavailable.
+            pre = {
+                **pre,
+                "telemetry_write_error": f"{type(telemetry_exc).__name__}: {telemetry_exc}"[:500],
+            }
         return pre
 
     prof = BACKBONE_PROFILES[workload_id]
@@ -489,7 +502,12 @@ def run_orchestrated_job(
             pass
         raise
 
-    post_res = sample_live_resources()
+    # A failed post-run snapshot or telemetry write must not turn a successful side effect
+    # into an apparent workload failure that the caller may retry.
+    try:
+        post_res = sample_live_resources()
+    except Exception:
+        post_res = {}
     elapsed = round(time.time() - t0, 3)
     record = {
         "event": "job_completed",
@@ -501,5 +519,13 @@ def run_orchestrated_job(
         "ram_free_before_mb": pre_res.get("ram_free_mb"),
         "ram_free_after_mb": post_res.get("ram_free_mb"),
     }
-    _append_telemetry(record, telemetry_path)
-    return {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    telemetry_error = None
+    try:
+        _append_telemetry(record, telemetry_path)
+    except Exception as telemetry_exc:
+        telemetry_error = f"{type(telemetry_exc).__name__}: {telemetry_exc}"[:500]
+        record["telemetry_write_error"] = telemetry_error
+    response = {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    if telemetry_error:
+        response["telemetry_warning"] = telemetry_error
+    return response
