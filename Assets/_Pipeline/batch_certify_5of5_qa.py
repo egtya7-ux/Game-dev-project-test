@@ -340,7 +340,7 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
         con.close()
 
     print(
-        f"\\n[QA-FACTORY v2] CERTIFIED TO 5/5 QA -> "
+        f"\n[QA-FACTORY v2] CERTIFIED TO 5/5 QA -> "
         f"+{promoted_char} Characters | +{promoted_asset} 3D Assets",
         flush=True,
     )
