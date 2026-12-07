@@ -5,9 +5,10 @@ verification-before-completion
 NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
 
 Single OpenAI-compatible /v1 + /v1/route entry point unifying:
-- Local Ollama (11434)
+- LocalAI (8080) and Ollama (11434)
 - Cloud providers (OpenRouter, NVIDIA NIM, plus Hermes CloudProviderPool from ai_router.py)
-- Automatic provider failover with bounded timeout & retry
+- Automatic provider failover for unqualified models
+- Exact LocalAI/Ollama affinity for provider-qualified models (no cross-provider fallback)
 - Per-provider cooldown (>= 15s for cloud providers) and 10-min circuit breaker
 - Request deduplication cache (prevents redundant identical LLM calls)
 - gpu.lock awareness and structured JSONL routing audit
