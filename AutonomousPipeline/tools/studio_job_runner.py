@@ -1608,7 +1608,9 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
 
     def _worker() -> None:
         try:
-            requested_provider = model_id.split("::", 1)[0] if "::" in model_id else "localai"
+            requested_provider = model_id.split("::", 1)[0] if "::" in model_id else (
+                "localai" if model_id == "localai_qwen" else None
+            )
             if requested_provider == "localai" and not _tcp_open(8080):
                 from start_all_services import start_localai_managed
 
@@ -1635,6 +1637,17 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
                 full_prompt = user_q or "اقترح 3 خطوات سريعة لتحسين أصول الألعاب ثلاثية الأبعاد لمحرك Unity URP."
 
             sources = get_runtime_llm_model_sources()
+            if requested_provider in sources:
+                requested_state = sources[requested_provider]
+                if not requested_state["running"]:
+                    raise RuntimeError(
+                        f"المزود المحدد {requested_provider} غير متاح حالياً؛ لم يتم تحويل الطلب إلى مزود آخر."
+                    )
+                if requested_state["error"]:
+                    raise RuntimeError(
+                        f"تعذر قراءة قائمة نماذج {requested_provider}: {requested_state['error']}"
+                    )
+
             selected = resolve_model_selection(
                 model_id,
                 sources["localai"]["models"],
@@ -1666,7 +1679,14 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
                 progress=100,
                 stage_ar=f"تمت المعالجة عبر النموذج المحدد: {used_engine}",
                 outputs=[{"filename": out_txt.name, "url": f"/api/jobs/output/{job_id}/{out_txt.name}", "is_image": False, "note": used_engine}],
-                report={"verdict_ar": used_engine, "resolution": asset_info["name"] if asset_info else "أمر مباشر", "size_kb": round(len(reply)/1024, 2), "ai_vision_ar": reply},
+                report={
+                    "verdict_ar": used_engine,
+                    "provider": provider,
+                    "model_id": actual_model_id,
+                    "resolution": asset_info["name"] if asset_info else "أمر مباشر",
+                    "size_kb": round(len(reply)/1024, 2),
+                    "ai_vision_ar": reply,
+                },
             )
         except Exception as exc:
             _update_job(
