@@ -14,6 +14,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import hybrid_gateway
 from hybrid_gateway import HybridRouteController
+import supervisor
+from agents.subagents import build_subagents
 from tools.agent_model_runtime import (
     GATEWAY_BASE_URL,
     infer_provider_from_base_url,
@@ -207,6 +209,62 @@ class TestPinnedGatewayRouting(unittest.TestCase):
         self.assertEqual(source, "none")
         self.assertEqual(json.loads(body.decode("utf-8"))["error"], "INVALID_MODEL_ROUTE")
         request_fn.assert_not_called()
+
+
+class TestSupervisorAndSubagentIntegration(unittest.TestCase):
+    def test_supervisor_can_use_localai_when_ollama_health_is_false(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "qwen-supervisor",
+                "supervisor_provider": "localai",
+            },
+            "subagents": [
+                {"name": "docs_maintainer", "model": "qwen-docs", "provider": "localai"}
+            ],
+        }
+        with (
+            mock.patch.object(supervisor, "is_gateway_reachable", return_value=True),
+            mock.patch.object(supervisor, "unavailable_model_labels", return_value=[]),
+        ):
+            allowed, reason = supervisor._supervisor_llm_eligibility(
+                config,
+                {"ollama_alive": False},
+                use_llm=True,
+            )
+
+        self.assertTrue(allowed)
+        self.assertIsNone(reason)
+
+    def test_subagent_models_are_provider_qualified_before_sdk_build(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "qwen-supervisor",
+                "supervisor_provider": "localai",
+            },
+            "subagents": [
+                {"name": "docs_maintainer", "model": "qwen-docs"},
+                {"name": "asset_qa_auditor", "model": "ollama::llama-qa"},
+            ],
+        }
+        built = {item.name: item for item in build_subagents(config)}
+        self.assertEqual(built["docs_maintainer"].model, "localai::qwen-docs")
+        self.assertEqual(built["asset_qa_auditor"].model, "ollama::llama-qa")
+
+    def test_pinned_child_can_use_a_different_provider_than_supervisor(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "ministral-main",
+            },
+            "subagents": [
+                {"name": "docs_maintainer", "model": "localai::qwen-docs"}
+            ],
+        }
+        routing = resolve_configured_agent_routing(config)
+        self.assertEqual(routing["supervisor_model"], "ollama::ministral-main")
+        self.assertEqual(routing["subagent_models"]["docs_maintainer"], "localai::qwen-docs")
 
 
 if __name__ == "__main__":
