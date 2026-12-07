@@ -235,7 +235,17 @@ def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
     if create_note != "ALREADY_EXISTS":
         return False, create_note
 
-    old_pid, old_owner = _read_lock_info(lock_path)
+    try:
+        old_pid, old_owner = _read_lock_info(lock_path)
+    except FileNotFoundError:
+        # The previous owner may have released between our exclusive-create
+        # attempt and inspection. Retry exclusive creation rather than failing.
+        created, retry_note = _create_exclusive_lockfile(lock_path, _lock_payload(owner))
+        if created:
+            return True, "ACQUIRED_AFTER_RELEASE_RACE"
+        return False, f"LOCK_ACQUIRE_RACE_LOST ({retry_note})"
+    except OSError as exc:
+        return False, f"LOCK_READ_FAILED ({exc}); manual inspection required"
     if old_pid <= 0:
         return False, f"LOCK_OWNER_UNVERIFIABLE (owner={old_owner}); manual inspection required"
     if old_pid == os.getpid():
@@ -264,7 +274,13 @@ def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
         if not lock_path.exists():
             recovered_pid, recovered_owner = 0, "missing"
         else:
-            recovered_pid, recovered_owner = _read_lock_info(lock_path)
+            try:
+                recovered_pid, recovered_owner = _read_lock_info(lock_path)
+            except FileNotFoundError:
+                # A concurrent release removed the stale lock after exists().
+                recovered_pid, recovered_owner = 0, "released_during_recovery"
+            except OSError as exc:
+                return False, f"LOCK_READ_FAILED_DURING_RECOVERY ({exc})"
 
         if recovered_pid > 0 and recovered_pid != os.getpid() and _pid_is_alive(recovered_pid):
             return False, f"ACTIVE_LOCK_HELD (pid={recovered_pid}, owner={recovered_owner})"
