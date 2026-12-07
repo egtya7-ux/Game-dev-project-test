@@ -220,7 +220,7 @@ class TestStrictRelinkChildLifecycle(unittest.TestCase):
                 "out_blend": str(generated_blend),
             }
             unrelated_plan = {
-                "run_token": "other-run",
+                "run_token": "run-123",
                 "out_png": str(unrelated),
                 "out_blend": str(unrelated_blend),
             }
