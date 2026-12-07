@@ -77,7 +77,7 @@ def build_3d_team_subagents(config: dict[str, Any]) -> list[types.SubagentConfig
             continue
         name = item["name"]
         base_instr = item.get("system_instructions") or ""
-        full_instr = f"{MANDATORY_SUBAGENT_HEADER}\\n3D Factory Role ({name}):\\n{base_instr}".strip()
+        full_instr = f"{MANDATORY_SUBAGENT_HEADER}\n3D Factory Role ({name}):\n{base_instr}".strip()
         skills_paths = item.get("skills_paths") or []
         skills_cfg = (
             types.SubagentOverrideSkillsConfig(skills_paths=skills_paths)
