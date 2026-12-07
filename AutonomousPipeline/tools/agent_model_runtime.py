@@ -1,0 +1,199 @@
+"""Provider-aware routing for Supervisor and its core subagents.
+
+Provider-qualified model refs use the shared catalogue format:
+    localai::<exact-model-id>
+    ollama::<exact-model-id>
+
+Unqualified model names retain the legacy direct-base-URL behavior unless any
+role opts into provider affinity. Once affinity is enabled, every configured
+role model is pinned to an explicit provider and validated against /v1/models.
+"""
+from __future__ import annotations
+
+import json
+import socket
+import urllib.error
+import urllib.request
+from typing import Any
+from urllib.parse import urlparse
+
+PROVIDER_BASE_URLS = {
+    "localai": "http://127.0.0.1:8080/v1",
+    "ollama": "http://127.0.0.1:11434/v1",
+}
+GATEWAY_BASE_URL = "http://127.0.0.1:8788/v1"
+
+
+def parse_model_reference(model: Any, provider: Any = None) -> dict[str, str] | None:
+    """Parse a provider-pinned model, or return None for a legacy unqualified name."""
+    value = str(model or "").strip()
+    selected_provider = str(provider or "").strip().lower()
+
+    if not value:
+        if selected_provider:
+            raise ValueError("تم تحديد مزود دون تحديد model id.")
+        return None
+
+    if "::" in value:
+        embedded_provider, model_id = value.split("::", 1)
+        embedded_provider = embedded_provider.strip().lower()
+        model_id = model_id.strip()
+        if selected_provider and selected_provider != embedded_provider:
+            raise ValueError(
+                f"تعارض مزود النموذج: المعرّف يحدد {embedded_provider} بينما الإعداد يحدد {selected_provider}."
+            )
+        selected_provider = embedded_provider
+    else:
+        model_id = value
+
+    if not selected_provider:
+        return None
+    if selected_provider not in PROVIDER_BASE_URLS:
+        raise ValueError(
+            f"المزود '{selected_provider}' غير مدعوم للتوجيه المباشر؛ المتاح: localai أو ollama."
+        )
+    if not model_id:
+        raise ValueError("معرّف النموذج فارغ.")
+    return {
+        "provider": selected_provider,
+        "model_id": model_id,
+        "qualified_model": f"{selected_provider}::{model_id}",
+    }
+
+
+def infer_provider_from_base_url(base_url: Any) -> str | None:
+    """Infer only the two explicit local provider endpoints; never guess other URLs."""
+    try:
+        port = urlparse(str(base_url or "").strip()).port
+    except ValueError:
+        return None
+    return {8080: "localai", 11434: "ollama"}.get(port)
+
+
+def resolve_configured_agent_routing(config: dict[str, Any]) -> dict[str, Any]:
+    """Resolve Supervisor/core-subagent models while preserving legacy configs."""
+    models_cfg = config.get("models") or {}
+    supervisor_model = str(models_cfg.get("supervisor_model") or "").strip()
+    if not supervisor_model:
+        raise ValueError("models.supervisor_model must be configured.")
+
+    supervisor_provider = models_cfg.get("supervisor_provider")
+    parent_ref = parse_model_reference(supervisor_model, supervisor_provider)
+
+    enabled_subagents = [
+        item for item in (config.get("subagents") or [])
+        if isinstance(item, dict) and item.get("enabled", True)
+    ]
+    explicit_child_refs: dict[str, dict[str, str] | None] = {}
+    for item in enabled_subagents:
+        name = str(item.get("name") or "").strip()
+        if not name:
+            raise ValueError("Every enabled subagent must have a non-empty name.")
+        explicit_child_refs[name] = parse_model_reference(item.get("model"), item.get("provider"))
+
+    provider_mode = bool(parent_ref) or any(ref is not None for ref in explicit_child_refs.values())
+    if not provider_mode:
+        return {
+            "requires_gateway": False,
+            "supervisor_model": supervisor_model,
+            "base_url": str(models_cfg.get("base_url") or ""),
+            "subagent_models": {
+                str(item["name"]): (str(item.get("model") or "").strip() or None)
+                for item in enabled_subagents
+            },
+            "selections": [],
+        }
+
+    default_provider = (
+        (parent_ref or {}).get("provider")
+        or str(supervisor_provider or "").strip().lower()
+        or infer_provider_from_base_url(models_cfg.get("base_url"))
+    )
+    if not default_provider:
+        raise ValueError(
+            "Provider affinity is enabled, but the Supervisor provider cannot be inferred. "
+            "Set models.supervisor_provider to 'localai' or 'ollama'."
+        )
+
+    if parent_ref is None:
+        parent_ref = parse_model_reference(supervisor_model, default_provider)
+    assert parent_ref is not None
+
+    child_models: dict[str, str | None] = {}
+    selections = [parent_ref]
+    for item in enabled_subagents:
+        name = str(item["name"])
+        raw_model = str(item.get("model") or "").strip()
+        if not raw_model:
+            child_models[name] = None
+            continue
+        child_provider = item.get("provider") or default_provider
+        child_ref = parse_model_reference(raw_model, child_provider)
+        assert child_ref is not None
+        child_models[name] = child_ref["qualified_model"]
+        selections.append(child_ref)
+
+    return {
+        "requires_gateway": True,
+        "supervisor_model": parent_ref["qualified_model"],
+        "base_url": GATEWAY_BASE_URL,
+        "subagent_models": child_models,
+        "selections": selections,
+    }
+
+
+def is_gateway_reachable(timeout: float = 0.25) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", 8788), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def is_model_available(
+    selection: dict[str, str],
+    *,
+    timeout: float = 3.0,
+    opener: Any = None,
+) -> bool:
+    """Confirm the exact model id is currently advertised by its selected provider."""
+    provider = selection["provider"]
+    model_id = selection["model_id"]
+    request = urllib.request.Request(
+        PROVIDER_BASE_URLS[provider].rstrip("/") + "/models",
+        headers={"Accept": "application/json"},
+        method="GET",
+    )
+    open_fn = opener or urllib.request.urlopen
+    try:
+        with open_fn(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError, TimeoutError):
+        return False
+
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return False
+    return any(
+        isinstance(item, dict) and item.get("id") == model_id
+        for item in data
+    )
+
+
+def unavailable_model_labels(
+    selections: list[dict[str, str]],
+    *,
+    checker: Any = None,
+) -> list[str]:
+    """Return exact provider/model refs missing from live provider catalogues."""
+    check = checker or is_model_available
+    missing: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for selection in selections:
+        key = (selection["provider"], selection["model_id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        if not check(selection):
+            missing.append(f"{key[0]}::{key[1]}")
+    return missing
