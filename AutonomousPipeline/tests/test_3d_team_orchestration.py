@@ -181,7 +181,7 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
             )
 
         self.assertEqual(result["status"], "OK")
-        self.assertTrue(targets.call_args.kwargs["fresh_preview"])
+        self.assertTrue(targets_patch.call_args.kwargs["fresh_preview"])
 
     def test_failed_blender_worker_never_inspects_or_commits_stale_preview(self):
         common = self._common_patches()
