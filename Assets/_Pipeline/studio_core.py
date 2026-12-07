@@ -172,33 +172,141 @@ def _read_lock_info(lock_path: Path) -> tuple[int, str]:
         return 0, "unparseable"
 
 
-def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
-    """
-    Acquire a PID-tracked lockfile safely.
-    - If lock exists and its PID is alive: refuse WITHOUT touching or removing the lockfile.
-    - If lock exists and its PID is verified dead: clear stale lock and acquire cleanly.
-    """
-    if lock_path.exists():
-        old_pid, old_owner = _read_lock_info(lock_path)
-        if old_pid != os.getpid() and _pid_is_alive(old_pid):
-            return False, f"ACTIVE_LOCK_HELD (pid={old_pid}, owner={old_owner})"
-        # Verified dead -> stale lock recovery
+def _create_exclusive_lockfile(lock_path: Path, payload: dict) -> tuple[bool, str]:
+    """Create and fully write a lockfile using the OS-level exclusive-create primitive."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    try:
+        fd = os.open(str(lock_path), flags, 0o600)
+    except FileExistsError:
+        return False, "ALREADY_EXISTS"
+    except OSError as exc:
+        return False, f"CREATE_FAILED ({exc})"
+
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False))
+            handle.flush()
+            os.fsync(handle.fileno())
+        return True, "CREATED"
+    except Exception as exc:
+        # Only this process created this path; clean up its incomplete record.
         try:
             lock_path.unlink(missing_ok=True)
-            stale_note = f"CLEARED_STALE_LOCK (dead_pid={old_pid}, old_owner={old_owner})"
-        except Exception as e:
-            return False, f"STALE_LOCK_CLEANUP_FAILED ({e})"
-    else:
-        stale_note = "FRESH_ACQUIRE"
+        except Exception:
+            pass
+        return False, f"WRITE_FAILED ({exc})"
 
-    payload = {
+
+def _lock_payload(owner: str) -> dict:
+    return {
         "pid": os.getpid(),
         "owner": owner,
         "acquired_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    lock_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    return True, stale_note
 
+
+def _release_recovery_guard(guard_path: Path) -> None:
+    """Remove a recovery sidecar only when it is still owned by this process."""
+    try:
+        pid, _owner = _read_lock_info(guard_path)
+        if pid == os.getpid():
+            guard_path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
+    """
+    Acquire a PID-tracked lock with atomic exclusive creation.
+
+    Fresh acquisitions use O_CREAT|O_EXCL, so concurrent processes cannot both
+    create the same lock. Stale-lock cleanup is serialized by an exclusive
+    recovery sidecar and re-reads the target lock while holding that sidecar.
+    Unparseable locks and abandoned recovery sidecars fail closed for manual
+    inspection; an unverifiable lock is never deleted automatically.
+    """
+    lock_path = Path(lock_path)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+
+    created, create_note = _create_exclusive_lockfile(lock_path, _lock_payload(owner))
+    if created:
+        return True, "FRESH_ACQUIRE_ATOMIC"
+
+    if create_note != "ALREADY_EXISTS":
+        return False, create_note
+
+    try:
+        old_pid, old_owner = _read_lock_info(lock_path)
+    except FileNotFoundError:
+        # The previous owner may have released between our exclusive-create
+        # attempt and inspection. Retry exclusive creation rather than failing.
+        created, retry_note = _create_exclusive_lockfile(lock_path, _lock_payload(owner))
+        if created:
+            return True, "ACQUIRED_AFTER_RELEASE_RACE"
+        return False, f"LOCK_ACQUIRE_RACE_LOST ({retry_note})"
+    except OSError as exc:
+        return False, f"LOCK_READ_FAILED ({exc}); manual inspection required"
+    if old_pid <= 0:
+        return False, f"LOCK_OWNER_UNVERIFIABLE (owner={old_owner}); manual inspection required"
+    if old_pid == os.getpid():
+        return False, f"LOCK_ALREADY_OWNED_BY_THIS_PROCESS (pid={old_pid}, owner={old_owner})"
+    if _pid_is_alive(old_pid):
+        return False, f"ACTIVE_LOCK_HELD (pid={old_pid}, owner={old_owner})"
+
+    # Serialize stale recovery. A crashed recovery process leaves this marker
+    # behind and intentionally blocks automatic cleanup rather than risking
+    # deletion of a newly acquired live GPU lock.
+    guard_path = lock_path.with_name(lock_path.name + ".recovery")
+    guard_payload = _lock_payload(f"recovery:{owner}")
+    guard_created, guard_note = _create_exclusive_lockfile(guard_path, guard_payload)
+    if not guard_created:
+        if guard_note == "ALREADY_EXISTS":
+            guard_pid, guard_owner = _read_lock_info(guard_path)
+            return False, (
+                f"LOCK_RECOVERY_IN_PROGRESS_OR_STALE "
+                f"(pid={guard_pid}, owner={guard_owner}); manual inspection required"
+            )
+        return False, f"LOCK_RECOVERY_GUARD_FAILED ({guard_note})"
+
+    try:
+        # Re-read after taking the recovery guard: another process may have
+        # replaced the stale lock between our first read and guard creation.
+        if not lock_path.exists():
+            recovered_pid, recovered_owner = 0, "missing"
+        else:
+            try:
+                recovered_pid, recovered_owner = _read_lock_info(lock_path)
+            except FileNotFoundError:
+                # A concurrent release removed the stale lock after exists().
+                recovered_pid, recovered_owner = 0, "released_during_recovery"
+            except OSError as exc:
+                return False, f"LOCK_READ_FAILED_DURING_RECOVERY ({exc})"
+
+        if recovered_pid > 0 and recovered_pid != os.getpid() and _pid_is_alive(recovered_pid):
+            return False, f"ACTIVE_LOCK_HELD (pid={recovered_pid}, owner={recovered_owner})"
+        if recovered_pid == os.getpid():
+            return False, f"LOCK_ALREADY_OWNED_BY_THIS_PROCESS (pid={recovered_pid}, owner={recovered_owner})"
+        if lock_path.exists() and recovered_pid <= 0:
+            return False, (
+                f"LOCK_OWNER_UNVERIFIABLE_DURING_RECOVERY (owner={recovered_owner}); "
+                "manual inspection required"
+            )
+
+        stale_note = f"CLEARED_STALE_LOCK (dead_pid={recovered_pid}, old_owner={recovered_owner})"
+        try:
+            if lock_path.exists():
+                lock_path.unlink()
+        except Exception as exc:
+            return False, f"STALE_LOCK_CLEANUP_FAILED ({exc})"
+
+        # The recovery guard prevents competing stale cleanup, while O_EXCL
+        # still arbitrates against fresh acquirers that raced after unlink.
+        created, final_note = _create_exclusive_lockfile(lock_path, _lock_payload(owner))
+        if not created:
+            return False, f"LOCK_ACQUIRE_RACE_LOST ({final_note})"
+        return True, stale_note
+    finally:
+        _release_recovery_guard(guard_path)
 
 def release_lock(lock_path: Path) -> bool:
     """Release lock ONLY if owned by the current process PID."""

@@ -7,7 +7,10 @@ from typing import Any
 from google.antigravity import types
 
 from tools.compliance_gate import GATE_FUNCTION_TEXT
-from tools.agent_model_runtime import resolve_configured_agent_routing
+from tools.agent_model_runtime import (
+    resolve_configured_agent_routing,
+    resolve_3d_team_routing,
+)
 from tools.pbr_tools import (
     find_matching_pbr_materials,
     get_next_relink_or_qa_batch,
@@ -66,7 +69,8 @@ def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
 
 
 def build_3d_team_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
-    """Convert enabled 3D Asset Factory subagents in config.json with explicit skills_paths."""
+    """Build the four 3D station subagents with shared provider-aware model resolution."""
+    routing = resolve_3d_team_routing(config)
     subagents: list[types.SubagentConfig] = []
     for item in config.get("team_3d_subagents", []):
         if not item.get("enabled", True):
@@ -85,7 +89,7 @@ def build_3d_team_subagents(config: dict[str, Any]) -> list[types.SubagentConfig
                 name=name,
                 description=item["description"],
                 system_instructions=full_instr,
-                model=item.get("model"),
+                model=routing["station_models"][name],
                 tools=TOOL_REGISTRY_3D.get(name, [record_subagent_memory]),
                 skills_config=skills_cfg,
             )

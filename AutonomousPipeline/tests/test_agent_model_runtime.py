@@ -15,13 +15,16 @@ if str(PROJECT_ROOT) not in sys.path:
 import hybrid_gateway
 from hybrid_gateway import HybridRouteController
 import supervisor
-from agents.subagents import build_subagents
+from agents.subagents import build_3d_team_subagents, build_subagents
+from run_3d_team import _resolve_base_url, build_station_agent
 from tools.agent_model_runtime import (
     GATEWAY_BASE_URL,
     infer_provider_from_base_url,
     is_model_available,
     parse_model_reference,
     resolve_configured_agent_routing,
+    resolve_3d_station_model,
+    resolve_3d_team_routing,
 )
 
 
@@ -259,6 +262,80 @@ class TestPinnedGatewayRouting(unittest.TestCase):
         self.assertEqual(source, "none")
         self.assertEqual(json.loads(body.decode("utf-8"))["error"], "INVALID_MODEL_ROUTE")
         request_fn.assert_not_called()
+
+
+class Test3DProviderAffinity(unittest.TestCase):
+    def _config(self):
+        return {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "3d-coordinator",
+            },
+            "team_3d_subagents": [
+                {"name": "mesh_uv_inspector", "model": "local-mesh", "provider": "localai", "description": "Mesh"},
+                {"name": "pbr_material_artist", "model": "pbr-model", "description": "PBR"},
+                {"name": "lookdev_photographer", "model": "ollama::lookdev-model", "description": "Lookdev"},
+                {"name": "visual_qa_judge", "model": "vision-model", "description": "Vision"},
+            ],
+        }
+
+    def test_3d_stations_resolve_independent_provider_affinity(self):
+        routing = resolve_3d_team_routing(self._config())
+        self.assertTrue(routing["requires_gateway"])
+        self.assertEqual(routing["coordinator_model"], "ollama::3d-coordinator")
+        self.assertEqual(routing["base_url"], GATEWAY_BASE_URL)
+        self.assertEqual(routing["station_models"], {
+            "mesh_uv_inspector": "localai::local-mesh",
+            "pbr_material_artist": "ollama::pbr-model",
+            "lookdev_photographer": "ollama::lookdev-model",
+            "visual_qa_judge": "ollama::vision-model",
+        })
+
+    def test_omitted_station_model_inherits_coordinator_model(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "main-model",
+            },
+            "team_3d_subagents": [
+                {"name": "mesh_uv_inspector", "model": "localai::mesh-model"}
+            ],
+        }
+        model, routing = resolve_3d_station_model("pbr_material_artist", config)
+        self.assertEqual(model, "ollama::main-model")
+        self.assertTrue(routing["requires_gateway"])
+
+    def test_3d_subagent_builder_uses_resolved_provider_qualified_models(self):
+        config = self._config()
+        built = {item.name: item for item in build_3d_team_subagents(config)}
+        self.assertEqual(built["mesh_uv_inspector"].model, "localai::local-mesh")
+        self.assertEqual(built["pbr_material_artist"].model, "ollama::pbr-model")
+        self.assertEqual(built["lookdev_photographer"].model, "ollama::lookdev-model")
+        self.assertEqual(built["visual_qa_judge"].model, "ollama::vision-model")
+
+    def test_legacy_3d_config_preserves_unqualified_station_models(self):
+        config = {
+            "models": {
+                "base_url": "http://127.0.0.1:11434/v1",
+                "supervisor_model": "legacy-coordinator",
+            },
+            "team_3d_subagents": [
+                {"name": "mesh_uv_inspector", "model": "legacy-mesh"}
+            ],
+        }
+        routing = resolve_3d_team_routing(config)
+        self.assertFalse(routing["requires_gateway"])
+        self.assertEqual(routing["coordinator_model"], "legacy-coordinator")
+        self.assertEqual(routing["station_models"]["mesh_uv_inspector"], "legacy-mesh")
+
+    def test_explicit_provider_mode_requires_gateway_and_live_model_catalogue(self):
+        config = self._config()
+        with (
+            mock.patch("run_3d_team.require_provider_runtime", side_effect=RuntimeError("not ready")),
+            mock.patch("run_3d_team._load_persona_excerpt", return_value="persona"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "not ready"):
+                build_station_agent("mesh_uv_inspector", config)
 
 
 class TestSupervisorAndSubagentIntegration(unittest.TestCase):

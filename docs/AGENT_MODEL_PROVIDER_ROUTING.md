@@ -84,11 +84,52 @@ The `SUPERVISOR_PROVIDER` environment variable can set or override
 
 ## Scope and verification
 
-This phase covers the main Supervisor and the three core subagents. The separate 3D
-factory coordinator/station model routing is not changed here. Model IDs must be
-present in the selected provider's live catalogue; this code does not invent model
-names or assume that a remote/cloud model is configured in LocalAI.
+This phase covers the main Supervisor, the three core subagents, and the 3D
+factory coordinator plus its four stations. The 3D team uses the same provider
+prefixes and runtime catalogue validation:
+
+- `models.supervisor_provider` (or `SUPERVISOR_PROVIDER`) selects the default
+  provider for the 3D coordinator.
+- Each `team_3d_subagents` entry may set `provider`, or use a qualified
+  `model` such as `localai::qwen-mesh`.
+- Unqualified station models inherit the coordinator provider when explicit
+  provider mode is enabled.
+- A station with no configured model inherits the coordinator model, matching
+  the previous 3D runner fallback.
+- The standalone station runner validates only the selected station model before
+  creating that station; the full coordinator validates the coordinator and all
+  enabled station models.
+
+Model IDs must be present in the selected provider's live catalogue; this code
+does not invent model names or assume that a remote/cloud model is configured in
+LocalAI. The separate deterministic Blender worker and its GPU lock remain
+unchanged.
 
 Regression tests are included under
 `AutonomousPipeline/tests/test_agent_model_runtime.py`. They have been added to the
 review branch but have **not** been executed in the user's Windows environment.
+
+## Independent Vision QA model routing
+
+The 3D factory's image-inspection tool uses a separate model from the `visual_qa_judge` station agent. Keep that separation: the station agent performs tool orchestration and reasoning, while `team_3d_settings.vision_qa_model` performs the actual rendered-image judgement.
+
+The Vision QA tool now routes its multimodal request through the Hybrid Gateway using the same exact provider-qualified model format:
+
+```json
+{
+  "team_3d_settings": {
+    "vision_qa_provider": "ollama",
+    "vision_qa_model": "qwen35-08b-vision:latest"
+  }
+}
+```
+
+`vision_qa_provider` accepts `ollama` or `localai`. A model may alternatively include its provider prefix directly, for example `localai::my-vision-model`; conflicting provider settings are rejected. For backward compatibility, an unqualified model with no provider setting defaults to `ollama`, matching the former hard-coded endpoint.
+
+Before sending an image, the tool checks the provider's capability metadata: Ollama `/api/show` must report `vision`, while LocalAI `/v1/models/capabilities` must report `vision` or image input modality. A model that is missing or does not declare image input is rejected before inference.
+
+The actual image request is sent to `http://127.0.0.1:8788/v1/chat/completions` with a provider-qualified model ID. The Gateway strips the prefix, pins the request to that provider, and applies the shared GPU lock policy. There is no direct Ollama fallback: a missing Gateway, unavailable pinned provider, or GPU-lock rejection is surfaced as a Vision QA failure rather than silently bypassing resource control.
+
+The provider setting is independent of the `visual_qa_judge` station's `model`/`provider` settings. This is intentional and allows the visual agent and the image-understanding model to use different providers when configured.
+
+Regression coverage is in `AutonomousPipeline/tests/test_vision_qa_provider_routing.py`. The tests have been added but have not been executed in the user's local Windows environment.
