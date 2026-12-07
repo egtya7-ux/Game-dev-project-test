@@ -46,3 +46,11 @@ fresh/stale acquisition races.
 
 The tests are committed but have not been executed in the target Windows
 environment. No claim of runtime validation is made by this document.
+
+## Studio job-runner coverage
+
+The studio job runner now uses the same shared GPU guard for its headless Blender mesh-cleanup and Rigify subprocesses. Child PIDs are registered with the guard, timeout handling terminates the child before the lock is released, and non-zero Blender exits are surfaced as job failures.
+
+Direct ComfyUI image-generation and Hunyuan3D PBR prompts are also serialized through the shared GPU guard from queue submission through output polling. The guard performs ComfyUI model cleanup before releasing the lock. This replaces the former unguarded direct prompt/poll sequence and removes an out-of-lock manual ComfyUI /free call between PBR stages.
+
+CPU-only gltf-transform operations and user-requested interactive Blender launches remain outside this headless GPU workload guard.
