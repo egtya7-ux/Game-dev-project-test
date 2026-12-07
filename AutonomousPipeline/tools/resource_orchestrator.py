@@ -400,7 +400,7 @@ def run_orchestrated_job(
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
 ) -> dict[str, Any]:
-    """Execute a workload under dynamic preflight, shared `gpu_guard.gpu_job()`, and telemetry logging."""
+    """Execute a workload under dynamic preflight, shared GPU guard, and outcome telemetry."""
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
         _append_telemetry({"event": "preflight_blocked", "workload_id": workload_id, "state": pre["state"], "reason": pre.get("reason")}, telemetry_path)
@@ -409,12 +409,38 @@ def run_orchestrated_job(
     prof = BACKBONE_PROFILES[workload_id]
     t0 = time.time()
     pre_res = pre["resources"]
-    with gpu_guard.gpu_job(
-        owner=f"orchestrator:{workload_id}",
-        uses_comfyui=prof.uses_comfyui,
-        require_unity_stopped=prof.requires_unity_stopped,
-    ):
-        result = fn()
+
+    try:
+        with gpu_guard.gpu_job(
+            owner=f"orchestrator:{workload_id}",
+            uses_comfyui=prof.uses_comfyui,
+            require_unity_stopped=prof.requires_unity_stopped,
+        ):
+            result = fn()
+    except Exception as exc:
+        elapsed = round(time.time() - t0, 3)
+        try:
+            post_res = sample_live_resources()
+        except Exception:
+            post_res = {}
+        record = {
+            "event": "job_failed",
+            "workload_id": workload_id,
+            "state": pre["state"],
+            "elapsed_sec": elapsed,
+            "error_type": type(exc).__name__,
+            "error": str(exc)[:1000],
+            "vram_free_before_mb": pre_res.get("vram_free_mb"),
+            "vram_free_after_mb": post_res.get("vram_free_mb"),
+            "ram_free_before_mb": pre_res.get("ram_free_mb"),
+            "ram_free_after_mb": post_res.get("ram_free_mb"),
+        }
+        # Preserve the original workload/guard exception if telemetry itself is unavailable.
+        try:
+            _append_telemetry(record, telemetry_path)
+        except Exception:
+            pass
+        raise
 
     post_res = sample_live_resources()
     elapsed = round(time.time() - t0, 3)
