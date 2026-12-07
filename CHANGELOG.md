@@ -4,6 +4,21 @@
 
 ---
 
+## [2026-12-07 — Draft Safety Patch] — إيقاف المعالجة التلقائية للـInbox افتراضياً
+
+### Implemented on Review Branch (Not Merged / Not Runtime-Verified)
+- إضافة `AutonomousPipeline/tools/inbox_policy.py` كسياسة موحدة تفشل إلى الوضع المغلق عند غياب الإعداد أو فساده.
+- تغيير `workflows.auto_run_inbox_on_new_items` في `config.json` إلى `false`.
+- تطبيق الحارس على Watchdog وSupervisor وMaintenance Cycle وأداة تشغيل السكربتات القديمة؛ تظل المراقبة متاحة، بينما تُعرض العناصر المكتشفة كـ`WAITING_APPROVAL` ولا يبدأ النقل/المعالجة تلقائياً.
+- إضافة اختبارات رجعية في `tests/test_inbox_policy.py` وتحديث `SYSTEM_TOOLS_INDEX.md`.
+
+### Verification Status
+- الاختبارات أُضيفت إلى الفرع لكن لم تُشغّل في بيئة Windows المحلية؛ لا يوجد ادعاء بنجاح التنفيذ أو التحقق التشغيلي.
+- التغييرات موجودة في فرع مراجعة منفصل، وليست مدمجة في `main`.
+- **قيد أمان قائم:** منطق حذف المكررات واستخراج الأرشيفات في `process_inbox_downloads.py` لم يُصلح بعد؛ لذلك يجب إبقاء خيار الأتمتة معطلاً حتى استبدال الحذف بالعزل الآمن وتأمين استخراج الأرشيفات.
+
+---
+
 ## [2026-12-07 — Phase 10 / Unified Action Studio] — لوحة التوليد والترميم الموحّدة، ربط LocalAI v5.2.0، الفحص الهندسي العميق، ومعرض القوالب التفاعلي
 
 ### Added & Verified
