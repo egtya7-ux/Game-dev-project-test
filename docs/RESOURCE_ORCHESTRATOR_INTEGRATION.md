@@ -94,11 +94,11 @@ explicitly implement their own guard contract.
 
 ## Six-worker Blender QA certification
 
-\`Assets/_Pipeline/batch_certify_5of5_qa.py\` is now a first-class
-\`blender_qa_certification\` workload. Direct invocation and Control Center
-invocation call the same \`run_orchestrated_job\` entry point; the orchestrator
-owns the shared GPU guard and passes its \`register_child\` callback into the
-workload using \`pass_gpu_info=True\`.
+`Assets/_Pipeline/batch_certify_5of5_qa.py` is now a first-class
+`blender_qa_certification` workload. Direct invocation and Control Center
+invocation call the same `run_orchestrated_job` entry point; the orchestrator
+owns the shared GPU guard and passes its `register_child` callback into the
+workload using `pass_gpu_info=True`.
 
 The profile:
 - Requires at least 4 GiB available system RAM.
@@ -113,7 +113,7 @@ retaining a 2 GiB system reserve. This is an initial conservative scheduling
 heuristic, not a measured per-process memory benchmark; the profile and
 constants are explicit so a later measured calibration can replace it.
 
-Each Blender process is started with \`Popen\`, immediately registered with the
+Each Blender process is started with `Popen`, immediately registered with the
 orchestrator's active GPU guard, and awaited with a bounded timeout. The guard
 therefore owns the child lifecycle for direct and inherited-lock invocations.
 Per-chunk JSONL results are still read after a process failure, so successful
@@ -121,7 +121,7 @@ per-asset results remain usable; incomplete chunks are reported as workload
 failures rather than silently treated as full completion.
 
 The certification query and promotion update both require
-\`COALESCE(manual_user_locked, 0) = 0\`. This protects against an asset becoming
+`COALESCE(manual_user_locked, 0) = 0`. This protects against an asset becoming
 manually locked after the initial selection but before its QA result is
 committed.
 
