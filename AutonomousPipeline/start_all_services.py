@@ -317,7 +317,7 @@ def stop_comfyui_managed() -> dict[str, Any]:
     except Exception:
         pass
     subprocess.run(
-        ["taskkill", "/PID", str(pid), "/T", "/F"],
+        ["taskkill", "/PID", str(pid), "/F"],
         capture_output=True,
         timeout=8,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
@@ -382,22 +382,42 @@ def stop_service_by_id(service_id: str) -> dict[str, Any]:
         "ollama": 11434,
     }
     pids = _load_owned_pids()
-    pid = pids.get(service_id) or pids.get(f"{service_id}_search")
+    pid_key = service_id if service_id in pids else f"{service_id}_search"
+    pid = pids.get(pid_key)
     port = port_map.get(service_id)
     if port and not _port_open(port):
-        pids.pop(service_id, None)
-        _save_owned_pids(pids)
+        if pid and not _pid_alive(pid):
+            pids.pop(pid_key, None)
+            _save_owned_pids(pids)
+            records = _load_owned_processes()
+            records.pop(pid_key, None)
+            _save_owned_processes(records)
         return {"ok": True, "stopped": False, "message": "الخدمة متوقفة بالفعل."}
     if pid and _pid_alive(pid):
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
+        if not _owned_process_is_current(pid_key, pid):
+            return {
+                "ok": False, "stopped": False, "owned": False, "pid": pid,
+                "message": "تعذّر التحقق من هوية العملية المسجلة؛ لم يتم إيقاف أي عملية.",
+            }
+        # Re-read identity immediately before issuing the PID-scoped termination.
+        if not _owned_process_is_current(pid_key, pid):
+            return {"ok": False, "stopped": False, "owned": False, "pid": pid,
+                    "message": "تغيّرت هوية العملية قبل الإيقاف؛ تم الإلغاء حفاظاً على السلامة."}
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F"],
             capture_output=True,
             timeout=8,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
         )
-        pids.pop(service_id, None)
+        if proc.returncode != 0:
+            return {"ok": False, "stopped": False, "owned": True, "pid": pid,
+                    "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف العملية."}
+        pids.pop(pid_key, None)
         _save_owned_pids(pids)
-        _log(f"Stopped service {service_id} PID={pid}")
+        records = _load_owned_processes()
+        records.pop(pid_key, None)
+        _save_owned_processes(records)
+        _log(f"Stopped verified service {service_id} PID={pid}")
         return {"ok": True, "stopped": True, "pid": pid, "message": f"تم إيقاف {service_id} بنجاح."}
     return {"ok": False, "stopped": False, "message": "تم تشغيل هذه الخدمة من خارج لوحة التحكم؛ أغلقها من نافذتها مباشرة."}
 
