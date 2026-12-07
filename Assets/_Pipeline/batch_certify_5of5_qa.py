@@ -11,7 +11,6 @@ Hard 5/5 Gate (NO EXCEPTIONS):
 import os
 import sys
 import json
-import sqlite3
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,6 +23,7 @@ for _path in (str(PROJECT_ROOT), str(PIPE)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+import studio_core  # noqa: E402
 from tools.resource_orchestrator import run_orchestrated_job, sample_live_resources  # noqa: E402
 
 DB_PATH = PIPE / "knowledge.db"
@@ -224,20 +224,21 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
         raise RuntimeError("The orchestrator did not provide a GPU child-process registrar.")
 
     write_qa_worker()
-    con = sqlite3.connect(DB_PATH, timeout=30)
-    cur = con.cursor()
-    started_at = time.time()
-    failed_chunks = []
+    con = studio_core.get_db_connection(DB_PATH)
     try:
-        rows = cur.execute("""
+        rows = con.execute("""
             SELECT asset_id, name, track, path
             FROM assets
             WHERE track IN ('3D_CHARACTER', '3D_ASSET')
               AND (qa_verified IS NULL OR qa_verified = 0)
               AND COALESCE(manual_user_locked, 0) = 0
         """).fetchall()
+    finally:
+        con.close()
 
-        jobs = []
+    started_at = time.time()
+    failed_chunks = []
+    jobs = []
         for aid, name, track, path_str in rows:
             mp = find_best_model(Path(path_str))
             if mp:
@@ -294,11 +295,15 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
 
         promoted_char, promoted_asset = 0, 0
         track_map = {item["id"]: item["track"] for item in jobs}
-        for result in all_res:
-            if not result.get("pass"):
-                continue
-            rig = 1 if result.get("bones", 0) >= 5 else 0
-            cur.execute("""
+        con = studio_core.get_db_connection(DB_PATH)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            cur = con.cursor()
+            for result in all_res:
+                if not result.get("pass"):
+                    continue
+                rig = 1 if result.get("bones", 0) >= 5 else 0
+                cur.execute("""
                 UPDATE assets
                 SET score=5, status='READY_5_5', qa_verified=1,
                     rigged=CASE WHEN ?=1 THEN 1 ELSE rigged END,
@@ -309,26 +314,29 @@ def _run_qa_certification_workload(gpu_info: dict) -> dict:
                 result.get("verts", 0),
                 result.get("verts", 0),
                 result["id"],
-            ))
-            if cur.rowcount == 1:
-                if track_map.get(result["id"]) == "3D_CHARACTER":
-                    promoted_char += 1
-                else:
-                    promoted_asset += 1
-        con.commit()
+                ))
+                if cur.rowcount == 1:
+                    if track_map.get(result["id"]) == "3D_CHARACTER":
+                        promoted_char += 1
+                    else:
+                        promoted_asset += 1
+            con.commit()
 
-        tot_qa = cur.execute(
-            "SELECT COUNT(*) FROM assets WHERE qa_verified=1 "
-            "AND track IN ('3D_CHARACTER','3D_ASSET')"
-        ).fetchone()[0]
-        qa_characters = cur.execute(
-            "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_CHARACTER'"
-        ).fetchone()[0]
-        qa_assets = cur.execute(
-            "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_ASSET'"
-        ).fetchone()[0]
-    finally:
-        con.close()
+            tot_qa = cur.execute(
+                "SELECT COUNT(*) FROM assets WHERE qa_verified=1 "
+                "AND track IN ('3D_CHARACTER','3D_ASSET')"
+            ).fetchone()[0]
+            qa_characters = cur.execute(
+                "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_CHARACTER'"
+            ).fetchone()[0]
+            qa_assets = cur.execute(
+                "SELECT COUNT(*) FROM assets WHERE qa_verified=1 AND track='3D_ASSET'"
+            ).fetchone()[0]
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
 
     print(
         f"\n[QA-FACTORY v2] CERTIFIED TO 5/5 QA -> "
