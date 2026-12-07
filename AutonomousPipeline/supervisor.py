@@ -27,6 +27,7 @@ from google.antigravity.hooks import policy
 
 from agents.subagents import build_subagents
 from tools.compliance_gate import GATE_FUNCTION_TEXT, audit_all_agents_and_quarantine
+from tools.inbox_policy import inbox_auto_processing_enabled
 from tools.studio_tools import (
     get_studio_health,
     run_legacy_pipeline_step,
@@ -136,7 +137,8 @@ def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
         "Rules:\n"
         "1. Always inspect get_studio_health() and scan_inbox_status() before taking action.\n"
         "2. Never run GPU-heavy scripts if gpu_lock_present is True.\n"
-        "3. Log meaningful actions with update_work_log().\n"
+        "3. Never process or reorganize inbox contents unless workflows.auto_run_inbox_on_new_items is explicitly true.\n"
+        "4. Log meaningful actions with update_work_log().\n"
     )
 
     agent_config = LocalOpenAIAgentConfig(
@@ -182,10 +184,17 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
         try:
             agent = build_supervisor_agent(cfg)
             async with agent:
+                inbox_auto_enabled = inbox_auto_processing_enabled(cfg)
+                inbox_directive = (
+                    "Inbox automation is explicitly enabled in config; process only through approved tools and respect all safety gates. "
+                    if inbox_auto_enabled
+                    else "Inbox automation is DISABLED. Do not call fast_pipeline.py, master_pipeline.py, or any inbox-mutating workflow. Report detected items and wait for human approval. "
+                )
                 prompt = (
                     f"Studio health snapshot: {json.dumps(health, ensure_ascii=False)}. "
                     f"Inbox snapshot: {json.dumps(inbox, ensure_ascii=False)}. "
-                    "Summarize status concisely and run fast_pipeline.py only if inbox_count > 0."
+                    f"{inbox_directive}"
+                    "Summarize status concisely."
                 )
                 chat_resp = await agent.chat(prompt)
                 await asyncio.wait_for(
