@@ -119,5 +119,55 @@ class TestGuardedBlenderRunner(unittest.TestCase):
         popen.assert_not_called()
 
 
+class TestGuardedComfyRunner(unittest.TestCase):
+    def test_comfy_prompt_is_queued_and_polled_inside_gpu_guard(self):
+        entered = []
+        events = []
+
+        @contextmanager
+        def gpu_job(**kwargs):
+            entered.append(kwargs)
+            events.append("lock_enter")
+            try:
+                yield {}
+            finally:
+                events.append("lock_exit")
+
+        fake_guard = types.ModuleType("tools.gpu_guard")
+        fake_guard.gpu_job = gpu_job
+        expected_outputs = [{"filename": "result.png"}]
+
+        def queue(_graph):
+            events.append("queue")
+            return "prompt-123"
+
+        def poll(job_id, prompt_id, out_dir, timeout_sec):
+            events.append("poll")
+            self.assertEqual(job_id, "job-123")
+            self.assertEqual(prompt_id, "prompt-123")
+            self.assertEqual(timeout_sec, 60)
+            return expected_outputs
+
+        with (
+            mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(studio_job_runner, "_comfy_queue_prompt", side_effect=queue),
+            mock.patch.object(studio_job_runner, "_comfy_poll_until_done", side_effect=poll),
+        ):
+            result = studio_job_runner._run_guarded_comfy_prompt(
+                "job-123",
+                {"1": {"class_type": "TestNode"}},
+                Path("output"),
+                owner="test:comfy",
+                timeout_sec=60,
+            )
+
+        self.assertEqual(result, expected_outputs)
+        self.assertEqual(
+            entered,
+            [{"owner": "test:comfy", "uses_comfyui": True}],
+        )
+        self.assertEqual(events, ["lock_enter", "queue", "poll", "lock_exit"])
+
+
 if __name__ == "__main__":
     unittest.main()
