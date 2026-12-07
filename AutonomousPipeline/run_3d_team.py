@@ -390,6 +390,7 @@ def run_blender_factory_worker(
         raise ValueError("An active parent gpu_info context is required when use_gpu_guard=False")
     return _run_with_guard_info(gpu_info)
 
+
 async def run_batch(batch_size: int, station: str | None = None) -> dict[str, Any]:
     cfg = _load_config()
     t3d = cfg.get("team_3d_settings", {})
