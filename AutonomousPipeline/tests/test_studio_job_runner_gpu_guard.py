@@ -1,0 +1,123 @@
+"""Regression tests for guarded headless Blender jobs in the studio job runner."""
+from __future__ import annotations
+
+import subprocess
+import sys
+import types
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from tools import studio_job_runner
+
+
+class _FakeProcess:
+    pid = 43210
+    returncode = 0
+
+    def __init__(self, communicate_result=("", "")):
+        self.communicate_result = communicate_result
+        self.communicate_calls = 0
+        self.killed = False
+
+    def communicate(self, timeout=None):
+        self.communicate_calls += 1
+        if isinstance(self.communicate_result, list):
+            result = self.communicate_result.pop(0)
+            if isinstance(result, BaseException):
+                raise result
+            return result
+        return self.communicate_result
+
+    def kill(self):
+        self.killed = True
+
+
+class TestGuardedBlenderRunner(unittest.TestCase):
+    def _fake_gpu_guard(self, registered, entered):
+        @contextmanager
+        def gpu_job(**kwargs):
+            entered.append(kwargs)
+            yield {"register_child": registered.append}
+
+        module = types.ModuleType("tools.gpu_guard")
+        module.gpu_job = gpu_job
+        return module
+
+    def test_blender_child_is_registered_inside_shared_gpu_guard(self):
+        registered = []
+        entered = []
+        process = _FakeProcess(("done", ""))
+        fake_guard = self._fake_gpu_guard(registered, entered)
+        command = ["blender.exe", "-b", "--python", "cleanup.py"]
+
+        with (
+            mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(studio_job_runner.subprocess, "Popen", return_value=process) as popen,
+        ):
+            result = studio_job_runner._run_guarded_blender(
+                command,
+                owner="test:mesh-cleanup",
+                timeout_sec=45,
+            )
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "done")
+        self.assertEqual(registered, [process.pid])
+        self.assertEqual(entered, [{"owner": "test:mesh-cleanup", "uses_comfyui": False}])
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args.args[0], command)
+
+    def test_timeout_kills_child_and_raises_timeout_error(self):
+        registered = []
+        entered = []
+        command = ["blender.exe", "-b", "--python", "rig.py"]
+        process = _FakeProcess([
+            subprocess.TimeoutExpired(command, 30),
+            ("", "terminated"),
+        ])
+        fake_guard = self._fake_gpu_guard(registered, entered)
+
+        with (
+            mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(studio_job_runner.subprocess, "Popen", return_value=process),
+        ):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                studio_job_runner._run_guarded_blender(
+                    command,
+                    owner="test:rigging",
+                    timeout_sec=30,
+                )
+
+        self.assertTrue(process.killed)
+        self.assertEqual(registered, [process.pid])
+        self.assertEqual(process.communicate_calls, 2)
+
+    def test_lock_acquisition_failure_prevents_blender_spawn(self):
+        @contextmanager
+        def blocked_gpu_job(**_kwargs):
+            raise RuntimeError("GPU_LOCK_HELD")
+            yield {}
+
+        fake_guard = types.ModuleType("tools.gpu_guard")
+        fake_guard.gpu_job = blocked_gpu_job
+        with (
+            mock.patch.dict(sys.modules, {"tools.gpu_guard": fake_guard}),
+            mock.patch.object(studio_job_runner.subprocess, "Popen") as popen,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "GPU_LOCK_HELD"):
+                studio_job_runner._run_guarded_blender(
+                    ["blender.exe", "-b"],
+                    owner="test:blocked",
+                )
+
+        popen.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
