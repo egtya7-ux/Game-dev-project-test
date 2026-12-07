@@ -14,9 +14,9 @@ The orchestrator still performs preflight and writes completion or failure telem
 
 ## Guard reuse contract
 
-`run_orchestrated_job(..., manage_gpu_guard=False)` is an explicit opt-in for a callable that already acquires the shared `gpu_guard`. It skips only the orchestrator-owned guard context; it does not skip resource preflight, outcome telemetry, or exception propagation.
+`run_orchestrated_job(..., manage_gpu_guard=False)` is an explicit opt-in for a callable that already acquires the shared `gpu_guard`. It skips only the orchestrator-owned guard context; it does not skip resource preflight, outcome telemetry, or exception propagation. For a caller-owned guard with child processes, `pass_gpu_info=True` instead keeps the orchestrator guard active and passes its `register_child` callback to the workload so the same guard tracks the child PID.
 
-Callers must not set this option for unguarded work. The default remains `manage_gpu_guard=True` and preserves the previous behavior for existing callers.
+Callers must not set this option for unguarded work. The default remains `manage_gpu_guard=True` and preserves the previous behavior for existing callers. `pass_gpu_info=True` is valid only with that managed guard.
 
 ## Workloads not generalized yet
 
