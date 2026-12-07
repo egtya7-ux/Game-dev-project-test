@@ -43,7 +43,7 @@ for _p in (str(PROJECT_ROOT), str(PIPE_DIR)):
         sys.path.insert(0, _p)
 
 import studio_core  # noqa: E402
-from tools.gpu_guard import GpuBusyError, GpuUnhealthyError, gpu_job  # noqa: E402
+from tools.gpu_guard import GpuBusyError, GpuUnhealthyError  # noqa: E402
 from tools.resource_orchestrator import run_orchestrated_job  # noqa: E402
 from tools.legacy_audit import (  # noqa: E402
     ACTION_STAGE_ORDER,
@@ -494,6 +494,7 @@ def run_worker_batch(
     executor_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     quality_validator_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
     use_gpu_guard: bool = True,
+    allow_non_commercial: bool = False,
 ) -> dict[str, Any]:
     """Recover interrupted tasks, select stage-ready work, and execute sequentially."""
     t0 = time.time()
@@ -504,7 +505,13 @@ def run_worker_batch(
     if dry_run:
         tasks = select_next_eligible_tasks(db_path, limit=limit, asset_id=asset_id)
         for t in tasks:
-            results.append(process_one_task(t, db_path=db_path, dry_run=True, worker_run_id=run_id))
+            results.append(process_one_task(
+                t,
+                db_path=db_path,
+                dry_run=True,
+                worker_run_id=run_id,
+                allow_non_commercial=allow_non_commercial,
+            ))
     else:
         for _ in range(max(1, int(limit))):
             nxt = select_next_eligible_tasks(db_path, limit=1, asset_id=asset_id)
@@ -519,9 +526,10 @@ def run_worker_batch(
                 quality_validator_fn=quality_validator_fn,
                 worker_run_id=run_id,
                 use_gpu_guard=use_gpu_guard,
+                allow_non_commercial=allow_non_commercial,
             )
             results.append(r)
-            if r.get("status") == "deferred_gpu_busy":
+            if r.get("status") in {"deferred_gpu_busy", "deferred_resource_blocked"}:
                 break
 
     return {
@@ -544,8 +552,19 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=5, help="Max tasks to execute in this run")
     parser.add_argument("--max-retries", type=int, default=2, help="Bounded retries per (asset_id, action)")
     parser.add_argument("--asset-id", default=None, help="Process only one specific asset_id")
+    parser.add_argument(
+        "--allow-non-commercial",
+        action="store_true",
+        help="Explicitly allow workloads whose model license is non-commercial/research-only; default is fail-closed.",
+    )
     args = parser.parse_args()
-    res = run_worker_batch(limit=args.limit, max_retries=args.max_retries, dry_run=args.dry_run, asset_id=args.asset_id)
+    res = run_worker_batch(
+        limit=args.limit,
+        max_retries=args.max_retries,
+        dry_run=args.dry_run,
+        asset_id=args.asset_id,
+        allow_non_commercial=args.allow_non_commercial,
+    )
     print(json.dumps(res, indent=2, ensure_ascii=False))
     return 0 if res.get("ok") else 1
 
