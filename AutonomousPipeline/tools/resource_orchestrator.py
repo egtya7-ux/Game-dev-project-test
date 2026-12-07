@@ -437,11 +437,13 @@ def run_orchestrated_job(
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
     manage_gpu_guard: bool = True,
+    pass_gpu_info: bool = False,
 ) -> dict[str, Any]:
-    """Execute a workload with preflight and telemetry, optionally reusing an outer GPU guard.
+    """Execute a workload with preflight and telemetry, optionally passing its guard context.
 
     Set manage_gpu_guard=False only when fn acquires the same shared gpu_guard itself.
-    This preserves preflight and outcome telemetry without creating a nested lock scope.
+    Set pass_gpu_info=True only when manage_gpu_guard=True and fn accepts the guard info
+    as its first argument, allowing child PID registration in this exact guard scope.
     """
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
@@ -475,8 +477,10 @@ def run_orchestrated_job(
             if manage_gpu_guard
             else nullcontext()
         )
-        with guard:
-            result = fn()
+        if pass_gpu_info and not manage_gpu_guard:
+            raise ValueError("pass_gpu_info requires manage_gpu_guard=True")
+        with guard as gpu_info:
+            result = fn(gpu_info) if pass_gpu_info else fn()
     except Exception as exc:
         elapsed = round(time.time() - t0, 3)
         try:
