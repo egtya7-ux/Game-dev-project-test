@@ -244,6 +244,133 @@ def resolve_3d_station_model(
     return routing["coordinator_model"], routing
 
 
+def build_3d_execution_context(
+    config: dict[str, Any],
+    *,
+    station: str | None = None,
+    vision_route: dict[str, str] | None = None,
+    vision_active: bool = True,
+) -> dict[str, Any]:
+    """Describe active 3D workflow models, roles, providers and routing without guessing VRAM.
+
+    The deterministic Blender worker has no model-specific VRAM requirement. Model
+    names and routing are recorded separately so resource limits can be added only
+    when the exact runtime/model requirements are documented.
+    """
+    models_cfg = config.get("models") or {}
+    routing = resolve_3d_team_routing(config)
+    default_provider = (
+        (routing.get("selections") or [{}])[0].get("provider")
+        if routing.get("requires_gateway")
+        else infer_provider_from_base_url(models_cfg.get("base_url"))
+    )
+
+    def _entry(
+        role: str,
+        raw_model: Any,
+        *,
+        provider_hint: str | None,
+        route: str,
+        required: bool,
+    ) -> dict[str, Any]:
+        raw = str(raw_model or "").strip()
+        ref = parse_model_reference(raw)
+        if ref is None and provider_hint:
+            ref = parse_model_reference(raw, provider_hint)
+        return {
+            "role": role,
+            "model_id": ref["model_id"] if ref else raw,
+            "provider": ref["provider"] if ref else None,
+            "provider_inferred": bool(ref and "::" not in raw),
+            "provider_pinned": bool("::" in raw or routing.get("requires_gateway") or route == "provider_direct"),
+            "route": route,
+            "required_for_selected_path": bool(required),
+        }
+
+    if routing.get("requires_gateway"):
+        agent_route = "hybrid_gateway_provider_pinned"
+    elif infer_provider_from_base_url(models_cfg.get("base_url")):
+        agent_route = "legacy_base_url_provider_unpinned"
+    else:
+        agent_route = "legacy_custom_base_url_unpinned"
+
+    models: list[dict[str, Any]] = []
+    # The optional PBR Art Director currently calls Ollama /api/generate directly.
+    # Keep that distinct from the coordinator/station route rather than pretending
+    # it follows the provider-affinity Gateway path.
+    planner_model = str(models_cfg.get("supervisor_model") or "").strip()
+    planner_ref = parse_model_reference(planner_model)
+    if planner_ref and planner_ref["provider"] != "ollama":
+        # _select_smart_pbr_with_llm currently sends the raw configured value
+        # to Ollama /api/generate. Do not pretend a LocalAI-qualified model is
+        # valid at the Ollama endpoint; the implementation will take its fallback.
+        models.append({
+            "role": "pbr_art_director_optional",
+            "model_id": planner_model,
+            "provider": None,
+            "provider_inferred": False,
+            "provider_pinned": False,
+            "route": "ollama_generate_alias_incompatible",
+            "required_for_selected_path": False,
+        })
+    else:
+        models.append(_entry(
+            "pbr_art_director_optional",
+            planner_model,
+            provider_hint="ollama",
+            route="ollama_api_generate",
+            required=False,
+        ))
+
+    if station:
+        selected_model = routing["station_models"].get(station)
+        if selected_model is None:
+            disabled = any(
+                isinstance(item, dict)
+                and str(item.get("name") or "").strip() == station
+                and not item.get("enabled", True)
+                for item in (config.get("team_3d_subagents") or [])
+            )
+            if disabled:
+                raise ValueError(f"3D station '{station}' is disabled in configuration.")
+            selected_model = routing["coordinator_model"]
+        models.append(_entry(
+            f"station:{station}",
+            selected_model,
+            provider_hint=default_provider,
+            route=agent_route,
+            required=True,
+        ))
+
+    if vision_active:
+        vision = vision_route or {}
+        models.append(_entry(
+            "vision_qa",
+            vision.get("qualified_model") or vision.get("model_id"),
+            provider_hint=vision.get("provider"),
+            route="hybrid_gateway_provider_pinned",
+            required=True,
+        ))
+
+    return {
+        "workload": "three_d_team_factory",
+        "routing_mode": "provider_affinity" if routing.get("requires_gateway") else "legacy_unqualified",
+        "agent_route": agent_route,
+        "coordinator_model_configured": str(routing.get("coordinator_model") or ""),
+        "models": models,
+        "resource_policy": {
+            "min_free_ram_mb": 4096,
+            "min_vram_mb": None,
+            "min_vram_reason": "No exact model-specific VRAM profile is configured; do not infer it from model names.",
+        },
+        "license_policy": {
+            "commercial_cleared": False,
+            "reason": "Exact model builds/terms are not registered as commercially cleared in project configuration.",
+            "non_commercial_opt_in_supported": True,
+        },
+    }
+
+
 def require_provider_runtime(
     routing: dict[str, Any],
     *,

@@ -192,3 +192,76 @@ Tests were added for the workload profile, explicit license opt-in, resource
 gates, Blender child registration, output-path-scoped cleanup, and manual-lock
 database races. They have not been executed in this environment. No local
 Ollama, Blender, GPU, or database run was performed.
+
+
+## Provider-aware 3D Team and Blender Factory
+
+`AutonomousPipeline/run_3d_team.py` now routes non-dry-run work through the
+`three_d_team_factory` Resource Orchestrator profile. Direct CLI invocation
+and Control Center dispatch use the same workload admission and telemetry
+entry point.
+
+The profile:
+- Requires at least 4 GiB free system RAM.
+- Requires Unity to be stopped and the shared GPU lock to be available (or
+  correctly inherited by the Control Center child process).
+- Does not assert a model-specific VRAM minimum. The selected LLM/Vision model
+  identifiers are validated separately; the code does not infer VRAM needs
+  from a model name.
+- Is not commercially cleared by default. Direct CLI invocation requires
+  `--allow-non-commercial` for non-commercial R&D until exact model builds
+  and applicable terms are registered as cleared. Control Center does not
+  silently opt into non-commercial use and therefore remains fail-closed.
+
+### Model and provider traceability
+
+The orchestrator telemetry includes a JSON-serializable execution-context
+snapshot describing the route and model roles active for the selected path:
+- 3D station model, when `--station` is selected.
+- Independent Vision QA model/provider, when the selected path performs
+  Vision QA.
+- Optional PBR Art Director model. This implementation calls Ollama's native
+  `/api/generate` directly; a `localai::...` alias is marked incompatible
+  and triggers the deterministic semantic PBR fallback rather than being
+  sent to Ollama as a literal model name.
+
+Explicit provider affinity is validated against the exact provider model
+catalogue through Hybrid Gateway routing. Legacy unqualified names remain
+identified as unpinned legacy routes rather than being reported as
+provider-pinned. Vision QA additionally checks that the configured provider
+declares image/vision capability. Unavailable optional PBR planning falls
+back to deterministic catalogue matching; unavailable required station or
+vision models block the workload.
+
+### GPU child lifecycle and result integrity
+
+The deterministic Blender factory worker reuses the orchestrator's active
+GPU guard. Every spawned Blender PID is registered with that guard, including
+the close-up retry; it does not acquire a second nested GPU lock.
+
+A failed Blender worker or retry is never followed by Vision QA against a
+possibly stale preview file. The asset is reported as failed/partial and its
+old result is not committed from the stale image.
+Each deterministic factory attempt also receives a unique temporary
+`_Thumbnails/bw_<asset>_<run-token>.png` path. The exact per-run path is
+removed before the first render and before a retry, so a leftover file from a
+previous run cannot satisfy the worker's `rendered` check. A successful DB
+commit copies the temporary render to a new immutable library preview name;
+the temporary source is removed after a successful commit. The commit
+transaction rechecks `manual_user_locked` under `BEGIN IMMEDIATE`; a locked or
+missing asset does not replace or delete its previous thumbnail. The previous
+thumbnail is removed only after the DB pointer to the new unique file commits.
+If the database rejects the update, the temporary render remains available for
+manual review and the old library preview remains untouched.
+
+
+Station-only SDK/MCP execution is held within the orchestrator's GPU guard
+scope. The Blenderwright MCP server itself is a separately managed service;
+this path does not claim that its already-running server PID is a child
+spawned and owned by the 3D runner.
+
+Tests cover execution-context snapshots, provider route classification,
+license/resource admission, parent guard reuse, and the failed-worker
+stale-preview case. These tests have not been executed in this environment;
+no live model inference, Blender render, or Control Center run is claimed.
+
