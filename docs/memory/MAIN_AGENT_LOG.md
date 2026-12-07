@@ -154,3 +154,14 @@
     - **Universal GLB Compatibility & MaskMap Fixes:** Switched `gltf-transform optimize` to `--compress false` (standard glTF 2.0 compatible with Windows 3D Viewer, Blender 5.3, F3D, and Unity), fixed `URP MaskMap` dimensions and missing-map validation (`512×512`), and verified Blender 5.3 cleanup/smooth/Smart UV (`kz2_btb_hgh_assault`, `216 KB` F3D preview).
     - **Restored `274/274` Free ComfyUI Templates (`0` missing, `458` paid APIs removed):** Served all original animated WebP previews, `95` interactive before/after pairs (`80` `compareSlider`, `14` `hoverDissolve`), `6` inline `.mp3` audio players, and generalized Model Selector (`/api/models/catalog` across 6 categories with Accuracy, Est. Time, and Hardware stats).
     - **Known Pending Polish (Honest Status):** Default PBR Paint style prompt needs asset-aware multi-material auto-description + Image-to-Image reference preview before starting 4–5 min Hunyuan3D paint; `Tools/UniRig` cloned (requires isolated Linux/CUDA `flash_attn` build if full neural auto-rigging is pursued later).
+
+---
+
+## 2026-12-07 — Runtime Model Catalogue & Exact Provider Selection (Review Branch)
+
+- **Status:** `IN_PROGRESS / REVIEW_REQUIRED` — `feat/runtime-model-catalog-selection`; not merged to `main`.
+- **Changes:** Added `tools/model_registry.py`; `/api/models/catalog` now discovers model IDs from LocalAI `/v1/models` and Ollama `/v1/models`; the LLM selector uses provider-scoped IDs; `start_localai_library_job()` calls the exact chosen provider and model ID rather than `models[0]`; removed the silent Gateway/local fallback; added manual catalogue refresh and live provider-state text.
+- **Cloud/Remote boundary:** A model exposed by LocalAI is sent through LocalAI under that exact ID. Whether any particular cloud remote is currently configured and appears in `/v1/models` remains a runtime fact to confirm; this code does not invent or hardcode cloud model names.
+- **Evidence:** Source changes and `tests/test_model_registry.py` are present on the branch; tool index and changelog updated.
+- **Verification boundary:** Automated tests, live LocalAI/Ollama model discovery, and provider inference were not executed in this session. No local machine, credentials, or running services were accessed.
+- **Next step:** Extend the provider/model registry to the remaining generation and agent tasks, then separately design shared MCP host/client configuration with per-tool permissions. MCP is the tool/context plane, not the model-provider registry.
