@@ -1,15 +1,45 @@
 # Launcher Process Ownership and Safe Shutdown
 
-The launcher keeps the legacy `logs/studio_owned_pids.json` PID map for status and compatibility. A PID alone is not sufficient proof of process ownership because Windows can reuse PIDs after a process exits.
+The master launcher and Control Center use one shared registry at
+`AutonomousPipeline/logs/process_ownership.json`. Records are namespaced by
+owner (`launcher` or `control_center`) and service key, so two launchers may
+record the same service name without overwriting or authorizing each other's
+processes.
 
-For every process recorded by the launcher, `start_all_services.py` now also writes a separate `logs/studio_owned_processes.json` identity record containing:
+Each verified record contains:
 - PID
 - Windows process creation timestamp
 - executable path
 - command line
 
-Shutdown verifies all recorded identity fields against the current Windows process before calling `taskkill`. If the identity record is absent, incomplete, cannot be queried, or no longer matches, shutdown skips that PID and reports it under `skipped`. This intentionally means legacy PID-only records are not killed automatically; they must be re-established by a new launcher start or reviewed manually.
+A PID alone is never sufficient proof of ownership. Before shutdown, the caller
+must verify every identity field against the current Windows process. Missing,
+incomplete, unqueryable, corrupt, or mismatched identity data fails closed.
 
-The identity metadata file is written through a temporary file and atomic replacement. Failure to capture identity does not prevent the service from starting, but it makes automatic shutdown fail closed for that process.
+## Legacy migration
 
-This protection applies to processes recorded by `start_all_services.py`. Other launchers that write only `studio_owned_pids.json`, including the Control Center's independent start/stop path, are not covered by this change and require a separate migration.
+On first access, the shared registry imports the old identity records from:
+- `logs/studio_owned_processes.json` into the `launcher` namespace
+- `logs/control_center_owned_processes.json` into the `control_center` namespace
+
+The old files are preserved and are not used as the ongoing source of truth.
+The shared registry is created through a process-wide file lock and an atomic
+temporary-file replacement. This prevents concurrent launcher and Control
+Center writes from silently replacing one another.
+
+The legacy PID-only map `logs/studio_owned_pids.json` remains for the
+master launcher's existing status and compatibility paths. It does not grant
+shutdown authority; the matching verified identity entry in the shared
+registry is still required.
+
+If the process identity cannot be captured at startup, the PID may remain
+visible for diagnostics but is stored as unverified and cannot be stopped
+automatically. A corrupt shared registry is not silently reset or rebuilt from
+PID data; automatic shutdown is denied until the registry is reviewed.
+
+## Shutdown scope
+
+Stop commands target only the verified root PID. They do not use Windows
+`taskkill /T` tree termination, which could terminate descendants that were
+not independently verified as launcher-owned. Child processes that outlive the
+root must be handled by an explicit, separately verified cleanup path.

@@ -25,6 +25,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -246,6 +247,24 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         commercial_cleared=True,
         notes="CPU-only geometry prep (LOD0-2, UCX colliders, wheel pivots, MaskMap, meshopt GLB).",
     ),
+    "blender_headless_geometry": WorkloadProfile(
+        workload_id="blender_headless_geometry",
+        display_name="Blender 5.3 Headless Mesh Cleanup and Rigify",
+        classification="LOCAL_BLENDER_WORKLOAD",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=2048,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned scripts",
+        model_license="N/A (no external model)",
+        commercial_cleared=True,
+        notes="Headless mesh cleanup and Rigify; RAM preflight plus the existing shared GPU lock and child-PID lifecycle guard. No model-specific VRAM threshold is asserted.",
+    ),
 }
 
 
@@ -393,29 +412,61 @@ def _append_telemetry(record: dict[str, Any], log_path: Path = TELEMETRY_LOG) ->
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def _append_telemetry_best_effort(record: dict[str, Any], log_path: Path) -> str | None:
+    """Append telemetry without changing the workload/preflight outcome.
+
+    Returns a diagnostic warning when persistence fails; callers surface it
+    without turning a completed job or blocked preflight into a false failure.
+    """
+    try:
+        _append_telemetry(record, log_path)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
 def run_orchestrated_job(
     workload_id: str,
     fn: Callable[[], Any],
     *,
     allow_non_commercial: bool = False,
     telemetry_path: Path = TELEMETRY_LOG,
+    manage_gpu_guard: bool = True,
 ) -> dict[str, Any]:
-    """Execute a workload under dynamic preflight, shared GPU guard, and outcome telemetry."""
+    """Execute a workload with preflight and telemetry, optionally reusing an outer GPU guard.
+
+    Set manage_gpu_guard=False only when fn acquires the same shared gpu_guard itself.
+    This preserves preflight and outcome telemetry without creating a nested lock scope.
+    """
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
-        _append_telemetry({"event": "preflight_blocked", "workload_id": workload_id, "state": pre["state"], "reason": pre.get("reason")}, telemetry_path)
-        return pre
+        record = {
+            "event": "preflight_blocked",
+            "workload_id": workload_id,
+            "state": pre["state"],
+            "reason": pre.get("reason"),
+        }
+        telemetry_warning = _append_telemetry_best_effort(record, telemetry_path)
+        result = dict(pre)
+        if telemetry_warning:
+            result["telemetry_warning"] = telemetry_warning
+        return result
 
     prof = BACKBONE_PROFILES[workload_id]
     t0 = time.time()
     pre_res = pre["resources"]
 
     try:
-        with gpu_guard.gpu_job(
-            owner=f"orchestrator:{workload_id}",
-            uses_comfyui=prof.uses_comfyui,
-            require_unity_stopped=prof.requires_unity_stopped,
-        ):
+        guard = (
+            gpu_guard.gpu_job(
+                owner=f"orchestrator:{workload_id}",
+                uses_comfyui=prof.uses_comfyui,
+                require_unity_stopped=prof.requires_unity_stopped,
+            )
+            if manage_gpu_guard
+            else nullcontext()
+        )
+        with guard:
             result = fn()
     except Exception as exc:
         elapsed = round(time.time() - t0, 3)
@@ -436,10 +487,7 @@ def run_orchestrated_job(
             "ram_free_after_mb": post_res.get("ram_free_mb"),
         }
         # Preserve the original workload/guard exception if telemetry itself is unavailable.
-        try:
-            _append_telemetry(record, telemetry_path)
-        except Exception:
-            pass
+        _append_telemetry_best_effort(record, telemetry_path)
         raise
 
     post_res = sample_live_resources()
@@ -454,5 +502,8 @@ def run_orchestrated_job(
         "ram_free_before_mb": pre_res.get("ram_free_mb"),
         "ram_free_after_mb": post_res.get("ram_free_mb"),
     }
-    _append_telemetry(record, telemetry_path)
-    return {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    telemetry_warning = _append_telemetry_best_effort(record, telemetry_path)
+    outcome = {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    if telemetry_warning:
+        outcome["telemetry_warning"] = telemetry_warning
+    return outcome

@@ -3,16 +3,16 @@ Process G:\Games-dev\Assets\00_Inbox_Downloads
 ==============================================
 1. Leaves .crdownload files & inbox metadata files untouched.
 2. Deduplicates & moves unique .gma files -> 06_Engine_Packages_Tools/04_Game_Maps_Source_Mods/GMod_Workshop_Addons
-3. Detects & removes verified duplicate folders already present in 02_3D_Assets (existing_size >= 85% of inbox_size).
+3. Detects duplicate candidates and moves them to _Pipeline/inbox_quarantine (no destructive dedup deletion).
 4. Perceptual hash deduplication for images (pHash/dHash/aHash) before ingestion.
 5. Moves all new packs to their exact target categories (Characters, Vehicles, Weapons, Animations, Packages).
-6. Extracts nested .zip/.rar archives inside newly added packs (using zipfile / tar -xf).
+6. Extracts nested ZIP archives only after path/type/size validation; automatic RAR extraction is disabled.
 7. Extracts AI generation metadata from PNG/JPEG/WEBP (prompts, models, LoRAs, seeds).
 8. **NEW: 3D Asset Classification via FileOrganizer (multi-provider AI + 3D metadata routing)**
 9. **NEW: Semantic Search & Agentic Reorganization via SenseTree (ONNX embeddings + Agentic AI)**
 10. Indexes every new pack into knowledge.db with verified disk formats, best preview image,
    AI metadata, rich 3-layer Arabic descriptions, then rebuilds GALLERY.html.
-11. Records all operations in undo_ledger for full rollback capability.
+11. Records ingestion operations in undo_ledger; quarantined candidates are preserved for manual review.
 12. Learns from human corrections via ingestion_learnings.
 
 Uses unified ingestion_classifier for AI-powered classification with deterministic fallback.
@@ -68,6 +68,118 @@ def dir_size_bytes(p: Path) -> int:
     return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
 
 
+QUARANTINE_DIR = PIPE / "inbox_quarantine"
+ZIP_MAX_MEMBERS = 10000
+ZIP_MAX_UNPACKED_BYTES = 4 * 1024 * 1024 * 1024
+ZIP_MAX_MEMBER_BYTES = 1024 * 1024 * 1024
+
+
+def quarantine_path(source: Path, reason: str) -> Path:
+    """Move an inbox item to a non-watched quarantine area; never destroy dedup candidates."""
+    QUARANTINE_DIR.mkdir(parents=True, exist_ok=True)
+    safe_reason = re.sub(r"[^A-Za-z0-9_-]+", "_", reason)[:40] or "review"
+    candidate = QUARANTINE_DIR / f"{source.name}.{safe_reason}"
+    index = 1
+    while candidate.exists():
+        candidate = QUARANTINE_DIR / f"{source.name}.{safe_reason}.{index}"
+        index += 1
+    shutil.move(str(source), str(candidate))
+    return candidate
+
+
+def _safe_zip_member_path(root: Path, member_name: str) -> Path | None:
+    # Treat both separators as path separators on every platform. Reject rather than
+    # normalize backslash-based traversal into an apparently harmless filename.
+    normalized = member_name.replace("\\", "/")
+    pure = Path(normalized)
+    if pure.is_absolute() or normalized.startswith("//") or re.match(r"^[A-Za-z]:", normalized) or ":" in normalized:
+        return None
+    parts = normalized.split("/")
+    if not parts or any(part in ("..", "") for part in parts if part != ""):
+        return None
+    parts = [part for part in parts if part not in ("", ".")]
+    if not parts:
+        return None
+    target = root.joinpath(*parts)
+    try:
+        target.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return None
+    return target
+
+
+def safe_extract_zip(archive: Path, destination: Path) -> int:
+    """Extract ZIP members only after validating paths, collisions, types and actual byte counts."""
+    with zipfile.ZipFile(archive) as zf:
+        infos = zf.infolist()
+        if len(infos) > ZIP_MAX_MEMBERS:
+            raise ValueError(f"ZIP member limit exceeded: {len(infos)}")
+        declared_total = sum(info.file_size for info in infos)
+        if declared_total > ZIP_MAX_UNPACKED_BYTES:
+            raise ValueError(f"ZIP expansion limit exceeded: {declared_total} bytes")
+
+        validated = []
+        seen: dict[str, bool] = {}
+        for info in infos:
+            target = _safe_zip_member_path(destination, info.filename)
+            if target is None:
+                raise ValueError(f"Unsafe ZIP path rejected: {info.filename[:160]}")
+            if info.file_size > ZIP_MAX_MEMBER_BYTES:
+                raise ValueError(f"ZIP member too large: {info.filename[:160]}")
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if (mode & 0o170000) == 0o120000:
+                raise ValueError(f"ZIP symlink rejected: {info.filename[:160]}")
+
+            key = target.relative_to(destination).as_posix().casefold()
+            is_dir = info.is_dir()
+            if key in seen:
+                raise ValueError(f"ZIP duplicate or case-colliding path rejected: {info.filename[:160]}")
+            # A file cannot also be a parent directory (or vice versa) in the same archive.
+            parents = ["/".join(key.split("/")[:i]) for i in range(1, len(key.split("/")))]
+            if any(parent in seen and not seen[parent] for parent in parents):
+                raise ValueError(f"ZIP file/directory path conflict: {info.filename[:160]}")
+            if not is_dir and any(existing.startswith(key + "/") for existing in seen):
+                raise ValueError(f"ZIP file/directory path conflict: {info.filename[:160]}")
+            seen[key] = is_dir
+            validated.append((info, target))
+
+        destination.mkdir(parents=True, exist_ok=True)
+        destination_resolved = destination.resolve()
+        extracted = 0
+        actual_total = 0
+        for info, target in validated:
+            # Reject symlinks in every existing path component, not just the leaf.
+            current = destination
+            for part in target.relative_to(destination).parts[:-1]:
+                current = current / part
+                if current.is_symlink():
+                    raise ValueError(f"ZIP symlinked parent rejected: {current}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.parent.resolve().relative_to(destination_resolved)
+            if info.is_dir():
+                if target.is_symlink():
+                    raise ValueError(f"ZIP symlink directory rejected: {target}")
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if target.is_symlink() or target.exists():
+                raise FileExistsError(f"ZIP extraction collision or symlink: {target}")
+            target.resolve().relative_to(destination_resolved)
+            member_bytes = 0
+            with zf.open(info, "r") as src, target.open("xb") as dst:
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    member_bytes += len(chunk)
+                    actual_total += len(chunk)
+                    if member_bytes > ZIP_MAX_MEMBER_BYTES or actual_total > ZIP_MAX_UNPACKED_BYTES:
+                        raise ValueError("ZIP actual expanded byte limit exceeded")
+                    dst.write(chunk)
+            if member_bytes != info.file_size:
+                raise ValueError(f"ZIP member size mismatch: {info.filename[:160]}")
+            extracted += 1
+        return extracted
+
 def find_existing_duplicate(name: str, inbox_bytes: int):
     """Check if an identical or already-extracted version of this pack exists under 02_3D_Assets."""
     norm = re.sub(r"[^a-z0-9]+", "", name.lower())
@@ -107,6 +219,7 @@ def find_best_preview(folder: Path) -> str:
 
 
 def extract_small_archives(folder: Path, max_arc_mb: int = 350):
+    """Extract only validated ZIP archives. RAR extraction remains manual-only."""
     extracted = 0
     for f in list(folder.rglob("*")):
         if not f.is_file():
@@ -115,22 +228,19 @@ def extract_small_archives(folder: Path, max_arc_mb: int = 350):
         if ext not in (".zip", ".rar"):
             continue
         if f.stat().st_size > max_arc_mb * 1024 * 1024:
+            print(f"  [ARCHIVE SKIPPED] {f.name}: compressed size limit exceeded", flush=True)
+            continue
+        if ext == ".rar":
+            print(f"  [ARCHIVE REVIEW] {f.name}: automatic RAR extraction disabled pending safe extractor", flush=True)
             continue
         out_dir = f.parent / f.stem
         if out_dir.exists() and any(out_dir.iterdir()):
             continue
-        out_dir.mkdir(parents=True, exist_ok=True)
-        if ext == ".zip":
-            try:
-                with zipfile.ZipFile(f) as zf:
-                    zf.extractall(out_dir)
-                extracted += 1
-            except Exception:
-                pass
-        else:
-            r = subprocess.run(["tar", "-xf", str(f), "-C", str(out_dir)], capture_output=True)
-            if r.returncode == 0:
-                extracted += 1
+        try:
+            safe_extract_zip(f, out_dir)
+            extracted += 1
+        except Exception as exc:
+            print(f"  [ARCHIVE REJECTED] {f.name}: {type(exc).__name__}: {exc}", flush=True)
     return extracted
 
 
@@ -166,7 +276,8 @@ def main():
     for g in sorted(INBOX.glob("*.gma"), key=lambda x: x.stat().st_mtime, reverse=True):
         wid = g.name.split(".")[0]
         if wid in existing_wids:
-            g.unlink()
+            qpath = quarantine_path(g, "duplicate_gma")
+            print(f"  [QUARANTINED DUPLICATE] {g.name} -> {qpath}", flush=True)
             gma_dups += 1
         else:
             existing_wids.add(wid)
@@ -223,7 +334,8 @@ def main():
             dups = dedup_index.check_before_ingest(img, threshold=5)
             if dups:
                 print(f"  [PERCEPTUAL DUP] {d.name} matches existing asset {dups[0]['asset_id']}", flush=True)
-                shutil.rmtree(d, ignore_errors=True)
+                qpath = quarantine_path(d, "perceptual_duplicate")
+                print(f"  [QUARANTINED DUPLICATE] {d.name} -> {qpath}", flush=True)
                 is_dup = True
                 break
         if is_dup:
@@ -231,9 +343,9 @@ def main():
 
         dup = find_existing_duplicate(d.name, sz)
         if dup:
-            shutil.rmtree(d, ignore_errors=True)
+            qpath = quarantine_path(d, "matched_existing_asset")
             dups_removed.append((d.name, round(sz / (1024 * 1024), 1), str(dup.name)))
-            print(f"  [DUP REMOVED] {d.name} ({sz / (1024 * 1024):.1f} MB) == existing {dup.name}", flush=True)
+            print(f"  [QUARANTINED DUPLICATE] {d.name} ({sz / (1024 * 1024):.1f} MB) matches {dup.name}; moved to {qpath}", flush=True)
             continue
 
         # Use unified AI intelligence for classification
