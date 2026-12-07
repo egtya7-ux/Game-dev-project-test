@@ -129,3 +129,66 @@ The profile and tests validate the admission contract and source behavior.
 They do not establish actual RAM usage of Blender on the user's Windows
 machine, nor do they claim a live six-worker Blender run.
 
+
+
+## Strict original-only texture relinking
+
+\`Assets/_Pipeline/strict_original_relink.py\` now routes non-dry-run work
+through the \`strict_original_relink\` Resource Orchestrator profile.
+
+The profile requires at least 4 GiB of free system RAM, an available shared
+GPU lock, and Unity to be stopped. It has no asserted model-specific VRAM
+minimum because the path uses a deterministic Blender EEVEE render followed
+by local vision verification, rather than a single fixed AI model workload.
+
+The Blender worker is started with \`Popen\`, its PID is registered with the
+orchestrator-owned GPU guard, and it has a bounded timeout. The old direct
+\`studio_core.acquire_lock/release_lock\` pair is removed from this path; there
+is one shared guard lifecycle and completion/failure telemetry.
+
+## Explicit local-model license gate
+
+The vision verifier currently references these local Ollama aliases:
+- \`qwen35-08b-vision:latest\`
+- \`qwen3vl-8b-vision:latest\`
+- \`gemma4-e4b-vision:latest\`
+
+The aliases are not pinned to exact local manifests or weight digests. The
+profile therefore remains \`LICENSE_REVIEW_REQUIRED\` by default. To run
+non-commercial research and development explicitly, the CLI accepts
+\`--allow-non-commercial\`. That opt-in is not commercial clearance and is
+not enabled by the Control Center path automatically.
+
+For background on why exact model identifiers matter, Ollama's current
+\`qwen3-vl:8b\` catalogue entry identifies its own build as Apache-2.0, while
+Google's Gemma documentation identifies Gemma 4 E4B under Gemma Terms of Use;
+the Ollama registry can expose build-specific manifests too. These entries do
+not establish the license of the project's differently named local aliases.
+See [Ollama Qwen3-VL 8B](https://registry.ollama.com/library/qwen3-vl%3A8b),
+[Google Gemma 4 Ollama deployment notes](https://gemma.ai/deployment/ollama/),
+and [Google Cloud's Gemma 4 license table](https://docs.cloud.google.com/distributed-cloud/hosted/docs/latest/gdcag/solutions/open-weight-models/ollama/gemma).
+
+## Manual-lock race protection
+
+Candidate selection excludes \`manual_user_locked=1\`. The database commit
+repeats that condition on both successful and failed result updates. A result
+that loses the race to a manual lock is treated as skipped: it does not update
+the asset, does not create a reinforcement-memory episode, and cannot delete
+the previous thumbnail.
+
+Each generated render and relinked blend uses a cache-busted unique path.
+Superseded thumbnails are removed only after the database has committed the
+new preview pointer. Failed or uncommitted generated files are cleaned up only
+when their path matches the exact per-run output path under the thumbnails
+folder or the generated relinked-blend naming convention.
+
+Dry-run remains read-only. It scans candidates and returns without acquiring
+the GPU guard, launching Blender, calling the vision model, or writing asset
+results.
+
+## Validation status
+
+Tests were added for the workload profile, explicit license opt-in, resource
+gates, Blender child registration, output-path-scoped cleanup, and manual-lock
+database races. They have not been executed in this environment. No local
+Ollama, Blender, GPU, or database run was performed.
