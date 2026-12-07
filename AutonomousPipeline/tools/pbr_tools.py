@@ -10,6 +10,7 @@ import struct
 import subprocess
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -669,7 +670,13 @@ def commit_3d_asset_result(
     notes: str = "",
     rebuild_gallery: bool = True,
 ) -> dict[str, Any]:
-    """Verify rendered preview on disk, update knowledge.db, and optionally rebuild GALLERY.html."""
+    """Commit a fresh, uniquely named preview only if the asset is still unlocked.
+
+    The new preview is staged at a unique path first. An IMMEDIATE transaction
+    rechecks the manual lock, updates the DB pointer, and commits. Only after
+    that commit may the old thumbnail be deleted. A locked/missing asset never
+    overwrites its existing thumbnail.
+    """
     cfg = _load_cfg()
     assets_root = Path(cfg["paths"]["assets_root"])
     thumbs_dir = assets_root / "_Thumbnails"
@@ -684,12 +691,24 @@ def commit_3d_asset_result(
     if size_kb < 8.0 or (w > 0 and (w < 640 or h < 480)):
         return {"ok": False, "error": f"INVALID_PREVIEW({w}x{h}, {size_kb}KB)"}
 
-    thumbs_dir.mkdir(parents=True, exist_ok=True)
     safe_id = "".join(ch for ch in asset_id[:12] if ch.isalnum() or ch in ("_", "-"))
-    dst = thumbs_dir / f"bw_{safe_id}.png"
-    if src.resolve() != dst.resolve():
-        shutil.copy2(src, dst)
+    if not safe_id:
+        return {"ok": False, "error": "INVALID_ASSET_ID"}
+
+    thumbs_dir.mkdir(parents=True, exist_ok=True)
+    dst = thumbs_dir / f"bw_{safe_id}_{uuid.uuid4().hex[:12]}.png"
     preview_rel = f"_Thumbnails/{dst.name}"
+    try:
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src, dst)
+        if not dst.is_file() or dst.stat().st_size < 8000:
+            raise OSError("Staged preview is missing or incomplete.")
+    except Exception as exc:
+        try:
+            dst.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"ok": False, "error": f"PREVIEW_STAGE_FAILED:{type(exc).__name__}:{exc}"}
 
     verdict_up = vision_verdict.strip().upper()
     is_pass = verdict_up == "PASS"
@@ -700,64 +719,124 @@ def commit_3d_asset_result(
         _sys.path.insert(0, str(pipe_dir))
     import studio_core  # approved write connection (WAL + busy_timeout)
 
-    conn = studio_core.get_db_connection(db)
+    old_preview_rel = ""
+    cursor_rowcount = 0
     try:
-        if is_pass:
-            conn.execute(
+        conn = studio_core.get_db_connection(db)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
                 """
-                UPDATE assets
-                SET preview_rel = ?,
-                    has_preview = 1,
-                    relink_status = 'RELINKED_PASS',
-                    vision_qa_status = 'PASS',
-                    qa_verified = 1,
-                    score = 5,
-                    user_flagged = 0
-                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                SELECT preview_rel, COALESCE(manual_user_locked, 0)
+                FROM assets
+                WHERE asset_id = ?
                 """,
-                (preview_rel, asset_id),
-            )
-        else:
-            conn.execute(
-                """
-                UPDATE assets
-                SET preview_rel = ?,
-                    has_preview = 1,
-                    relink_status = 'RELINK_FAILED',
-                    vision_qa_status = ?
-                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
-                """,
-                (preview_rel, f"REJECT:{notes[:120] or 'VISUAL_QA_FAILED'}", asset_id),
-            )
-        conn.commit()
-        updated = conn.total_changes
+                (asset_id,),
+            ).fetchone()
+            if existing is None:
+                conn.rollback()
+                dst.unlink(missing_ok=True)
+                return {"ok": False, "error": "ASSET_NOT_FOUND"}
+            if int(existing[1] or 0) == 1:
+                conn.rollback()
+                dst.unlink(missing_ok=True)
+                return {"ok": False, "error": "ASSET_MANUALLY_LOCKED"}
+
+            old_preview_rel = str(existing[0] or "")
+            if is_pass:
+                cursor = conn.execute(
+                    """
+                    UPDATE assets
+                    SET preview_rel = ?,
+                        has_preview = 1,
+                        relink_status = 'RELINKED_PASS',
+                        vision_qa_status = 'PASS',
+                        qa_verified = 1,
+                        score = 5,
+                        user_flagged = 0
+                    WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                    """,
+                    (preview_rel, asset_id),
+                )
+            else:
+                cursor = conn.execute(
+                    """
+                    UPDATE assets
+                    SET preview_rel = ?,
+                        has_preview = 1,
+                        relink_status = 'RELINK_FAILED',
+                        vision_qa_status = ?
+                    WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                    """,
+                    (preview_rel, f"REJECT:{notes[:120] or 'VISUAL_QA_FAILED'}", asset_id),
+                )
+            cursor_rowcount = int(cursor.rowcount)
+            if cursor_rowcount != 1:
+                conn.rollback()
+                dst.unlink(missing_ok=True)
+                return {"ok": False, "error": "ASSET_LOCKED_OR_MISSING"}
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
     except Exception:
-        conn.rollback()
+        try:
+            dst.unlink(missing_ok=True)
+        except OSError:
+            pass
         raise
-    finally:
-        conn.close()
+
+    # The DB now points to the new immutable name. Only now may the old
+    # thumbnail be removed, and only when it resolves directly inside _Thumbnails.
+    superseded_preview_deleted = False
+    superseded_preview_warning = None
+    if old_preview_rel and old_preview_rel.startswith("_Thumbnails/") and old_preview_rel != preview_rel:
+        try:
+            old_path = (assets_root / old_preview_rel).resolve()
+            thumbs_root = thumbs_dir.resolve()
+            if (
+                old_path.parent == thumbs_root
+                and old_path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
+                and old_path.is_file()
+                and old_path != dst.resolve()
+            ):
+                old_path.unlink()
+                superseded_preview_deleted = True
+        except (OSError, RuntimeError) as exc:
+            superseded_preview_warning = f"{type(exc).__name__}: {exc}"[:500]
 
     gallery_rebuilt = False
+    gallery_error = None
     if rebuild_gallery:
         sys_py = Path(r"C:\Users\mrfad\AppData\Local\Programs\Python\Python311\python.exe")
         builder = pipe_dir / "layer3_build_studio_gallery.py"
         if sys_py.is_file() and builder.is_file():
-            proc = subprocess.run(
-                [str(sys_py), str(builder), "--force"],
-                cwd=str(pipe_dir),
-                capture_output=True,
-                text=True,
-                timeout=60,
-                creationflags=_NO_WINDOW,
-            )
-            gallery_rebuilt = proc.returncode == 0
+            try:
+                proc = subprocess.run(
+                    [str(sys_py), str(builder), "--force"],
+                    cwd=str(pipe_dir),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    creationflags=_NO_WINDOW,
+                )
+                gallery_rebuilt = proc.returncode == 0
+                if not gallery_rebuilt:
+                    gallery_error = (proc.stderr or proc.stdout or "gallery rebuild failed")[-1000:]
+            except Exception as exc:
+                gallery_error = f"{type(exc).__name__}: {exc}"[:500]
 
     return {
-        "ok": updated > 0,
+        "ok": cursor_rowcount == 1,
         "asset_id": asset_id,
         "verdict": "PASS" if is_pass else "REJECT",
         "preview_rel": preview_rel,
         "resolution": f"{w}x{h}",
         "size_kb": size_kb,
+        "superseded_preview_deleted": superseded_preview_deleted,
+        "superseded_preview_warning": superseded_preview_warning,
         "gallery_rebuilt": gallery_rebuilt,
+        "gallery_error": gallery_error,
     }
