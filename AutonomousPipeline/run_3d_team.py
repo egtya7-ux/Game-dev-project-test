@@ -563,7 +563,7 @@ async def run_batch(
             use_gpu_guard=False,
         )
         print(f"[3D_TEAM] Worker result: ok={wres.get('ok')} slots={wres.get('slots_wired')} glb={wres.get('glb_exported')} rendered={wres.get('rendered')}", flush=True)
-        if not wres.get("ok") or not wres.get("rendered"):
+        if not wres.get("ok") or not wres.get("rendered") or not wres.get("glb_exported"):
             _cleanup_fresh_preview(item, targets, cfg)
             per_asset_results.append({
                 "asset_id": item["asset_id"],
@@ -571,7 +571,7 @@ async def run_batch(
                 "strategy": plan.get("strategy"),
                 "worker": wres,
                 "status": "BLENDER_WORKER_FAILED",
-                "commit": {"ok": False, "error": "Skipped vision/commit because Blender did not produce a fresh verified render."},
+                "commit": {"ok": False, "error": "Skipped vision/commit because Blender did not produce a fresh render and game-ready GLB."},
             })
             continue
 
@@ -589,7 +589,7 @@ async def run_batch(
                 gpu_info=gpu_info,
                 use_gpu_guard=False,
             )
-            if not wres.get("ok") or not wres.get("rendered"):
+            if not wres.get("ok") or not wres.get("rendered") or not wres.get("glb_exported"):
                 _cleanup_fresh_preview(item, targets, cfg)
                 per_asset_results.append({
                     "asset_id": item["asset_id"],
@@ -597,7 +597,7 @@ async def run_batch(
                     "strategy": plan.get("strategy"),
                     "worker": wres,
                     "status": "BLENDER_RETRY_FAILED",
-                    "commit": {"ok": False, "error": "Skipped vision/commit because the close-up retry did not produce a fresh render."},
+                    "commit": {"ok": False, "error": "Skipped vision/commit because the close-up retry did not produce a fresh render and game-ready GLB."},
                 })
                 continue
             qa = inspect_render_with_vision_model(targets["preview_png"], item["name"])
