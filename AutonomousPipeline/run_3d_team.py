@@ -139,93 +139,103 @@ def _load_persona_excerpt(path: Path, max_chars: int = 700) -> str:
     return text[:max_chars]
 
 
-def _prepare_3d_model_runtime(
+def _validate_3d_model_runtime(
     cfg: dict[str, Any],
     *,
     station: str | None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Resolve and validate the exact model/provider selections used by this 3D run."""
+    execution_context: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate only models used by the selected execution path, after license/resource preflight."""
     routing = resolve_3d_team_routing(cfg)
-    vision_active = station is None or station == "visual_qa_judge"
-    vision_route = _resolve_vision_model_route(cfg.get("team_3d_settings", {})) if vision_active else None
-    context = build_3d_execution_context(
-        cfg,
-        station=station,
-        vision_route=vision_route,
-        vision_active=vision_active,
-    )
-
     validation: dict[str, Any] = {
         "gateway_reachable": None,
         "required_models_available": [],
         "optional_models_available": [],
         "vision_capability": "not_required",
+        "catalogue_validation": [],
     }
 
-    if routing.get("requires_gateway"):
-        # Explicit provider affinity is already pinned by resolve_3d_team_routing.
-        require_provider_runtime(routing)
-        validation["gateway_reachable"] = True
-        validation["required_models_available"] = [
-            f"{item['provider']}::{item['model_id']}"
-            for item in routing.get("selections", [])
-        ]
-    else:
-        required_refs: list[dict[str, str]] = []
-        for item in context["models"]:
-            if not item.get("required_for_selected_path") or not item.get("provider"):
-                continue
-            ref = parse_model_reference(item["model_id"], item["provider"])
-            if ref:
-                required_refs.append(ref)
-        missing = unavailable_model_labels(required_refs)
-        if missing:
-            raise RuntimeError(
-                "Configured 3D provider/model IDs are unavailable: " + ", ".join(missing)
+    station_models = [
+        item for item in execution_context["models"]
+        if str(item.get("role") or "").startswith("station:")
+        and item.get("required_for_selected_path")
+    ]
+    if station_models:
+        selected = station_models[0]
+        ref = None
+        if selected.get("provider") and selected.get("model_id"):
+            ref = parse_model_reference(selected["model_id"], selected["provider"])
+        if ref:
+            if routing.get("requires_gateway"):
+                require_provider_runtime(routing, selections=[ref])
+                validation["gateway_reachable"] = True
+            else:
+                missing = unavailable_model_labels([ref])
+                if missing:
+                    raise RuntimeError(
+                        "Configured 3D station model is unavailable: " + ", ".join(missing)
+                    )
+            validation["required_models_available"].append(
+                f"{ref['provider']}::{ref['model_id']}"
             )
-        validation["required_models_available"] = [
-            f"{item['provider']}::{item['model_id']}"
-            for item in required_refs
-        ]
+            validation["catalogue_validation"].append("station_model:verified")
+        else:
+            validation["catalogue_validation"].append(
+                "station_model:custom_base_url_unverified"
+            )
 
-    # The PBR planner is currently an optional Ollama /api/generate enhancement;
-    # if absent, inspect_asset_and_plan_materials falls back to semantic PBR search.
-    for item in context["models"]:
-        if item["role"] != "pbr_art_director_optional" or not item.get("provider") or not item.get("model_id"):
+    # The PBR Art Director is an optional Ollama enhancement; the implementation
+    # falls back to deterministic semantic PBR search if that model is unavailable.
+    for item in execution_context["models"]:
+        if item.get("role") != "pbr_art_director_optional":
             continue
-        ref = parse_model_reference(item["model_id"], item["provider"])
+        if item.get("route") != "ollama_api_generate" or not item.get("model_id"):
+            validation["catalogue_validation"].append(
+                "pbr_art_director:optional_route_not_compatible"
+            )
+            continue
+        ref = parse_model_reference(item["model_id"], "ollama")
         if ref and is_model_available(ref):
             validation["optional_models_available"].append(
                 f"{ref['provider']}::{ref['model_id']}"
             )
+            validation["catalogue_validation"].append("pbr_art_director:available")
         else:
             validation.setdefault("optional_model_warnings", []).append(
-                f"optional PBR Art Director model unavailable: {item.get('provider')}::{item.get('model_id')}"
+                f"optional Ollama PBR Art Director model unavailable: {item.get('model_id')}"
             )
+            validation["catalogue_validation"].append("pbr_art_director:unavailable_fallback_allowed")
 
-    if vision_route is not None:
+    vision_models = [
+        item for item in execution_context["models"]
+        if item.get("role") == "vision_qa" and item.get("required_for_selected_path")
+    ]
+    if vision_models:
+        vision = _resolve_vision_model_route(cfg.get("team_3d_settings", {}))
         if not is_gateway_reachable():
             raise RuntimeError(
                 "Hybrid Gateway is unavailable; the configured Vision QA route requires 8788."
             )
         vision_ref = parse_model_reference(
-            vision_route["qualified_model"],
-            vision_route["provider"],
+            vision["qualified_model"],
+            vision["provider"],
         )
         if not vision_ref or not is_model_available(vision_ref):
             raise RuntimeError(
                 "Configured Vision QA model is unavailable: "
-                f"{vision_route['qualified_model']}"
+                f"{vision['qualified_model']}"
             )
         _assert_vision_model_capable(
-            vision_route["provider"],
-            vision_route["model_id"],
+            vision["provider"],
+            vision["model_id"],
         )
         validation["gateway_reachable"] = True
         validation["vision_capability"] = "verified_by_provider_metadata"
-        validation["vision_model"] = vision_route["qualified_model"]
+        validation["vision_model"] = vision["qualified_model"]
+        validation["required_models_available"].append(vision["qualified_model"])
+        validation["catalogue_validation"].append("vision_model:available_and_vision_capable")
 
-    return context, validation
+    return validation
 
 
 def build_station_agent(station_name: str, cfg: dict[str, Any] | None = None) -> Agent:
@@ -520,6 +530,16 @@ async def run_batch(
             use_gpu_guard=False,
         )
         print(f"[3D_TEAM] Worker result: ok={wres.get('ok')} slots={wres.get('slots_wired')} glb={wres.get('glb_exported')} rendered={wres.get('rendered')}", flush=True)
+        if not wres.get("ok") or not wres.get("rendered"):
+            per_asset_results.append({
+                "asset_id": item["asset_id"],
+                "name": item["name"],
+                "strategy": plan.get("strategy"),
+                "worker": wres,
+                "status": "BLENDER_WORKER_FAILED",
+                "commit": {"ok": False, "error": "Skipped vision/commit because Blender did not produce a fresh verified render."},
+            })
+            continue
 
         qa = inspect_render_with_vision_model(targets["preview_png"], item["name"])
         print(f"[3D_TEAM] Vision QA (attempt 1): verdict={qa.get('verdict')} | {qa.get('reason')}", flush=True)
@@ -534,6 +554,16 @@ async def run_batch(
                 gpu_info=gpu_info,
                 use_gpu_guard=False,
             )
+            if not wres.get("ok") or not wres.get("rendered"):
+                per_asset_results.append({
+                    "asset_id": item["asset_id"],
+                    "name": item["name"],
+                    "strategy": plan.get("strategy"),
+                    "worker": wres,
+                    "status": "BLENDER_RETRY_FAILED",
+                    "commit": {"ok": False, "error": "Skipped vision/commit because the close-up retry did not produce a fresh render."},
+                })
+                continue
             qa = inspect_render_with_vision_model(targets["preview_png"], item["name"])
             print(f"[3D_TEAM] Vision QA (attempt 2): verdict={qa.get('verdict')} | {qa.get('reason')}", flush=True)
 
@@ -558,7 +588,21 @@ async def run_batch(
             "commit": commit,
             "targets": targets,
         })
-    return {"status": "OK", "batch_count": batch["count"], "assets": per_asset_results}
+    failed_assets = [
+        item["asset_id"]
+        for item in per_asset_results
+        if item.get("status") in {"BLENDER_WORKER_FAILED", "BLENDER_RETRY_FAILED"}
+        or (
+            item.get("commit") is not None
+            and not item.get("commit", {}).get("ok", False)
+        )
+    ]
+    return {
+        "status": "PARTIAL" if failed_assets else "OK",
+        "batch_count": batch["count"],
+        "failed_asset_ids": failed_assets,
+        "assets": per_asset_results,
+    }
 
 
 def main() -> int:
@@ -598,25 +642,42 @@ def main() -> int:
         }, indent=2, ensure_ascii=False))
         return 0
 
-    try:
-        execution_context, model_validation = _prepare_3d_model_runtime(
+    vision_active = args.station is None or args.station == "visual_qa_judge"
+    vision_route = _resolve_vision_model_route(cfg.get("team_3d_settings", {})) if vision_active else None
+    execution_context = build_3d_execution_context(
+        cfg,
+        station=args.station,
+        vision_route=vision_route,
+        vision_active=vision_active,
+    )
+
+    def _execute(gpu_info: dict[str, Any]) -> dict[str, Any]:
+        model_validation = _validate_3d_model_runtime(
             cfg,
             station=args.station,
+            execution_context=execution_context,
         )
-
-        def _execute(gpu_info: dict[str, Any]) -> dict[str, Any]:
-            result = asyncio.run(
-                run_batch(
-                    args.batch,
-                    station=args.station,
-                    gpu_info=gpu_info,
-                )
+        result = asyncio.run(
+            run_batch(
+                args.batch,
+                station=args.station,
+                gpu_info=gpu_info,
             )
-            return {
-                "batch": result,
-                "model_validation": model_validation,
-            }
+        )
+        if result.get("status") != "OK":
+            raise RuntimeError(
+                "3D team batch completed partially; some assets were not committed. "
+                + json.dumps({
+                    "failed_asset_ids": result.get("failed_asset_ids", []),
+                    "batch_count": result.get("batch_count", 0),
+                }, ensure_ascii=False)
+            )
+        return {
+            "batch": result,
+            "model_validation": model_validation,
+        }
 
+    try:
         orchestrated = run_orchestrated_job(
             "three_d_team_factory",
             _execute,
@@ -624,7 +685,6 @@ def main() -> int:
             pass_gpu_info=True,
             execution_context={
                 **execution_context,
-                "model_validation": model_validation,
                 "non_commercial_opt_in": args.allow_non_commercial,
             },
         )
@@ -644,8 +704,8 @@ def main() -> int:
         return 2
 
     print(json.dumps(orchestrated.get("result"), indent=2, ensure_ascii=False), flush=True)
-    batch_result = orchestrated.get("result", {}).get("batch", {})
-    return 0 if batch_result.get("status") == "OK" else 1
+    return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
