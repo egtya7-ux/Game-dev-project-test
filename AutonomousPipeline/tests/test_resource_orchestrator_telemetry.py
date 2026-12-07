@@ -85,7 +85,7 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
             mock.patch.object(resource_orchestrator, "_append_telemetry", side_effect=records.append),
         ):
             result = resource_orchestrator.run_orchestrated_job(
-                "game_asset_prep",
+                "blender_headless_geometry",
                 lambda: "already-guarded",
                 manage_gpu_guard=False,
             )
