@@ -477,11 +477,16 @@ def start_mesh_cleanup_smooth_job(asset_id: str) -> dict[str, Any]:
             script_path = out_dir / "cleanup.py"
             script_path.write_text(script, encoding="utf-8")
             _update_job(job_id, progress=45, stage_ar=f"جاري تنظيف وتنعيم «{mesh.name}» في Blender 5.3...")
-            subprocess.run(
+            blender_result = _run_guarded_blender(
                 [str(BLENDER_EXE), "-b", "--python", str(script_path)],
-                capture_output=True, text=True, timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                owner=f"studio_job_runner:mesh_cleanup:{asset_id}",
+                timeout_sec=180,
             )
+            if blender_result.returncode != 0:
+                raise RuntimeError(
+                    "فشل Blender أثناء تنظيف المجسم: "
+                    + (blender_result.stderr or blender_result.stdout or "unknown error")[-600:]
+                )
             if not out_glb.is_file() or out_glb.stat().st_size < 100:
                 raise RuntimeError("فشل تصدير المجسم المنظّف من Blender.")
             after_png = out_dir / f"{out_glb.stem}_preview.png"
@@ -563,11 +568,16 @@ def start_auto_rigify_job(asset_id: str) -> dict[str, Any]:
             script_path = out_dir / "rig.py"
             script_path.write_text(script, encoding="utf-8")
             _update_job(job_id, progress=50, stage_ar=f"جاري تركيب الهيكل العظمي (Rigify) على «{mesh.name}»...")
-            subprocess.run(
+            blender_result = _run_guarded_blender(
                 [str(BLENDER_EXE), "-b", "--python", str(script_path)],
-                capture_output=True, text=True, timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                owner=f"studio_job_runner:rigging:{asset_id}",
+                timeout_sec=180,
             )
+            if blender_result.returncode != 0:
+                raise RuntimeError(
+                    "فشل Blender أثناء تركيب الهيكل العظمي: "
+                    + (blender_result.stderr or blender_result.stdout or "unknown error")[-600:]
+                )
             if not out_glb.is_file() or out_glb.stat().st_size < 100:
                 raise RuntimeError("فشل تصدير الشخصية المريّجة من Blender.")
             after_png = out_dir / f"{out_glb.stem}_preview.png"
