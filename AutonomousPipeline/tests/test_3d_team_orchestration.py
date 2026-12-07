@@ -53,7 +53,22 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
                 "inspect_asset_and_plan_materials",
                 return_value={"strategy": "ORIGINAL_TEXTURES", "model_file": self.item["path"]},
             ),
+            mock.patch.object(run_3d_team, "_clear_fresh_preview_before_worker"),
+            mock.patch.object(run_3d_team, "_cleanup_fresh_preview"),
         )
+
+    def test_fresh_preview_targets_are_unique_and_separated_from_stable_library_preview(self):
+        cfg = {"paths": {"assets_root": "G:/Assets"}}
+        item = {"asset_id": "asset-001", "path": "G:/Assets/TestAsset/model.glb"}
+        first = run_3d_team._artifact_targets_for_item(item, cfg, fresh_preview=True)
+        second = run_3d_team._artifact_targets_for_item(item, cfg, fresh_preview=True)
+        stable = run_3d_team._artifact_targets_for_item(item, cfg, fresh_preview=False)
+
+        self.assertNotEqual(first["preview_png"], second["preview_png"])
+        self.assertNotEqual(first["preview_png"], stable["preview_png"])
+        self.assertTrue(Path(first["preview_png"]).name.startswith("bw_asset-001_"))
+        self.assertTrue(Path(first["preview_png"]).name.endswith(".png"))
+        self.assertEqual(Path(stable["preview_png"]).name, "bw_asset-001.png")
 
     def test_failed_blender_worker_never_inspects_or_commits_stale_preview(self):
         common = self._common_patches()
@@ -62,6 +77,8 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
             common[1],
             common[2],
             common[3],
+            common[4],
+            common[5],
             mock.patch.object(
                 run_3d_team,
                 "run_blender_factory_worker",
@@ -90,6 +107,8 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
             common[1],
             common[2],
             common[3],
+            common[4],
+            common[5],
             mock.patch.object(
                 run_3d_team,
                 "run_blender_factory_worker",
