@@ -130,6 +130,22 @@ def _wait_ready(url: str, timeout_sec: float = 10.0) -> bool:
     return False
 
 
+def _wait_process(match: str, timeout_sec: float = 8.0) -> bool:
+    """Wait until a named background service process is visible."""
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        if _proc_running(match):
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def _summarize_readiness(checks: dict[str, bool]) -> dict[str, Any]:
+    """Return a deterministic startup result; every supplied check is required."""
+    failed = [name for name, ready in checks.items() if not ready]
+    return {"ok": not failed, "failed": failed, "checks": dict(checks)}
+
+
 def _spawn_silent(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, log_path: Path | None = None) -> int:
     flags = (
         getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -149,7 +165,7 @@ def _spawn_silent(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, 
 def ensure_txtai_search_service() -> dict[str, object]:
     """Start CPU-only persistent txtai search service (8789) if not already running (idempotent, no duplicates)."""
     if _port_open(8789) or _proc_running("txtai_search_service.py"):
-        ready = _http_healthy("http://127.0.0.1:8789/health", timeout=1.0)
+        ready = _wait_ready("http://127.0.0.1:8789/health", timeout_sec=12.0)
         _log(f"Persistent txtai Search Service (8789) already running (ready={ready}).")
         return {"started": False, "already_running": True, "ready": ready, "device": "cpu"}
     py_txtai = str(COMFY_PYW if COMFY_PYW.exists() else COMFY_PY)
@@ -158,7 +174,9 @@ def ensure_txtai_search_service() -> dict[str, object]:
     pid = _spawn_silent([py_txtai, str(PROJECT_ROOT / "tools" / "txtai_search_service.py")], PROJECT_ROOT, env=env)
     _record_owned_pid("txtai_search", pid)
     _log(f"Started Persistent CPU txtai Search Service (8789) PID={pid}")
-    return {"started": True, "already_running": False, "pid": pid, "device": "cpu"}
+    ready = _wait_ready("http://127.0.0.1:8789/health", timeout_sec=20.0)
+    _log(f"Persistent txtai Search Service readiness: {ready}")
+    return {"started": True, "already_running": False, "pid": pid, "ready": ready, "device": "cpu"}
 
 
 def start_comfyui_managed() -> dict[str, Any]:
@@ -402,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         _log("Gallery Server (8765) already listening.")
 
-    ensure_txtai_search_service()
+    txtai_result = ensure_txtai_search_service()
 
     if not _proc_running("watchdog_inbox.py"):
         pid = _spawn_silent([py_sys, str(ASSETS_PIPE / "watchdog_inbox.py")], ASSETS_PIPE)
@@ -418,14 +436,31 @@ def main(argv: list[str] | None = None) -> int:
     else:
         _log("AutonomousPipeline Supervisor already running.")
 
+    checks = {
+        "control_center": _wait_ready("http://127.0.0.1:8787/api/status", timeout_sec=15.0),
+        "hybrid_gateway": _wait_ready("http://127.0.0.1:8788/health", timeout_sec=15.0),
+        "gallery": _wait_ready("http://127.0.0.1:8765/GALLERY.html", timeout_sec=15.0),
+        "txtai_search": bool(txtai_result.get("ready")) or _wait_ready(
+            "http://127.0.0.1:8789/health", timeout_sec=10.0
+        ),
+        "watchdog_inbox": _wait_process("watchdog_inbox.py", timeout_sec=8.0),
+        "supervisor": _wait_process("AutonomousPipeline\\\\supervisor.py", timeout_sec=8.0),
+    }
+
     if args.with_comfyui:
         c_res = start_comfyui_managed()
         _log(f"ComfyUI startup result: {c_res}")
+        checks["comfyui"] = bool(c_res.get("ok")) and _wait_ready(
+            "http://127.0.0.1:8188/system_stats", timeout_sec=45.0
+        )
 
-    cc_ready = _wait_ready("http://127.0.0.1:8787/api/status", timeout_sec=10.0)
-    gal_ready = _wait_ready("http://127.0.0.1:8765/GALLERY.html", timeout_sec=10.0)
-    _log(f"Readiness check: ControlCenter={cc_ready} | Gallery={gal_ready}")
-    return 0 if cc_ready else 1
+    readiness = _summarize_readiness(checks)
+    _log(f"Startup readiness: {json.dumps(readiness, ensure_ascii=False)}")
+    if not readiness["ok"]:
+        _log("ERROR: One or more required services did not become ready; dashboard success is not reported.")
+        return 1
+    _log("PASS: All required studio services reached their readiness conditions.")
+    return 0
 
 
 if __name__ == "__main__":
