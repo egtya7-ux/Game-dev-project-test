@@ -412,6 +412,19 @@ def _append_telemetry(record: dict[str, Any], log_path: Path = TELEMETRY_LOG) ->
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def _append_telemetry_best_effort(record: dict[str, Any], log_path: Path) -> str | None:
+    """Append telemetry without changing the workload/preflight outcome.
+
+    Returns a diagnostic warning when persistence fails; callers surface it
+    without turning a completed job or blocked preflight into a false failure.
+    """
+    try:
+        _append_telemetry(record, log_path)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
 def run_orchestrated_job(
     workload_id: str,
     fn: Callable[[], Any],
@@ -427,8 +440,17 @@ def run_orchestrated_job(
     """
     pre = preflight_check(workload_id, allow_non_commercial=allow_non_commercial)
     if not pre["ok"]:
-        _append_telemetry({"event": "preflight_blocked", "workload_id": workload_id, "state": pre["state"], "reason": pre.get("reason")}, telemetry_path)
-        return pre
+        record = {
+            "event": "preflight_blocked",
+            "workload_id": workload_id,
+            "state": pre["state"],
+            "reason": pre.get("reason"),
+        }
+        telemetry_warning = _append_telemetry_best_effort(record, telemetry_path)
+        result = dict(pre)
+        if telemetry_warning:
+            result["telemetry_warning"] = telemetry_warning
+        return result
 
     prof = BACKBONE_PROFILES[workload_id]
     t0 = time.time()
@@ -465,10 +487,7 @@ def run_orchestrated_job(
             "ram_free_after_mb": post_res.get("ram_free_mb"),
         }
         # Preserve the original workload/guard exception if telemetry itself is unavailable.
-        try:
-            _append_telemetry(record, telemetry_path)
-        except Exception:
-            pass
+        _append_telemetry_best_effort(record, telemetry_path)
         raise
 
     post_res = sample_live_resources()
@@ -483,5 +502,8 @@ def run_orchestrated_job(
         "ram_free_before_mb": pre_res.get("ram_free_mb"),
         "ram_free_after_mb": post_res.get("ram_free_mb"),
     }
-    _append_telemetry(record, telemetry_path)
-    return {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    telemetry_warning = _append_telemetry_best_effort(record, telemetry_path)
+    outcome = {"ok": True, "state": pre["state"], "result": result, "telemetry": record}
+    if telemetry_warning:
+        outcome["telemetry_warning"] = telemetry_warning
+    return outcome
