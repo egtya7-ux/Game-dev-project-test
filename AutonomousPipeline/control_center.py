@@ -380,7 +380,11 @@ def _query_process_identity(pid: int) -> dict[str, Any] | None:
 
 def _record_control_center_process(key: str, pid: int) -> bool:
     identity = _query_process_identity(pid)
-    return _PROCESS_OWNERSHIP.record_process("control_center", key, int(pid), identity)
+    try:
+        return _PROCESS_OWNERSHIP.record_process("control_center", key, int(pid), identity)
+    except Exception as exc:
+        print(f"WARNING: could not persist Control Center ownership for {key} PID={pid}: {exc}", flush=True)
+        return False
 
 
 def _control_center_owns_current_process(key: str) -> tuple[bool, int | None]:
