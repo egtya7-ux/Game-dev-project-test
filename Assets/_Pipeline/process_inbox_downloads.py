@@ -3,16 +3,16 @@ Process G:\Games-dev\Assets\00_Inbox_Downloads
 ==============================================
 1. Leaves .crdownload files & inbox metadata files untouched.
 2. Deduplicates & moves unique .gma files -> 06_Engine_Packages_Tools/04_Game_Maps_Source_Mods/GMod_Workshop_Addons
-3. Detects & removes verified duplicate folders already present in 02_3D_Assets (existing_size >= 85% of inbox_size).
+3. Detects duplicate candidates and moves them to _Pipeline/inbox_quarantine (no destructive dedup deletion).
 4. Perceptual hash deduplication for images (pHash/dHash/aHash) before ingestion.
 5. Moves all new packs to their exact target categories (Characters, Vehicles, Weapons, Animations, Packages).
-6. Extracts nested .zip/.rar archives inside newly added packs (using zipfile / tar -xf).
+6. Extracts nested ZIP archives only after path/type/size validation; automatic RAR extraction is disabled.
 7. Extracts AI generation metadata from PNG/JPEG/WEBP (prompts, models, LoRAs, seeds).
 8. **NEW: 3D Asset Classification via FileOrganizer (multi-provider AI + 3D metadata routing)**
 9. **NEW: Semantic Search & Agentic Reorganization via SenseTree (ONNX embeddings + Agentic AI)**
 10. Indexes every new pack into knowledge.db with verified disk formats, best preview image,
    AI metadata, rich 3-layer Arabic descriptions, then rebuilds GALLERY.html.
-11. Records all operations in undo_ledger for full rollback capability.
+11. Records ingestion operations in undo_ledger; quarantined candidates are preserved for manual review.
 12. Learns from human corrections via ingestion_learnings.
 
 Uses unified ingestion_classifier for AI-powered classification with deterministic fallback.
