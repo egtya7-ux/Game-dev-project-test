@@ -160,6 +160,28 @@ class Test3DTeamBatchOrchestration(unittest.TestCase):
         self.assertTrue(Path(first["preview_png"]).name.endswith(".png"))
         self.assertEqual(Path(stable["preview_png"]).name, "bw_asset-001.png")
 
+    def test_lookdev_station_uses_unique_preview_instead_of_overwriting_library_thumbnail(self):
+        common = self._common_patches()
+        with (
+            common[0],
+            common[1],
+            common[2] as targets,
+            common[3],
+            common[4],
+            common[5],
+            mock.patch.object(
+                run_3d_team,
+                "run_station_once",
+                new=mock.AsyncMock(return_value={"status": "OK", "station": "lookdev_photographer"}),
+            ),
+        ):
+            result = asyncio.run(
+                run_3d_team.run_batch(1, station="lookdev_photographer", gpu_info=self.gpu_info)
+            )
+
+        self.assertEqual(result["status"], "OK")
+        self.assertTrue(targets.call_args.kwargs["fresh_preview"])
+
     def test_failed_blender_worker_never_inspects_or_commits_stale_preview(self):
         common = self._common_patches()
         with (
