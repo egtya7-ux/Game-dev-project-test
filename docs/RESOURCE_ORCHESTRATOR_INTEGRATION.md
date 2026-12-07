@@ -20,9 +20,9 @@ Callers must not set this option for unguarded work. The default remains `manage
 
 ## Workloads not generalized yet
 
-The remaining ComfyUI workflows are not mapped to one catch-all profile:
+The remaining generic ComfyUI workflows are not mapped to one catch-all profile:
 - Generic image generation can select different local checkpoints and node graphs.
-- Hunyuan3D PBR paint has a dedicated workload profile whose commercial clearance is explicitly pending; this integration does not bypass that gate.
+- Hunyuan3D PBR paint has its own dedicated profile and is integrated per action in the reprocess queue; its commercial clearance remains explicitly pending.
 - Other model-backed or remote-provider paths have different resource, model, and licensing requirements.
 
 They should be connected only after each operation has an accurate profile for its model/provider, resource limits, ComfyUI usage, Unity dependency, and license state. The same caution applies to Control Center dispatch tracks: a shared GPU guard alone does not supply a correct workload profile.
@@ -74,3 +74,19 @@ response carries a `telemetry_warning`. A preflight block likewise remains a
 block even if its audit event cannot be written; the response exposes the
 telemetry write error. Failure-event telemetry remains best-effort and never
 masks the original workload exception.
+
+## Reprocess guard ownership and child tracking
+
+For the default reprocess executor, the orchestrator owns the GPU guard during
+Blender factory planning, including the optional Ollama PBR Art Director call.
+It passes the same guard info object to `run_blender_factory_worker` with
+`use_gpu_guard=False`. The factory worker registers the Blender child PID with
+that parent guard, so the process that owns the lock also owns the child
+lifecycle record. It does not create a nested guard for this path.
+
+For the default Hunyuan paint action, `submit_paint_job` already owns a
+ComfyUI-aware `gpu_guard(uses_comfyui=True)` and its `/free` cleanup. The
+orchestrator still performs preflight and outcome telemetry, but uses
+`manage_gpu_guard=False` for that callback to avoid a second ComfyUI cleanup.
+Injected/custom executors retain the orchestrator-managed guard unless they
+explicitly implement their own guard contract.
