@@ -395,6 +395,12 @@ function closeModal() {
   document.getElementById('exec-modal').classList.remove('open');
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
 function renderModelStats(catKey, modelId, targetElId) {
   const list = MODEL_CATALOG[catKey] || [];
   const m = list.find(x => x.id === modelId) || list[0];
@@ -416,8 +422,16 @@ async function loadModelCatalog() {
    ['pbr_paint', 'gen-pbr-model', 'gen-pbr-stats']].forEach(([cat, selId, statId]) => {
     const sel = document.getElementById(selId);
     if (!sel) return;
-    sel.innerHTML = (MODEL_CATALOG[cat] || []).map(m => `<option value="${m.id}">${m.name_ar}</option>`).join('');
+    const models = MODEL_CATALOG[cat] || [];
+    sel.disabled = models.length === 0;
+    sel.innerHTML = models.length
+      ? models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name_ar)}</option>`).join('')
+      : '<option value="">لا توجد نماذج متاحة من LocalAI أو Ollama حالياً</option>';
     if (sel.value) renderModelStats(cat, sel.value, statId);
+    if (cat === 'llm_analysis' && !models.length) {
+      const status = document.getElementById('localai-status-line');
+      if (status) status.textContent = 'لم يتم اكتشاف نماذج متاحة؛ تحقق من تشغيل LocalAI أو Ollama وإضافة النماذج إليهما.';
+    }
   });
 }
 
@@ -639,7 +653,7 @@ async function openRepairActionModal(assetId, actionId, assetName, prevUrl) {
       <div class="field">
         <label>اختر النموذج / المحرك المنفّذ</label>
         <select id="modal-model-sel" onchange="renderModelStats('${cat}', this.value, 'modal-model-stats')">
-          ${models.map(m => `<option value="${m.id}">${m.name_ar}</option>`).join('')}
+          ${models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name_ar)}</option>`).join('')}
         </select>
         <div id="modal-model-stats" class="stats-strip"></div>
       </div>
@@ -691,8 +705,12 @@ async function launchImageGenModal() {
 
 async function launchLlmModal() {
   const prompt = document.getElementById('localai-prompt').value.trim();
-  const mid = document.getElementById('gen-llm-model').value || 'localai_qwen';
-  openModal(`تشغيل الذكاء اللغوي (${mid})`, 'معالجة الطلب وإرجاع النتيجة');
+  const mid = document.getElementById('gen-llm-model').value;
+  if (!mid) {
+    notify('لا توجد نماذج متاحة للاختيار. شغّل LocalAI أو Ollama ثم حدّث القائمة.');
+    return;
+  }
+  openModal(`تشغيل الذكاء اللغوي (${escapeHtml(mid)})`, 'سيتم استخدام النموذج المحدد دون تحويل صامت إلى مزود آخر');
   const r = await fetch('/api/jobs/localai-asset', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt, model_id: mid })
