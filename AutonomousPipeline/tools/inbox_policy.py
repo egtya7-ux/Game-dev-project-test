@@ -28,5 +28,8 @@ def inbox_auto_processing_enabled(config: dict[str, Any] | None = None) -> bool:
         except (OSError, json.JSONDecodeError, TypeError):
             return False
 
+    if not isinstance(config, dict):
+        return False
+
     workflows = config.get("workflows", {})
     return isinstance(workflows, dict) and workflows.get("auto_run_inbox_on_new_items") is True
