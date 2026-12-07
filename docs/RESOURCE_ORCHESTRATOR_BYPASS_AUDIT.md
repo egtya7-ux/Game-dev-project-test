@@ -13,6 +13,7 @@ Having the first does not imply the other two are present.
 | Entry point | Current protection | Orchestrator state |
 |---|---|---|
 | `studio_job_runner._run_guarded_blender` — headless mesh cleanup and Rigify | The helper retains `gpu_guard.gpu_job`, registers the Blender PID, and retains timeout handling | Integrated through `blender_headless_geometry`; RAM, lock and Unity preflight plus completion/failure telemetry |
+| `Assets/_Pipeline/batch_certify_5of5_qa.py` — parallel 5/5 certification | Up to six Blender child processes; child PIDs are registered in the orchestrator-owned guard | Integrated through `blender_qa_certification`; 4-GiB RAM admission gate, RAM-aware concurrency, Unity and lock gate, child tracking and outcome telemetry. Both selection and promotion exclude `manual_user_locked=1`. |
 
 The orchestrator is called with `manage_gpu_guard=False` only because the callable itself enters the existing shared GPU guard. This avoids acquiring a second guard while retaining preflight and telemetry.
 
@@ -22,18 +23,21 @@ The Control Center's `_GPU_TRACKS` and `cmd_map` currently expose the following 
 
 | Dispatch track | Target / operation | Existing guard evidence | Why it needs a dedicated profile or follow-up |
 |---|---|---|---|
-| `team_3d` | `run_3d_team.py` — provider-routed 3D agents plus headless Blender factory work | Outer `gpu_job`; Blender factory worker also enters `gpu_job` and registers its child | Agent models/providers come from configuration; a static profile must account for selected coordinator and station models, plus Blender. |
-| `visual_qa` | `Assets/_Pipeline/batch_certify_5of5_qa.py` — six parallel Blender QA workers | Control Center dispatch owns a GPU guard and passes the inherited-lock environment to the child | The script creates up to six concurrent Blender workers. Its resource profile must account for concurrency and direct invocation, not reuse the single-process Blender profile. |
-| `relink` | `Assets/_Pipeline/strict_original_relink.py` — original-texture relinking and render verification | Acquires the shared lock directly through `studio_core.acquire_lock` | Uses a separate lock-entry path and performs render/vision verification. Needs guard unification and a profile for its actual vision/runtime route. |
+| `team_3d` | `run_3d_team.py` — provider-routed station agents plus deterministic Blender factory and Vision QA | Integrated through `three_d_team_factory`; active Blender child PIDs are registered in the orchestrator guard; explicit provider selections and independent Vision QA are checked against provider catalogues/capabilities | 4-GiB RAM admission, shared GPU lock/inherited-lock awareness, Unity gate, execution-context telemetry, no invented model VRAM threshold, and fail-closed commercial clearance. Direct CLI requires `--allow-non-commercial`; Control Center does not silently opt in. Station MCP server is separately managed, not claimed as a child PID. Default factory preview uses a unique per-run path; DB commit rechecks the manual lock under an immediate transaction and deletes superseded images only after the DB pointer is committed. |
+| `visual_qa` | `Assets/_Pipeline/batch_certify_5of5_qa.py` — six parallel Blender QA workers | The worker now uses Resource Orchestrator for direct and Control Center invocation | Integrated through `blender_qa_certification`; worker concurrency is capped from live RAM and each Blender PID is registered in the active guard. |
+| `relink` | `Assets/_Pipeline/strict_original_relink.py` — original diffuse relink, EEVEE render and local vision QA | The worker now uses Resource Orchestrator for the direct and Control Center entry paths; Blender child PID is registered | Integrated through `strict_original_relink`; 4-GiB RAM gate, shared lock, Unity gate, and fail-closed exact-model license review. Manual-lock conditions guard both success and failure updates. |
+
 | `siglip2_batch` | `semantic_classifier.py --batch-3d` | Batch function has its own `gpu_job` | Uses the configurable SigLIP 2 model ID and may be used through local inference or a Gateway fallback in other entry points. Profile and fallback telemetry need to reflect the actual execution path. |
 | `clap_batch` | `semantic_classifier.py --batch-audio` | Batch function has its own `gpu_job` | Uses the configurable CLAP model ID; resource and model policy should be explicit rather than inherited from an unrelated profile. |
 | `studio_factory_defects`, `studio_factory_unify5` | `batch_studio_factory.py` — Blender factory plus visual QA | GPU modes enter `gpu_job` | Visual QA model/provider is resolved from `team_3d_settings` and checked against live provider capabilities. A correct profile must reflect that configured route as well as Blender. |
 | `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action GPU protection is now delegated to Resource Orchestrator, which owns the guard by default | Partially integrated per action: Blender factory actions use `blender_studio_factory`; `hunyuan_paint` uses `hunyuan3d_paint`. Both have fail-closed license requirements. CPU-only actions and any future queue action need an explicit profile before being added to the GPU set. |
 
-The Control Center itself wraps GPU tracks in a shared GPU guard and sets the
-inherited-lock environment for the child. This protects dispatch started from
-that UI path, but it does not add Resource Orchestrator preflight or telemetry
-and should not be treated as a substitute for integration inside each worker.
+For GPU dispatch tracks that are not yet integrated, the Control Center
+still supplies only the shared GPU guard and inherited-lock environment; that
+outer wrapper is not a substitute for a workload-specific Resource Orchestrator
+profile. The `visual_qa` worker is now an exception: it performs its own
+preflight and telemetry while reusing the inherited lock and registering its
+Blender children in the active guard.
 
 ## Other relevant worker paths
 
@@ -60,15 +64,13 @@ and should not be treated as a substitute for integration inside each worker.
 
 ## Recommended order for future integrations
 
-1. Add a dedicated profile for the six-worker QA certification batch, including
-   concurrency-aware RAM/resource limits and a direct-invocation guard.
-2. Unify the direct `studio_core.acquire_lock` entry in strict relinking with
-   the shared `gpu_guard` lifecycle before adding preflight and telemetry.
-3. Add provider/model-aware profiles to the 3D factory and 3D team workflows.
-4. Add explicit SigLIP 2 and CLAP profiles and record local-versus-Gateway
+1. Integrate `batch_studio_factory.py` through Resource Orchestrator with its
+   exact optional PBR planner and Visual QA routes, and retain explicit
+   non-commercial opt-in until the configured Ollama supervisor model is cleared.
+2. Add explicit SigLIP 2 and CLAP profiles and record local-versus-Gateway
    fallback outcomes.
-5. Review the configured Ollama supervisor model's license before changing the
-   Blender factory profile from its current fail-closed state.
+3. Review and pin the exact local vision-model manifests used by strict relinking
+   before changing its fail-closed commercial license status.
 
 ## Validation status
 
