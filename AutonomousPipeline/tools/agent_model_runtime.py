@@ -89,6 +89,8 @@ def resolve_configured_agent_routing(config: dict[str, Any]) -> dict[str, Any]:
         name = str(item.get("name") or "").strip()
         if not name:
             raise ValueError("Every enabled subagent must have a non-empty name.")
+        if name in explicit_child_refs:
+            raise ValueError(f"Duplicate enabled subagent name: {name}")
         explicit_child_refs[name] = parse_model_reference(item.get("model"), item.get("provider"))
 
     provider_mode = bool(parent_ref) or any(ref is not None for ref in explicit_child_refs.values())
