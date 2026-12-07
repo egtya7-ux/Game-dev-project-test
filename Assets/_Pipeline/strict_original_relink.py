@@ -6,9 +6,11 @@ Gate 3: STRICT Original-Only Texture Relinking (Decoupled from Legacy & Cloud)
   their own folder (or immediate Textures/Mat/Img subfolder).
 - NEVER applies any generic PBR library texture and NEVER touches manual_user_locked=1.
 - Prioritizes user_flagged=1 (P0_FLAGGED_USER) before standard untextured 3D models.
-- Respects gpu.lock, uses WAL SQLite via studio_core.py, verifies every render with
-  PIL + qwen35-08b-vision:latest (verify_before_completion), uses cache-busting
-  filenames, keeps score at 4/5 (never auto-inflates to 5/5), and logs to studio_audit.jsonl.
+- Uses Resource Orchestrator + the shared gpu_guard, registers the Blender child PID,
+  and records completion/failure telemetry.
+- Uses WAL SQLite via studio_core.py, verifies every render with the local vision
+  verifier, uses cache-busted output paths, preserves score at 4/5, and logs to studio_audit.jsonl.
+- Requires explicit non-commercial CLI opt-in until exact local vision-model manifests are verified.
 """
 
 import argparse
