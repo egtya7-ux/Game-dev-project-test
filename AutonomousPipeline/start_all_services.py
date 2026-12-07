@@ -316,12 +316,21 @@ def stop_comfyui_managed() -> dict[str, Any]:
         urllib.request.urlopen(req, timeout=4).read()
     except Exception:
         pass
-    subprocess.run(
-        ["taskkill", "/PID", str(pid), "/F"],
-        capture_output=True,
-        timeout=8,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-    )
+    if not _owned_process_is_current("comfyui_api", pid):
+        return {"ok": False, "stopped": False, "owned": False,
+                "message": "تغيّرت هوية عملية ComfyUI قبل الإيقاف؛ تم الإلغاء."}
+    try:
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F"],
+            capture_output=True,
+            timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        )
+    except Exception as exc:
+        return {"ok": False, "stopped": False, "owned": True, "pid": pid, "message": str(exc)}
+    if proc.returncode != 0:
+        return {"ok": False, "stopped": False, "owned": True, "pid": pid,
+                "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف ComfyUI."}
     pids.pop("comfyui_api", None)
     _save_owned_pids(pids)
     records = _load_owned_processes()
@@ -486,12 +495,22 @@ def stop_all_owned_services() -> dict[str, Any]:
         if not _owned_process_is_current(svc, pid):
             skipped.append(f"{svc}:{pid}:identity_unverified")
             continue
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            capture_output=True,
-            timeout=8,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-        )
+        if not _owned_process_is_current(svc, pid):
+            skipped.append(f"{svc}:{pid}:identity_changed_before_stop")
+            continue
+        try:
+            proc = subprocess.run(
+                ["taskkill", "/PID", str(pid), "/F"],
+                capture_output=True,
+                timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+        except Exception as exc:
+            skipped.append(f"{svc}:{pid}:stop_error:{type(exc).__name__}")
+            continue
+        if proc.returncode != 0:
+            skipped.append(f"{svc}:{pid}:taskkill_failed")
+            continue
         stopped.append(f"{svc}:{pid}")
         pids.pop(svc, None)
         records.pop(svc, None)
