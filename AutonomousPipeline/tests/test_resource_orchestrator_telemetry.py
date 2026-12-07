@@ -170,6 +170,25 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertIn("telemetry_warning", result)
         self.assertIn("telemetry_write_error", result["telemetry"])
 
+    def test_success_is_preserved_when_telemetry_write_fails(self):
+        with (
+            mock.patch.object(resource_orchestrator, "preflight_check", return_value=self.preflight),
+            mock.patch.object(resource_orchestrator.gpu_guard, "gpu_job", self._guard()),
+            mock.patch.object(resource_orchestrator, "sample_live_resources", return_value={
+                "vram_free_mb": 5000, "ram_free_mb": 10000,
+            }),
+            mock.patch.object(
+                resource_orchestrator,
+                "_append_telemetry",
+                side_effect=OSError("disk unavailable"),
+            ),
+        ):
+            result = resource_orchestrator.run_orchestrated_job("game_asset_prep", lambda: "output")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["result"], "output")
+        self.assertIn("disk unavailable", result["telemetry_warning"])
+
     def test_preflight_block_is_preserved_when_blocked_event_cannot_be_written(self):
         blocked = {
             "ok": False,
@@ -187,6 +206,8 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["state"], "BLOCKED_INSUFFICIENT_RAM")
+        self.assertIn("telemetry_warning", result)
+        self.assertIn("disk unavailable", result["telemetry_warning"])
         self.assertIn("telemetry_write_error", result)
 
     def test_telemetry_failure_does_not_mask_original_workload_exception(self):

@@ -104,6 +104,27 @@ class TestProcessOwnershipRegistry(unittest.TestCase):
         self.assertFalse(owned)
         self.assertIsNone(pid)
 
+    def test_incomplete_identity_is_not_marked_verified(self):
+        incomplete = {
+            "pid": 790,
+            "creation_date": "created",
+            "executable_path": r"c:\\python\\python.exe",
+            "command_line": "",
+        }
+        self.assertFalse(self.registry.record_process("launcher", "service", 790, incomplete))
+        record = self.registry.read_owner("launcher")["service"]
+        self.assertIs(record["verified"], False)
+        self.assertEqual(record["pid"], 790)
+
+    def test_remove_process_is_pid_guarded_and_preserves_concurrent_records(self):
+        first = {"pid": 801, "creation_date": "a", "executable_path": "x", "command_line": "one"}
+        second = {"pid": 802, "creation_date": "b", "executable_path": "y", "command_line": "two"}
+        self.registry.record_process("launcher", "first", 801, first)
+        self.registry.record_process("launcher", "second", 802, second)
+        self.assertFalse(self.registry.remove_process("launcher", "first", expected_pid=999))
+        self.assertTrue(self.registry.remove_process("launcher", "first", expected_pid=801))
+        self.assertEqual(set(self.registry.read_owner("launcher")), {"second"})
+
     def test_corrupt_central_registry_fails_closed(self):
         (self.logs / "process_ownership.json").write_text("{broken", encoding="utf-8")
         with self.assertRaises(ProcessOwnershipError):

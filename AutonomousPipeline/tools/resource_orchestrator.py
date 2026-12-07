@@ -487,6 +487,19 @@ def _append_telemetry(record: dict[str, Any], log_path: Path = TELEMETRY_LOG) ->
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def _append_telemetry_best_effort(record: dict[str, Any], log_path: Path) -> str | None:
+    """Append telemetry without changing the workload/preflight outcome.
+
+    Returns a diagnostic warning when persistence fails; callers surface it
+    without turning a completed job or blocked preflight into a false failure.
+    """
+    try:
+        _append_telemetry(record, log_path)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
 def run_orchestrated_job(
     workload_id: str,
     fn: Callable[..., Any],
@@ -522,15 +535,12 @@ def run_orchestrated_job(
             "reason": pre.get("reason"),
             "execution_context": execution_context,
         }
-        try:
-            _append_telemetry(blocked_record, telemetry_path)
-        except Exception as telemetry_exc:
-            # A blocked preflight remains a blocked preflight even when its audit log is unavailable.
-            pre = {
-                **pre,
-                "telemetry_write_error": f"{type(telemetry_exc).__name__}: {telemetry_exc}"[:500],
-            }
-        return pre
+        telemetry_warning = _append_telemetry_best_effort(blocked_record, telemetry_path)
+        result = dict(pre)
+        if telemetry_warning:
+            result["telemetry_warning"] = telemetry_warning
+            result["telemetry_write_error"] = telemetry_warning
+        return result
 
     prof = BACKBONE_PROFILES[workload_id]
     t0 = time.time()
@@ -570,10 +580,7 @@ def run_orchestrated_job(
             "execution_context": execution_context,
         }
         # Preserve the original workload/guard exception if telemetry itself is unavailable.
-        try:
-            _append_telemetry(record, telemetry_path)
-        except Exception:
-            pass
+        _append_telemetry_best_effort(record, telemetry_path)
         raise
 
     # A failed post-run snapshot or telemetry write must not turn a successful side effect
@@ -594,19 +601,16 @@ def run_orchestrated_job(
         "ram_free_after_mb": post_res.get("ram_free_mb"),
         "execution_context": execution_context,
     }
-    telemetry_error = None
-    try:
-        _append_telemetry(record, telemetry_path)
-    except Exception as telemetry_exc:
-        telemetry_error = f"{type(telemetry_exc).__name__}: {telemetry_exc}"[:500]
-        record["telemetry_write_error"] = telemetry_error
-    response = {
+    telemetry_warning = _append_telemetry_best_effort(record, telemetry_path)
+    if telemetry_warning:
+        record["telemetry_write_error"] = telemetry_warning
+    outcome = {
         "ok": True,
         "state": pre["state"],
         "result": result,
         "telemetry": record,
         "execution_context": execution_context,
     }
-    if telemetry_error:
-        response["telemetry_warning"] = telemetry_error
-    return response
+    if telemetry_warning:
+        outcome["telemetry_warning"] = telemetry_warning
+    return outcome

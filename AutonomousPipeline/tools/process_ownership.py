@@ -255,7 +255,13 @@ class ProcessOwnershipRegistry:
                 identity_pid = int(identity.get("pid", 0))
             except (TypeError, ValueError):
                 identity_pid = 0
-        if isinstance(identity, dict) and identity_pid == pid:
+        required_identity = ("creation_date", "executable_path", "command_line")
+        complete_identity = (
+            isinstance(identity, dict)
+            and identity_pid == pid
+            and all(identity.get(field) for field in required_identity)
+        )
+        if complete_identity:
             record = {"verified": True, **identity}
         else:
             record = {"verified": False, "pid": pid}
