@@ -21,6 +21,10 @@ class ProcessOwnershipError(RuntimeError):
     """Raised when the ownership registry cannot be trusted or updated."""
 
 
+_PATH_LOCK_GUARD = threading.Lock()
+_PATH_LOCKS: dict[str, threading.RLock] = {}
+
+
 def query_windows_process_identity(pid: int) -> dict[str, Any] | None:
     """Return stable Windows identity fields for PID, or None if unverifiable."""
     script = (
@@ -92,7 +96,9 @@ class ProcessOwnershipRegistry:
         self.path = self.logs_dir / "process_ownership.json"
         self.lock_path = self.logs_dir / "process_ownership.lock"
         self.lock_timeout = max(0.1, float(lock_timeout))
-        self._thread_lock = threading.RLock()
+        lock_key = str(self.path.resolve())
+        with _PATH_LOCK_GUARD:
+            self._thread_lock = _PATH_LOCKS.setdefault(lock_key, threading.RLock())
 
     @contextlib.contextmanager
     def _locked(self):
@@ -238,12 +244,21 @@ class ProcessOwnershipRegistry:
     ) -> bool:
         if not owner or not key:
             raise ValueError("owner and key must be non-empty strings")
+        pid = int(pid)
+        if pid <= 0:
+            raise ValueError("pid must be a positive integer")
         if identity is self._IDENTITY_UNSET:
             identity = query_windows_process_identity(pid)
-        if isinstance(identity, dict) and int(identity.get("pid", 0)) == int(pid):
+        identity_pid = 0
+        if isinstance(identity, dict):
+            try:
+                identity_pid = int(identity.get("pid", 0))
+            except (TypeError, ValueError):
+                identity_pid = 0
+        if isinstance(identity, dict) and identity_pid == pid:
             record = {"verified": True, **identity}
         else:
-            record = {"verified": False, "pid": int(pid)}
+            record = {"verified": False, "pid": pid}
         with self._locked():
             document = self._read_document_unlocked()
             records = document["owners"].setdefault(owner, {})
