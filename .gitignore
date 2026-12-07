@@ -1,0 +1,75 @@
+# Environments & Python caches
+.venv/
+.venv*/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Secrets & local credentials (NEVER commit)
+.env
+.env.*
+**/.env
+*.key
+*.pem
+*secret*
+
+# Large runtime logs, databases, locks, and staged jobs
+AutonomousPipeline/logs/
+AutonomousPipeline/_quarantine_noncompliant/
+Assets/_Pipeline/knowledge.db*
+Assets/_Pipeline/gpu.lock
+Assets/_Pipeline/*.db
+Assets/_Pipeline/*.db-*
+# Retired archives & quarantined legacy files (keep GitHub repo clean)
+docs/_archive_docs/
+Assets/_Pipeline/_archive_legacy/
+Assets/_Pipeline/_quarantine_noncompliant/
+Assets/_Pipeline/Hermes_Texturing_Work/
+Assets/_Pipeline/pilot_staging/
+Assets/_Pipeline/txtai_index/
+Assets/_Pipeline/Sorty.app/
+Assets/_Pipeline/_backups/
+Assets/_Pipeline/backups/
+Assets/_Pipeline/*.json
+Assets/_Pipeline/*.log
+*.app/
+Assets/GALLERY.html
+Assets/_Thumbnails/
+
+# Large asset packs & separate sub-repositories
+Assets/00_Inbox_Downloads/
+Assets/01_2D_Assets/
+Assets/02_3D_Assets/
+Assets/03_Animations_Rigging/
+Assets/04_Audio_Music/
+Assets/05_Textures_Materials/
+Assets/06_Engine_Packages_Tools/
+Assets/FileOrganizer/
+Assets/SenseTree/
+/Tools/
+/UnityAssetLab/
+/games_tests_project/
+
+# Binary media & archives
+*.safetensors
+*.ckpt
+*.gguf
+*.pt
+*.pth
+*.bin
+*.onnx
+*.exe
+*.dll
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.blend
+*.blend1
+*.zip
+*.rar
+*.7z
+*.mp4
+*.wav
+*.mp3

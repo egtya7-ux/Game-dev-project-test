@@ -1,0 +1,71 @@
+"""Deterministic unit tests for Central Hybrid Resource Orchestrator.
+
+verification-before-completion
+NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+_PIPELINE_ROOT = Path(__file__).resolve().parent.parent
+if str(_PIPELINE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PIPELINE_ROOT))
+
+from tools import resource_orchestrator as ro  # noqa: E402
+
+
+class TestResourceOrchestrator(unittest.TestCase):
+    """Verify dynamic VRAM/RAM preflight, license gates, external-server gates, and live telemetry."""
+
+    def test_01_trellis_and_skintokens_blocked_as_external_server_only(self) -> None:
+        fake_res = {"vram_free_mb": 7500, "ram_free_mb": 20000, "gpu_lock_held": False, "unity_port_open": False}
+        for wid in ("trellis", "skintokens", "gvhmr"):
+            res = ro.preflight_check(wid, resources=fake_res, allow_non_commercial=True)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["state"], "EXTERNAL_SERVER_ONLY")
+
+    def test_02_hunyuan3d_requires_license_clearance(self) -> None:
+        fake_res = {"vram_free_mb": 6500, "ram_free_mb": 18000, "gpu_lock_held": False, "unity_port_open": False}
+        blocked = ro.preflight_check("hunyuan3d_paint", resources=fake_res, allow_non_commercial=False)
+        self.assertFalse(blocked["ok"])
+        self.assertEqual(blocked["state"], "LICENSE_REVIEW_REQUIRED")
+        allowed = ro.preflight_check("hunyuan3d_paint", resources=fake_res, allow_non_commercial=True)
+        self.assertTrue(allowed["ok"])
+        self.assertEqual(allowed["state"], "READY_WITH_LOWVRAM_OFFLOAD")
+
+    def test_03_dynamic_vram_and_ram_and_unity_gates(self) -> None:
+        low_vram = {"vram_free_mb": 3000, "ram_free_mb": 18000, "gpu_lock_held": False, "unity_port_open": False}
+        self.assertEqual(ro.preflight_check("flux1_schnell_q4", resources=low_vram)["state"], "BLOCKED_INSUFFICIENT_VRAM")
+
+        low_ram = {"vram_free_mb": 6500, "ram_free_mb": 4000, "gpu_lock_held": False, "unity_port_open": False}
+        self.assertEqual(ro.preflight_check("flux1_schnell_q4", resources=low_ram)["state"], "BLOCKED_INSUFFICIENT_RAM")
+
+        unity_open = {"vram_free_mb": 6500, "ram_free_mb": 18000, "gpu_lock_held": False, "unity_port_open": True}
+        self.assertEqual(ro.preflight_check("flux1_schnell_q4", resources=unity_open)["state"], "WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS")
+
+        lock_held = {"vram_free_mb": 6500, "ram_free_mb": 18000, "gpu_lock_held": True, "unity_port_open": False}
+        self.assertEqual(ro.preflight_check("flux1_schnell_q4", resources=lock_held)["state"], "BLOCKED_GPU_LOCK_HELD")
+
+    def test_04_live_resource_sampling_and_cpu_orchestrated_job_telemetry(self) -> None:
+        live = ro.sample_live_resources()
+        self.assertGreater(live["vram_total_mb"], 0)
+        self.assertGreater(live["ram_total_mb"], 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "telemetry.jsonl"
+            out = ro.run_orchestrated_job("game_asset_prep", lambda: {"status": "ok"}, telemetry_path=log_file)
+            self.assertTrue(out["ok"], msg=out)
+            self.assertEqual(out["result"], {"status": "ok"})
+            lines = log_file.read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(lines), 1)
+            rec = json.loads(lines[0])
+            self.assertEqual(rec["workload_id"], "game_asset_prep")
+            self.assertEqual(rec["event"], "job_completed")
+
+
+if __name__ == "__main__":
+    unittest.main()

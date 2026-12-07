@@ -1,0 +1,279 @@
+"""
+AutonomousPipeline Supervisor
+=============================
+Built on google-antigravity (0.1.24) + LocalOpenAIAgentConfig (Ollama) / Gemini.
+Supports:
+  --once    Run a single supervisor health/orchestration cycle and exit.
+  --daemon  Run 24/7 loop with PID lock, rotating logs, and structured JSONL audit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import signal
+import sys
+import time
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+from google.antigravity import Agent, LocalOpenAIAgentConfig, types
+from google.antigravity.hooks import policy
+
+from agents.subagents import build_subagents
+from tools.compliance_gate import GATE_FUNCTION_TEXT, audit_all_agents_and_quarantine
+from tools.studio_tools import (
+    get_studio_health,
+    run_legacy_pipeline_step,
+    run_studio_maintenance_cycle,
+    scan_inbox_status,
+    update_work_log,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+CONFIG_PATH = PROJECT_ROOT / "config.json"
+
+
+def load_config() -> dict[str, Any]:
+    load_dotenv(PROJECT_ROOT / ".env")
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+
+    if os.getenv("OLLAMA_BASE_URL"):
+        cfg["models"]["base_url"] = os.environ["OLLAMA_BASE_URL"]
+    if os.getenv("SUPERVISOR_MODEL"):
+        cfg["models"]["supervisor_model"] = os.environ["SUPERVISOR_MODEL"]
+    if os.getenv("CYCLE_INTERVAL_SECONDS"):
+        cfg["runtime"]["cycle_interval_seconds"] = int(os.environ["CYCLE_INTERVAL_SECONDS"])
+    return cfg
+
+
+def setup_logging(cfg: dict[str, Any]) -> logging.Logger:
+    log_file = PROJECT_ROOT / cfg["runtime"]["log_file"]
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+
+    logger = logging.getLogger("AutonomousPipeline")
+    logger.setLevel(getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    logger.handlers.clear()
+
+    fmt = logging.Formatter("[%(asctime)s] [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S")
+
+    file_handler = RotatingFileHandler(
+        log_file, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8"
+    )
+    file_handler.setFormatter(fmt)
+    logger.addHandler(file_handler)
+
+    if sys.stdout is not None:
+        stream_handler = logging.StreamHandler(sys.stdout)
+        stream_handler.setFormatter(fmt)
+        logger.addHandler(stream_handler)
+
+    return logger
+
+
+def _pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def acquire_pid_lock(lock_path: Path) -> bool:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if lock_path.exists():
+        try:
+            old_pid = int(lock_path.read_text(encoding="utf-8").strip())
+            if _pid_is_alive(old_pid):
+                return False
+        except Exception:
+            pass
+    lock_path.write_text(str(os.getpid()), encoding="utf-8")
+    return True
+
+
+def release_pid_lock(lock_path: Path) -> None:
+    try:
+        if lock_path.exists() and lock_path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            lock_path.unlink()
+    except Exception:
+        pass
+
+
+def write_status_and_audit(cfg: dict[str, Any], cycle_result: dict[str, Any]) -> None:
+    audit_path = PROJECT_ROOT / cfg["runtime"]["audit_file"]
+    status_path = PROJECT_ROOT / cfg["runtime"]["status_file"]
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(audit_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(cycle_result, ensure_ascii=False) + "\n")
+
+    status_path.write_text(
+        json.dumps(cycle_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
+    subagents = build_subagents(cfg)
+    model_cfg = cfg["models"]
+    paths = cfg["paths"]
+
+    system_instructions = (
+        "You are the AutonomousPipeline Supervisor for G:\\Games-dev.\n"
+        "Coordinate asset studio health, inbox curation, and decoupled workflows safely.\n"
+        "NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE\n"
+        f"{GATE_FUNCTION_TEXT}\n"
+        "Mandatory Skills: verification-before-completion, agent-memory-systems, "
+        "using-superpowers, agy-customizations, agent-tool-builder, ai-agent-tool-routing.\n"
+        "Rules:\n"
+        "1. Always inspect get_studio_health() and scan_inbox_status() before taking action.\n"
+        "2. Never run GPU-heavy scripts if gpu_lock_present is True.\n"
+        "3. Log meaningful actions with update_work_log().\n"
+    )
+
+    agent_config = LocalOpenAIAgentConfig(
+        model=model_cfg["supervisor_model"],
+        base_url=model_cfg["base_url"],
+        system_instructions=system_instructions,
+        capabilities=types.CapabilitiesConfig(
+            file_reads=True,
+            file_writes=False,
+            command_execution=False,
+            subagents=True,
+            mcp=False,
+        ),
+        tools=[
+            get_studio_health,
+            scan_inbox_status,
+            run_studio_maintenance_cycle,
+            run_legacy_pipeline_step,
+            update_work_log,
+        ],
+        subagents=subagents,
+        policies=[policy.allow_all()],
+        workspaces=[paths["assets_root"], str(PROJECT_ROOT)],
+    )
+    return Agent(agent_config)
+
+
+async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_llm: bool = True) -> dict[str, Any]:
+    started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    health = get_studio_health()
+    inbox = scan_inbox_status()
+
+    result: dict[str, Any] = {
+        "started_at": started_at,
+        "finished_at": None,
+        "status": "OK",
+        "health": health,
+        "inbox_count": inbox.get("count", 0),
+        "agent_summary": None,
+    }
+
+    if use_llm and health.get("ollama_alive"):
+        try:
+            agent = build_supervisor_agent(cfg)
+            async with agent:
+                prompt = (
+                    f"Studio health snapshot: {json.dumps(health, ensure_ascii=False)}. "
+                    f"Inbox snapshot: {json.dumps(inbox, ensure_ascii=False)}. "
+                    "Summarize status concisely and run fast_pipeline.py only if inbox_count > 0."
+                )
+                chat_resp = await agent.chat(prompt)
+                await asyncio.wait_for(
+                    chat_resp.resolve(),
+                    timeout=cfg["models"].get("timeout_seconds", 120),
+                )
+                result["agent_summary"] = (getattr(chat_resp, "text", None) or str(chat_resp))[:1000]
+        except Exception as exc:
+            logger.warning("Supervisor LLM turn skipped/fallback (%s); deterministic checks completed.", exc)
+            result["agent_summary"] = f"LLM_FALLBACK: {exc}"
+    else:
+        maint = run_studio_maintenance_cycle()
+        result["maintenance_cycle"] = maint
+        result["agent_summary"] = f"Deterministic maintenance cycle completed (status={maint.get('status')})."
+
+    result["finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    write_status_and_audit(cfg, result)
+    logger.info(
+        "Cycle finished | status=%s | ollama=%s | gallery=%s | inbox=%d",
+        result["status"],
+        health.get("ollama_alive"),
+        health.get("gallery_alive"),
+        result["inbox_count"],
+    )
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Games-dev AutonomousPipeline Supervisor")
+    parser.add_argument("--once", action="store_true", help="Run a single cycle and exit")
+    parser.add_argument("--no-llm", action="store_true", help="Run deterministic checks without LLM call")
+    parser.add_argument("--daemon", action="store_true", help="Run continuously 24/7")
+    args = parser.parse_args()
+
+    cfg = load_config()
+    logger = setup_logging(cfg)
+
+    gate = audit_all_agents_and_quarantine(PROJECT_ROOT)
+    if not gate["passed"]:
+        logger.error("Admission Gate FAILED; refusing to start: %s", gate["violations"])
+        return 1
+
+    lock_path = PROJECT_ROOT / cfg["runtime"]["single_instance_lock"]
+
+    if not acquire_pid_lock(lock_path):
+        logger.warning("Another AutonomousPipeline Supervisor instance is already running. Exiting.")
+        return 0
+
+    stop_requested = False
+
+    def _handle_stop(signum, frame):
+        nonlocal stop_requested
+        stop_requested = True
+        logger.info("Shutdown signal (%s) received. Finishing current cycle...", signum)
+
+    signal.signal(signal.SIGINT, _handle_stop)
+    signal.signal(signal.SIGTERM, _handle_stop)
+
+    logger.info("AutonomousPipeline Supervisor started (PID=%d).", os.getpid())
+    consecutive_errors = 0
+    interval = int(cfg["runtime"]["cycle_interval_seconds"])
+
+    try:
+        while not stop_requested:
+            try:
+                asyncio.run(run_supervisor_cycle(cfg, logger, use_llm=not args.no_llm))
+                consecutive_errors = 0
+            except Exception as exc:
+                consecutive_errors += 1
+                logger.exception("Cycle error (%d): %s", consecutive_errors, exc)
+                if consecutive_errors >= int(cfg["runtime"]["max_consecutive_errors"]):
+                    logger.error("Max consecutive errors reached. Pausing for backoff.")
+                    time.sleep(int(cfg["runtime"]["error_backoff_seconds"]))
+                    consecutive_errors = 0
+
+            if args.once or not args.daemon:
+                break
+
+            for _ in range(interval):
+                if stop_requested:
+                    break
+                time.sleep(1)
+    finally:
+        release_pid_lock(lock_path)
+        logger.info("AutonomousPipeline Supervisor stopped cleanly.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

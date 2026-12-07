@@ -1,0 +1,2 @@
+FROM Phi-4-mini-instruct-Q4_K_M:latest
+PARAMETER num_ctx 16384

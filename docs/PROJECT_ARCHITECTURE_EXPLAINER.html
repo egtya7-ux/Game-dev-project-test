@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>استوديو Games-dev — الدليل المعماري والتشغيلي الموحّد</title>
+<script>
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('ve-theme'); } catch (e) {}
+    var pref = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', pref);
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --font-body: 'IBM Plex Sans Arabic', 'Cairo', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', Consolas, monospace;
+  }
+  :root, :root[data-theme="light"] {
+    --bg: #faf7f5;
+    --surface: #ffffff;
+    --surface2: #f4efe9;
+    --border: rgba(41, 32, 23, 0.10);
+    --border-strong: rgba(41, 32, 23, 0.22);
+    --text: #292017;
+    --text-dim: #73675c;
+    --accent: #c2410c;
+    --accent-dim: rgba(194, 65, 12, 0.08);
+    --sage: #4d7c0f;
+    --sage-dim: rgba(77, 124, 15, 0.08);
+    --teal: #0f766e;
+    --teal-dim: rgba(15, 118, 110, 0.08);
+    --amber: #b45309;
+    --amber-dim: rgba(180, 83, 9, 0.08);
+  }
+  :root[data-theme="dark"] {
+    --bg: #171311;
+    --surface: #211c19;
+    --surface2: #2b2420;
+    --border: rgba(237, 229, 221, 0.09);
+    --border-strong: rgba(237, 229, 221, 0.20);
+    --text: #efe8e1;
+    --text-dim: #a89b8d;
+    --accent: #fb923c;
+    --accent-dim: rgba(251, 146, 60, 0.13);
+    --sage: #a3e635;
+    --sage-dim: rgba(163, 230, 53, 0.11);
+    --teal: #5eead4;
+    --teal-dim: rgba(94, 234, 212, 0.11);
+    --amber: #fbbf24;
+    --amber-dim: rgba(251, 191, 36, 0.11);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font-body); line-height: 1.7; }
+  body {
+    background-image: radial-gradient(circle at 12% 8%, var(--accent-dim), transparent 42%),
+                      radial-gradient(circle at 88% 85%, var(--sage-dim), transparent 40%);
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 24px 72px; }
+  .theme-toggle {
+    position: fixed; top: 18px; left: 18px; z-index: 50;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+    padding: 7px 14px; border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 600;
+  }
+  .hero { padding-bottom: 28px; border-bottom: 1px solid var(--border-strong); margin-bottom: 28px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 12px; color: var(--accent); letter-spacing: 0.5px; text-transform: uppercase; }
+  h1 { font-size: 34px; font-weight: 700; margin: 6px 0 10px; line-height: 1.25; }
+  .lead { font-size: 16px; color: var(--text-dim); max-width: 780px; margin: 0; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 26px 0 34px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .kpi .lbl { font-size: 12px; color: var(--text-dim); }
+  .kpi .val { font-size: 26px; font-weight: 700; margin-top: 4px; font-family: var(--font-mono); color: var(--text); }
+  .kpi .note { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+
+  h2 { font-size: 20px; font-weight: 700; margin: 34px 0 14px; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 99px; display: inline-block; flex-shrink: 0; }
+  .dot.accent { background: var(--accent); }
+  .dot.sage { background: var(--sage); }
+  .dot.teal { background: var(--teal); }
+  .dot.amber { background: var(--amber); }
+
+  .layer { background: var(--surface); border: 1px solid var(--border); border-right: 4px solid var(--accent); border-radius: 12px; padding: 18px 20px; }
+  .layer.sage { border-right-color: var(--sage); }
+  .layer.teal { border-right-color: var(--teal); }
+  .layer.amber { border-right-color: var(--amber); }
+  .layer-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .layer-title { font-size: 16px; font-weight: 700; }
+  .layer-tag { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); background: var(--surface2); padding: 2px 9px; border-radius: 6px; }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .box { background: var(--surface2); border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px; }
+  .box-title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .box-desc { font-size: 12.5px; color: var(--text-dim); margin: 0; }
+  .mono { font-family: var(--font-mono); font-size: 11.5px; color: var(--accent); direction: ltr; display: inline-block; }
+
+  .arrow-row { display: flex; justify-content: center; padding: 10px 0; }
+  .arrow-row svg { width: 24px; height: 24px; stroke: var(--text-dim); fill: none; stroke-width: 2; }
+
+  .pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--teal); border-radius: 10px; padding: 14px; }
+  .step-num { font-family: var(--font-mono); font-size: 11px; color: var(--teal); font-weight: 600; }
+  .step-title { font-size: 13.5px; font-weight: 700; margin: 4px 0; }
+  .step-desc { font-size: 12px; color: var(--text-dim); margin: 0; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 13px; }
+  th, td { text-align: right; padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface2); font-size: 12px; color: var(--text-dim); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+
+  .callout { margin-top: 26px; background: var(--surface2); border: 1px solid var(--border-strong); border-radius: 12px; padding: 16px 20px; font-size: 13.5px; }
+
+  @media (max-width: 900px) {
+    .kpis, .grid-3, .grid-2, .pipeline { grid-template-columns: 1fr; }
+    h1 { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<button class="theme-toggle" onclick="toggleTheme()">تبديل المظهر (فاتح / داكن)</button>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">GAMES-DEV STUDIO · UNIFIED ARCHITECTURE &amp; GITHUB RELEASE</div>
+    <h1>الدليل المعماري والتشغيلي الموحّد لاستوديو أصول الألعاب</h1>
+    <p class="lead">خريطة مرجعية شاملة تشرح البنية الفعلية لنظام <strong>Games-dev</strong>: لوحة التوليد والترميم الموحّدة، ربط <strong>LocalAI v5.2.0</strong> و<strong>ComfyUI</strong> و<strong>Blender 5.3</strong> و<strong>Unity 6</strong>، ونظام المراجعة الصريحة (قبل / بعد) المجرّب على مكتبة تضم 3,131 أصلاً.</p>
+  </header>
+
+  <section class="kpis">
+    <div class="kpi"><div class="lbl">مكتبة الأصول المفهرسة</div><div class="val">3,131</div><div class="note">قاعدة knowledge.db (محمية من الرفع)</div></div>
+    <div class="kpi"><div class="lbl">ملفات النسخة النظيفة لـ GitHub</div><div class="val">137</div><div class="note">حجم إجمالي 1.71 MB (95 ملف Python مفحوص)</div></div>
+    <div class="kpi"><div class="lbl">قوالب ComfyUI المجانية</div><div class="val">274</div><div class="note">95 معاينة تفاعلية · 0 قوالب مدفوعة</div></div>
+    <div class="kpi"><div class="lbl">نتيجة الفحص المعزول</div><div class="val">13/13</div><div class="note">صفر أخطاء استيراد · صفر مفاتيح مسرّبة</div></div>
+  </section>
+
+  <h2><span class="dot accent"></span>1. البنية الطبقية الموحّدة للاستوديو</h2>
+
+  <div class="layer">
+    <div class="layer-head">
+      <div class="layer-title">الطبقة 1: واجهات الاستخدام والتنقل الموحّد</div>
+      <div class="layer-tag">Ports 8787 · 8765</div>
+    </div>
+    <div class="grid-2">
+      <div class="box">
+        <div class="box-title">لوحة التحكم الموحّدة (<span class="mono">http://127.0.0.1:8787/</span>)</div>
+        <p class="box-desc">4 صفحات عربية: <strong>1. الترميم وإصلاح المكتبة</strong> · <strong>2. التوليد والذكاء</strong> · <strong>3. قوالب ComfyUI التفاعلية</strong> · <strong>4. كل الخدمات والأدوات وMCP</strong>. تُبنى من <span class="mono">studio_dashboard_ui.py</span> و<span class="mono">control_center.py</span>.</p>
+      </div>
+      <div class="box">
+        <div class="box-title">معرض الأصول الذكي (<span class="mono">http://127.0.0.1:8765/GALLERY.html</span>)</div>
+        <p class="box-desc">تصفح الأصول الـ 3,131، بحث فوري <span class="mono">FTS5</span> + بحث دلالي <span class="mono">txtai (8789)</span>، معاينة 3D تفاعلية، فاحص صور غير متزامن، وشريط تنقل موحّد للعودة للوحة التحكم.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow-row"><svg viewBox="0 0 24 24"><path d="M12 4v14m0 0l-5-5m5 5l5-5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+  <div class="layer teal">
+    <div class="layer-head">
+      <div class="layer-title">الطبقة 2: محرك المهام والفحص الهندسي والاعتماد الصريح</div>
+      <div class="layer-tag">AutonomousPipeline/tools/</div>
+    </div>
+    <div class="grid-3">
+      <div class="box">
+        <div class="box-title">محرك تشغيل المهام (<span class="mono">studio_job_runner.py</span>)</div>
+        <p class="box-desc">يدير مهام الخلفية بعدّاد زمني حقيقي وخطوات فعلية: توليد الصور (<span class="mono">SDXL Turbo</span>)، إكساء <span class="mono">Hunyuan3D-2.1</span>، تنظيف وتنعيم Blender، ضغط <span class="mono">gltf-transform</span>، دمج <span class="mono">URP MaskMap</span>، وتركيب <span class="mono">Rigify</span>.</p>
+      </div>
+      <div class="box">
+        <div class="box-title">الفاحص الهندسي والاعتماد (<span class="mono">studio_repair_engine.py</span>)</div>
+        <p class="box-desc">يقرأ بنية ملفات <span class="mono">GLB</span> الثنائية (المثلثات، UV، الخامات المدمجة، Skins، والأبعاد بالمتر)، يميّز الخامات الأصلية، ويفرض شاشة <strong>قبل / بعد</strong> مع حفظ نسخة احتياطية في <span class="mono">_studio_backup/</span>.</p>
+      </div>
+      <div class="box">
+        <div class="box-title">حارس الموارد والامتثال (<span class="mono">gpu_guard.py</span> · <span class="mono">resource_orchestrator.py</span>)</div>
+        <p class="box-desc">يمنع تزاحم كرت الشاشة <span class="mono">RTX 5060 8GB</span> عبر <span class="mono">gpu.lock</span> وتفريغ <span class="mono">comfy_free()</span>، ويضبط أولوية النماذج وسجل الإحصائيات (<span class="mono">/api/models/catalog</span>).</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow-row"><svg viewBox="0 0 24 24"><path d="M12 4v14m0 0l-5-5m5 5l5-5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+  <div class="layer sage">
+    <div class="layer-head">
+      <div class="layer-title">الطبقة 3: محركات الذكاء المحلي والسحابي وأدوات 3D</div>
+      <div class="layer-tag">RTX 5060 8GB + 32GB DDR5 RAM</div>
+    </div>
+    <div class="grid-3">
+      <div class="box">
+        <div class="box-title">LocalAI v5.2.0 (<span class="mono">8080</span>) + بوابة الذكاء (<span class="mono">8788</span>)</div>
+        <p class="box-desc">يشغّل <span class="mono">qwen2.5-1.5b-instruct</span> عبر <span class="mono">windows-llama-cpp</span> على الرام، ومربوط كمزود أول داخل <span class="mono">hybrid_gateway.py</span> بجانب Ollama وOpenRouter وNVIDIA NIM.</p>
+      </div>
+      <div class="box">
+        <div class="box-title">ComfyUI 0.47 (<span class="mono">8188</span>)</div>
+        <p class="box-desc">يعمل بوضع <span class="mono">--lowvram</span> مع <span class="mono">sd_xl_turbo_1.0_fp16</span> و24 عقدة <span class="mono">Hunyuan3D-2.1</span> و<span class="mono">ComfyUI-GGUF</span>، بالإضافة إلى بيئة <span class="mono">.venv_cu130</span> المعزولة.</p>
+      </div>
+      <div class="box">
+        <div class="box-title">Blender 5.3 · F3D · gltf-transform</div>
+        <p class="box-desc">تنظيف وتنعيم وتوليد Smart UV وLOD وUCX، تصوير معاينات <span class="mono">768×768</span> تلقائياً عبر F3D، وإخراج <span class="mono">glTF 2.0</span> قياسي متوافق مع Windows وBlender وUnity.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow-row"><svg viewBox="0 0 24 24"><path d="M12 4v14m0 0l-5-5m5 5l5-5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+  <div class="layer amber">
+    <div class="layer-head">
+      <div class="layer-title">الطبقة 4: البوابات التفاعلية وخوادم MCP</div>
+      <div class="layer-tag">Blender 9876 · Unity 7800/7801 · VS 3001</div>
+    </div>
+    <div class="grid-3">
+      <div class="box"><div class="box-title">Blenderwright MCP (<span class="mono">9876</span>)</div><p class="box-desc">7 إضافات مفعّلة (Rigify, MPFB, Mio3 UV, Node Wrangler, Bool Tool, Cell Fracture, Sapling).</p></div>
+      <div class="box"><div class="box-title">Unity 6 MCP (<span class="mono">7800/7801</span>)</div><p class="box-desc">مشروع <span class="mono">UnityAssetLab</span> مع 5 حزم (Animation Rigging, VFX Graph, Behavior, Terrain Tools, Addressables) ومهارات <span class="mono">using-unity</span>.</p></div>
+      <div class="box"><div class="box-title">Visual Studio 2026 MCP (<span class="mono">3001</span>)</div><p class="box-desc">ترجمة وتشخيص وتصحيح كود C# في <span class="mono">UnityAssetLab.slnx</span> عبر MSBuild 18.12.</p></div>
+    </div>
+  </div>
+
+  <h2><span class="dot teal"></span>2. دورة ترميم الأصل الموحّدة (بدون تعديل صامت)</h2>
+  <div class="pipeline">
+    <div class="step"><div class="step-num">STEP 01</div><div class="step-title">الجرد والتصنيف</div><p class="step-desc">سحب الأصول المبلّغ عنها والمكتشفة تلقائياً ووسم نواقصها وأولوية خاماتها الأصلية.</p></div>
+    <div class="step"><div class="step-num">STEP 02</div><div class="step-title">الفحص الهندسي</div><p class="step-desc">قراءة ملف GLB الثنائي (مثلثات، UV، خامات، أبعاد) + توصية LocalAI.</p></div>
+    <div class="step"><div class="step-num">STEP 03</div><div class="step-title">اختيار النموذج</div><p class="step-desc">اختيار المحرك مع إحصائيات الدقة والوقت والذاكرة وتذكير الموارد.</p></div>
+    <div class="step"><div class="step-num">STEP 04</div><div class="step-title">تنفيذ حقيقي</div><p class="step-desc">نافذة مدمجة بعدّاد زمني فعلي وخطوات بعلامة ✓ وتصوير النتيجة بـ F3D.</p></div>
+    <div class="step"><div class="step-num">STEP 05</div><div class="step-title">اعتماد (قبل / بعد)</div><p class="step-desc">مقارنة بصرية → اعتماد يستبدل الملف بنسخة احتياطية ويحدّث المعرض والخطوة التالية.</p></div>
+  </div>
+
+  <h2><span class="dot sage"></span>3. خريطة الخدمات والمنافذ ونقاط التشغيل</h2>
+  <table>
+    <thead>
+      <tr><th>الخدمة</th><th>المنفذ</th><th>الملف المسؤول</th><th>طريقة التشغيل</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>لوحة التحكم الموحّدة</strong></td><td><span class="mono">8787</span></td><td><span class="mono">AutonomousPipeline/control_center.py</span></td><td><span class="mono">START_STUDIO_ALL.bat</span></td></tr>
+      <tr><td><strong>معرض الأصول (Gallery)</strong></td><td><span class="mono">8765</span></td><td><span class="mono">Assets/_Pipeline/studio_gallery_server.py</span></td><td>تلقائي أو من اللوحة</td></tr>
+      <tr><td><strong>بوابة الذكاء الهجينة</strong></td><td><span class="mono">8788</span></td><td><span class="mono">AutonomousPipeline/hybrid_gateway.py</span></td><td>تلقائي أو من اللوحة</td></tr>
+      <tr><td><strong>البحث الدلالي (txtai CPU)</strong></td><td><span class="mono">8789</span></td><td><span class="mono">AutonomousPipeline/tools/txtai_search_service.py</span></td><td>تلقائي أو من اللوحة</td></tr>
+      <tr><td><strong>LocalAI v5.2.0 (RAM)</strong></td><td><span class="mono">8080</span></td><td><span class="mono">Tools/LocalAI/local-ai.exe</span></td><td>زر «تشغيل» من اللوحة (منفصل)</td></tr>
+      <tr><td><strong>ComfyUI 0.47 (--lowvram)</strong></td><td><span class="mono">8188</span></td><td><span class="mono">Tools/ComfyUI/main.py</span></td><td>زر «تشغيل» من اللوحة (منفصل)</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="dot amber"></span>4. ضمان جودة النسخة المرفوعة على GitHub</h2>
+  <div class="callout">
+    <strong>تم التحقق المعزول بنجاح (Exit Code 0):</strong> تم تصدير النسخة الكاملة التي ستُرفع على GitHub (<strong>137 ملفاً</strong> بحجم <strong>1.71 MB</strong> فقط — بدون أي أرشيفات قديمة أو حزم أصول أو نماذج أو قواعد بيانات أو مفاتيح سرية) إلى مجلد خارجي مستقل، وفُحصت جميع ملفات البايثون الـ <strong>95</strong> بـ <span class="mono">py_compile</span> وجميع الوحدات الـ <strong>13</strong> الأساسية بالاستيراد الفعلي: <strong>0 أخطاء</strong>.
+  </div>
+</div>
+<script>
+  function toggleTheme() {
+    var cur = document.documentElement.getAttribute('data-theme') || 'light';
+    var next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('ve-theme', next); } catch (e) {}
+  }
+</script>
+</body>
+</html>

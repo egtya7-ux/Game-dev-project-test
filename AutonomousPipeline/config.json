@@ -1,0 +1,143 @@
+{
+  "project_name": "GamesDev-AutonomousPipeline",
+  "version": "1.1.0",
+  "runtime": {
+    "cycle_interval_seconds": 600,
+    "max_consecutive_errors": 5,
+    "error_backoff_seconds": 60,
+    "single_instance_lock": "logs/supervisor.lock",
+    "log_file": "logs/autonomous_pipeline.log",
+    "audit_file": "logs/supervisor_audit.jsonl",
+    "status_file": "logs/supervisor_status.json"
+  },
+  "paths": {
+    "assets_root": "G:\\Games-dev\\Assets",
+    "pipeline_dir": "G:\\Games-dev\\Assets\\_Pipeline",
+    "knowledge_db": "G:\\Games-dev\\Assets\\_Pipeline\\knowledge.db",
+    "inbox_dir": "G:\\Games-dev\\Assets\\00_Inbox_Downloads",
+    "unity_lab": "G:\\Games-dev\\UnityAssetLab"
+  },
+  "models": {
+    "provider": "local_openai",
+    "base_url": "http://127.0.0.1:11434/v1",
+    "supervisor_model": "ministral-8b-16k:latest",
+    "fallback_model": "ministral-8b-16k:latest",
+    "timeout_seconds": 180
+  },
+  "team_3d_settings": {
+    "resolution_x": 1024,
+    "resolution_y": 768,
+    "samples": 48,
+    "view_transform": "AgX",
+    "look": "AgX - Medium High Contrast",
+    "camera_lens_mm": 65,
+    "camera_mode": "auto_silhouette",
+    "glb_max_tex_size": 2048,
+    "glb_image_format": "WEBP",
+    "smooth_angle_deg": 35,
+    "ground_static_pivot": true,
+    "vision_qa_model": "qwen35-08b-vision:latest",
+    "max_retries": 1,
+    "pack_textures_in_blend": false,
+    "auto_commit_db": true,
+    "auto_rebuild_gallery": true
+  },
+  "mcp_servers": {
+    "blenderwright": {
+      "name": "blenderwright",
+      "command": "C:\\Users\\mrfad\\AppData\\Local\\Programs\\Python\\Python311\\Scripts\\blenderwright.exe",
+      "args": ["--toolsets", "auto"],
+      "env": {
+        "BLENDERWRIGHT_TOKEN_FILE": "C:\\Users\\mrfad\\AppData\\Local\\Packages\\BlenderFoundation.Blender_ppwjx1n5r4v9t\\LocalCache\\Roaming\\blenderwright\\token",
+        "BLENDERWRIGHT_TOOLSETS": "auto",
+        "BLENDER_HOST": "127.0.0.1",
+        "BLENDER_PORT": "9876",
+        "PYTHONWARNINGS": "ignore"
+      }
+    }
+  },
+  "subagents": [
+    {
+      "name": "inbox_curator",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Monitors 00_Inbox_Downloads and coordinates safe classification via fast_pipeline.py or master_pipeline.py.",
+      "system_instructions": "You are the Inbox Curator subagent. Inspect inbox items, avoid touching .crdownload or locked files, and delegate classification to approved pipeline tools."
+    },
+    {
+      "name": "asset_qa_auditor",
+      "enabled": true,
+      "model": "studio-validator",
+      "description": "Audits knowledge.db health, user_flagged items, and relink status without violating gpu.lock.",
+      "system_instructions": "You are the Asset QA Auditor subagent. Read studio health metrics, verify database integrity, and never run GPU-heavy jobs if gpu.lock is active."
+    },
+    {
+      "name": "docs_maintainer",
+      "enabled": true,
+      "model": "studio-bg",
+      "description": "Keeps work logs and transition audit records synchronized with pipeline runs.",
+      "system_instructions": "You are the Docs Maintainer subagent. Record concise, accurate summaries of pipeline runs and tool migrations."
+    }
+  ],
+  "team_3d_subagents": [
+    {
+      "name": "mesh_uv_inspector",
+      "enabled": true,
+      "model": "qwen3-8b-16k:latest",
+      "description": "Runs blenderwright imported_mesh_cleanup, scale_reference_guide, topology_best_practices, and scene_cleanup via file_ops, mesh_quality, and uv.",
+      "system_instructions": "Follow blenderwright native prompts: imported_mesh_cleanup, scale_reference_guide, topology_best_practices, and scene_cleanup. Enable file_ops, mesh_quality, and uv via enable_toolset(name=...). Clean scene, import target mesh, repair normals/non-manifold, normalize metric scale, unwrap/pack UVs, and log verified metrics via record_subagent_memory.",
+      "skills_paths": [
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-retopology-uv",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-asset-qa"
+      ]
+    },
+    {
+      "name": "pbr_material_artist",
+      "enabled": true,
+      "model": "qwen3-8b-16k:latest",
+      "description": "Runs blenderwright material_workflow_guide and blender_best_practices via materials, baking, and the 659 local PBR packs in knowledge.db.",
+      "system_instructions": "Follow blenderwright native prompts: material_workflow_guide and blender_best_practices. Enable materials and baking via enable_toolset(name=...). Enforce sRGB for Albedo and Non-Color for Normal/Roughness/Metallic. Use original textures first, then find_matching_pbr_materials() from the 659 local PBR packs, then procedural PBR shaders, then bake_texture if needed. Record verified results via record_subagent_memory.",
+      "skills_paths": [
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-pbr-materials",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-texturing",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-texture-baking"
+      ]
+    },
+    {
+      "name": "lookdev_photographer",
+      "enabled": true,
+      "model": "Qwen3.5-4B-Q4_K_M:latest",
+      "description": "Runs blenderwright product_shot_setup, studio_lighting_setup, lighting_principles, and animation_turntable via render_settings and rendering.",
+      "system_instructions": "Follow blenderwright native prompts: product_shot_setup, studio_lighting_setup, lighting_principles, and animation_turntable. Enable render_settings via enable_toolset(name=...). Apply AgX color management, 3-point studio lighting, and clean framing. Verify output file exists on disk before reporting.",
+      "skills_paths": [
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-lighting-lookdev",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-rendering"
+      ]
+    },
+    {
+      "name": "visual_qa_judge",
+      "enabled": true,
+      "model": "qwen35-08b-vision:latest",
+      "description": "Runs blenderwright auto_critique_workflow to inspect rendered previews and issue PASS/REJECT verdicts.",
+      "system_instructions": "Follow blenderwright native prompt: auto_critique_workflow. Control screenshot timing and token budget, inspect rendered evidence for framing, lighting, white-wash, purple normal map, or material defects, and record PASS or REJECT with exact root cause via record_subagent_memory.",
+      "skills_paths": [
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
+        "C:\\Users\\mrfad\\.gemini\\config\\plugins\\superpowers\\skills\\verification-before-completion",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\studio-image-verification"
+      ]
+    }
+  ],
+  "workflows": {
+    "allowed_legacy_scripts": [
+      "fast_pipeline.py",
+      "master_pipeline.py",
+      "character_rig_triage.py",
+      "layer3_build_studio_gallery.py",
+      "studio_folder_audit.py"
+    ],
+    "auto_run_inbox_on_new_items": true
+  }
+}
