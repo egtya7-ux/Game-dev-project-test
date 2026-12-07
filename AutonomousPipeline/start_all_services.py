@@ -295,6 +295,9 @@ def stop_comfyui_managed() -> dict[str, Any]:
     if not _port_open(8188):
         pids.pop("comfyui_api", None)
         _save_owned_pids(pids)
+        records = _load_owned_processes()
+        records.pop("comfyui_api", None)
+        _save_owned_processes(records)
         return {"ok": True, "stopped": False, "message": "ComfyUI متوقف بالفعل."}
     if not pid or not _pid_alive(pid) or not _owned_process_is_current("comfyui_api", pid):
         return {
