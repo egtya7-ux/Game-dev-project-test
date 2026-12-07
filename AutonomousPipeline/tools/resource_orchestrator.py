@@ -301,6 +301,24 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         commercial_cleared=True,
         notes="Directly guarded six-worker maximum. Runtime concurrency is capped at one worker per 2 GiB free RAM after retaining a 2 GiB system reserve; no model-specific VRAM minimum is asserted.",
     ),
+    "strict_original_relink": WorkloadProfile(
+        workload_id="strict_original_relink",
+        display_name="Strict Original-Only Texture Relinking + Local Vision QA",
+        classification="LOCAL_BLENDER_AND_VISION_WORKLOAD",
+        min_vram_mb=0,
+        recommended_vram_mb=0,
+        min_free_ram_mb=4096,
+        supports_lowvram=True,
+        supports_cpu_offload=True,
+        supports_tiling=False,
+        uses_comfyui=False,
+        sequential_only=True,
+        requires_unity_stopped=True,
+        code_license="Blender GPL / Studio-owned strict relink worker",
+        model_license="Local Ollama model aliases: qwen35-08b-vision:latest, qwen3vl-8b-vision:latest, gemma4-e4b-vision:latest; exact model manifests and applicable terms require confirmation.",
+        commercial_cleared=False,
+        notes="Uses Blender EEVEE plus local Ollama vision verification. No model-specific VRAM minimum is asserted. Commercial execution remains fail-closed until exact local model builds and licenses are verified.",
+    ),
 }
 
 
