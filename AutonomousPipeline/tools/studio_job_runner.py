@@ -932,6 +932,23 @@ def _list_local_checkpoints() -> list[str]:
     )
 
 
+
+def _run_guarded_comfy_prompt(
+    job_id: str,
+    prompt_graph: dict[str, Any],
+    out_dir: Path,
+    *,
+    owner: str,
+    timeout_sec: int = 900,
+) -> list[dict[str, Any]]:
+    """Queue and await one ComfyUI workload while holding the shared GPU lock."""
+    from tools.gpu_guard import gpu_job
+
+    with gpu_job(owner=owner, uses_comfyui=True):
+        prompt_id = _comfy_queue_prompt(prompt_graph)
+        return _comfy_poll_until_done(job_id, prompt_id, out_dir, timeout_sec=timeout_sec)
+
+
 # ---------------------------------------------------------------------------
 # 1. Image Generation (Direct ComfyUI API + Save to Library optional)
 # ---------------------------------------------------------------------------
@@ -994,8 +1011,13 @@ def start_image_gen_job(prompt_text: str, negative_text: str = "", width: int = 
                 "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"studio_{job_id}", "images": ["6", 0]}},
             }
             _update_job(job_id, progress=15, stage_ar=f"تم إرسال الطلب إلى ComfyUI ({ckpt})...")
-            pid = _comfy_queue_prompt(graph)
-            outputs = _comfy_poll_until_done(job_id, pid, out_dir, timeout_sec=300)
+            outputs = _run_guarded_comfy_prompt(
+                job_id,
+                graph,
+                out_dir,
+                owner=f"studio_job_runner:image_gen:{job_id}",
+                timeout_sec=300,
+            )
             _update_job(job_id, status="done", progress=100, stage_ar="اكتمل توليد الصورة بنجاح!", outputs=outputs)
         except Exception as exc:
             _update_job(job_id, status="error", progress=100, stage_ar=f"حدث خطأ: {exc}", error=str(exc))
@@ -1102,13 +1124,17 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                     "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
                     "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"ref_{job_id}", "images": ["6", 0]}},
                 }
-                sd_pid = _comfy_queue_prompt(sd_graph)
-                sd_outs = _comfy_poll_until_done(job_id, sd_pid, out_dir, timeout_sec=240)
+                sd_outs = _run_guarded_comfy_prompt(
+                    job_id,
+                    sd_graph,
+                    out_dir,
+                    owner=f"studio_job_runner:pbr_reference:{job_id}",
+                    timeout_sec=240,
+                )
                 if not sd_outs:
                     raise RuntimeError("فشل توليد الصورة المرجعية قبل الإكساء.")
                 img_path = Path(sd_outs[0]["local_path"])
-                # Free SDXL Turbo from VRAM cleanly before Hunyuan3D-2.1 loads!
-                comfy_free()
+                # The guarded ComfyUI context already unloads models before releasing the GPU lock.
                 time.sleep(1.5)
             elif asset_info and asset_info["preview"]:
                 img_path = asset_info["preview"]
@@ -1147,8 +1173,13 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                 seed=int(time.time()) % 100000,
             )
             _update_job(job_id, progress=30, stage_ar="جاري تنفيذ الإكساء (Hunyuan3D-2.1) داخل ComfyUI...")
-            pid = _comfy_queue_prompt(graph)
-            outputs = _comfy_poll_until_done(job_id, pid, out_dir, timeout_sec=900)
+            outputs = _run_guarded_comfy_prompt(
+                job_id,
+                graph,
+                out_dir,
+                owner=f"studio_job_runner:pbr_paint:{job_id}",
+                timeout_sec=900,
+            )
 
             # Also pick up exported GLB from ComfyUI/output if Hy3D21ExportMesh wrote directly to disk
             if not outputs:
