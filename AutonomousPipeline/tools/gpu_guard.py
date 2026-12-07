@@ -156,6 +156,15 @@ def _inherited_lock_ok(lock_path: Path) -> bool:
     return pid == int(held_by) and studio_core._pid_is_alive(pid)
 
 
+def is_lock_owned_by_current_process(lock_path: Path = GPU_LOCK) -> bool:
+    """Return True when this process or its verified parent owns the shared lock."""
+    resolved_lock = lock_path.resolve()
+    with _LOCAL_LOCK_GUARD:
+        if _LOCAL_OWNED_LOCKS.get(resolved_lock, 0) > 0:
+            return True
+    return _inherited_lock_ok(lock_path)
+
+
 def _ensure_children_stopped(
     child_pids: list[int],
     *,
