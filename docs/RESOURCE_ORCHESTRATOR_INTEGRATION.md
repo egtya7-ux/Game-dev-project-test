@@ -196,8 +196,8 @@ Ollama, Blender, GPU, or database run was performed.
 
 ## Provider-aware 3D Team and Blender Factory
 
-\`AutonomousPipeline/run_3d_team.py\` now routes non-dry-run work through the
-\`three_d_team_factory\` Resource Orchestrator profile. Direct CLI invocation
+`AutonomousPipeline/run_3d_team.py` now routes non-dry-run work through the
+`three_d_team_factory` Resource Orchestrator profile. Direct CLI invocation
 and Control Center dispatch use the same workload admission and telemetry
 entry point.
 
@@ -209,7 +209,7 @@ The profile:
   identifiers are validated separately; the code does not infer VRAM needs
   from a model name.
 - Is not commercially cleared by default. Direct CLI invocation requires
-  \`--allow-non-commercial\` for non-commercial R&D until exact model builds
+  `--allow-non-commercial` for non-commercial R&D until exact model builds
   and applicable terms are registered as cleared. Control Center does not
   silently opt into non-commercial use and therefore remains fail-closed.
 
@@ -217,11 +217,11 @@ The profile:
 
 The orchestrator telemetry includes a JSON-serializable execution-context
 snapshot describing the route and model roles active for the selected path:
-- 3D station model, when \`--station\` is selected.
+- 3D station model, when `--station` is selected.
 - Independent Vision QA model/provider, when the selected path performs
   Vision QA.
 - Optional PBR Art Director model. This implementation calls Ollama's native
-  \`/api/generate\` directly; a \`localai::...\` alias is marked incompatible
+  `/api/generate` directly; a `localai::...` alias is marked incompatible
   and triggers the deterministic semantic PBR fallback rather than being
   sent to Ollama as a literal model name.
 
@@ -243,26 +243,17 @@ A failed Blender worker or retry is never followed by Vision QA against a
 possibly stale preview file. The asset is reported as failed/partial and its
 old result is not committed from the stale image.
 Each deterministic factory attempt also receives a unique temporary
-\`_Thumbnails/bw_<asset>_<run-token>.png\` path. The exact per-run path is
+`_Thumbnails/bw_<asset>_<run-token>.png` path. The exact per-run path is
 removed before the first render and before a retry, so a leftover file from a
-previous run cannot satisfy the worker's \`rendered\` check. A successful DB
+previous run cannot satisfy the worker's `rendered` check. A successful DB
 commit copies the temporary render to a new immutable library preview name;
-the temporary source is then removed. The commit transaction rechecks
-\`manual_user_locked\` under \`BEGIN IMMEDIATE\`, and a locked/missing asset
-does not replace its prior thumbnail. The previous thumbnail is deleted only
-after the DB pointer to the new unique file is committed.
+the temporary source is removed after a successful commit. The commit
+transaction rechecks `manual_user_locked` under `BEGIN IMMEDIATE`; a locked or
+missing asset does not replace or delete its previous thumbnail. The previous
+thumbnail is removed only after the DB pointer to the new unique file commits.
+If the database rejects the update, the temporary render remains available for
+manual review and the old library preview remains untouched.
 
-
-The default deterministic factory path now writes each run to a unique temporary
-preview name under \`_Thumbnails\`, rather than rendering directly over the
-stable library preview. Before each Blender attempt (including close-up retry),
-only that validated per-run temporary file is cleared. This makes
-\`rendered=True\` evidence of a file produced by the current attempt, not merely
-an older file at a reused path. After a successful database commit, the worker
-copy in the stable library location remains and the temporary source file is
-removed. Failed/incomplete attempts remove their own temporary render; a
-commit rejected by the database leaves the temporary render available for
-manual review and does not overwrite the previous library preview.
 
 Station-only SDK/MCP execution is held within the orchestrator's GPU guard
 scope. The Blenderwright MCP server itself is a separately managed service;
