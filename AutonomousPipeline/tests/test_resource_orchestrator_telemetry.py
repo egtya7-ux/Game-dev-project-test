@@ -47,6 +47,28 @@ class TestRunOrchestratedJobTelemetry(unittest.TestCase):
         self.assertEqual(result["result"], "output")
         self.assertEqual(records[0]["event"], "job_completed")
 
+    def test_resource_snapshot_distinguishes_inherited_lock_from_other_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "gpu.lock"
+            lock_path.write_text("held", encoding="utf-8")
+            with (
+                mock.patch.object(resource_orchestrator.gpu_guard, "GPU_LOCK", lock_path),
+                mock.patch.object(resource_orchestrator.gpu_guard, "is_lock_owned_by_current_process", return_value=True),
+                mock.patch.object(resource_orchestrator.gpu_guard, "port_open", return_value=False),
+                mock.patch.object(resource_orchestrator.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")),
+            ):
+                inherited = resource_orchestrator.sample_live_resources()
+            self.assertFalse(inherited["gpu_lock_held"])
+
+            with (
+                mock.patch.object(resource_orchestrator.gpu_guard, "GPU_LOCK", lock_path),
+                mock.patch.object(resource_orchestrator.gpu_guard, "is_lock_owned_by_current_process", return_value=False),
+                mock.patch.object(resource_orchestrator.gpu_guard, "port_open", return_value=False),
+                mock.patch.object(resource_orchestrator.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")),
+            ):
+                external = resource_orchestrator.sample_live_resources()
+            self.assertTrue(external["gpu_lock_held"])
+
     def test_orchestrator_can_pass_parent_gpu_info_for_child_registration(self):
         received = {}
         records = []
