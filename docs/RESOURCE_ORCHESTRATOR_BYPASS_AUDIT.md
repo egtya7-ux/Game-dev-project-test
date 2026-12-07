@@ -80,7 +80,7 @@ live Windows/Blender/ComfyUI/GPU environment.
 ## Reprocess guard implementation detail
 
 The default Blender factory executor receives the orchestrator's active guard
-info and passes its child registrar into the Blender factory worker. This keeps
+info and passes its child registrar into the Blender factory worker using `pass_gpu_info=True`. This keeps
 Blender PID tracking in the same GPU lock scope that protects the optional
 Ollama PBR planning step. The default Hunyuan executor keeps its own
 ComfyUI-aware GPU guard, so the orchestrator does not issue a duplicate
