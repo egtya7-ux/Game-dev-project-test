@@ -73,3 +73,37 @@ Assets/SenseTree/
 *.mp4
 *.wav
 *.mp3
+
+# Unity-generated caches for the isolated LOD validation sandbox only
+/Sandbox/LODGroup_UnityAssetLab_Validation/Library/
+/Sandbox/LODGroup_UnityAssetLab_Validation/Temp/
+/Sandbox/LODGroup_UnityAssetLab_Validation/obj/
+/Sandbox/LODGroup_UnityAssetLab_Validation/Build/
+/Sandbox/LODGroup_UnityAssetLab_Validation/Builds/
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.csproj
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.sln
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.slnx
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.pidb
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.pdb
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.mdb
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.opendb
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.VC.db
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.booproj
+/Sandbox/LODGroup_UnityAssetLab_Validation/*.svd
+
+# Local credentials and runtime markers
+.gemini_key
+**/.gemini_key
+Assets/_Pipeline/daemon.lock
+
+# Generated QA chunk intermediates (keep final JSONL reports)
+Assets/_Pipeline/_qa_chunk_*.json.jsonl
+# Unity validation sandbox: retain project sources/evidence, ignore editor-local and generated state
+Sandbox/LODGroup_UnityAssetLab_Validation/Library/
+Sandbox/LODGroup_UnityAssetLab_Validation/Temp/
+Sandbox/LODGroup_UnityAssetLab_Validation/Obj/
+Sandbox/LODGroup_UnityAssetLab_Validation/Logs/
+Sandbox/LODGroup_UnityAssetLab_Validation/UserSettings/
+Sandbox/LODGroup_UnityAssetLab_Validation/.vscode/
+Sandbox/LODGroup_UnityAssetLab_Validation/Build/
+Sandbox/LODGroup_UnityAssetLab_Validation/Builds/

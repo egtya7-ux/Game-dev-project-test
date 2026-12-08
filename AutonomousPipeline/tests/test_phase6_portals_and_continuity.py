@@ -54,9 +54,12 @@ class TestPhase6PortalsAndContinuity(unittest.TestCase):
         self.assertEqual(by_id["unity_cli"]["verification_state"], "verified")
         self.assertEqual(by_id["unity_mcp_ai_game_dev"]["verification_state"], "verified")
         self.assertEqual(by_id["unity_gltfast_prefab_importer"]["verification_state"], "verified")
-        # Missing optional integrations reported accurately without disabling verified Unity tools
-        self.assertEqual(by_id["unity_convai_sdk"]["verification_state"], "missing")
-        self.assertEqual(by_id["unity_ultimate_preview"]["verification_state"], "missing")
+        # Optional integrations distinguish absent packages from installed-but-not-integrated assets.
+        for optional_id in ("unity_convai_sdk", "unity_ultimate_preview"):
+            capability = by_id[optional_id]
+            expected_state = "installed_unintegrated" if capability["installed"] else "missing"
+            self.assertEqual(capability["verification_state"], expected_state)
+            self.assertFalse(capability["integrated"])
 
     def test_03_visualstudio_portal_discovery(self) -> None:
         vs = tool_capability_registry.discover_visualstudio_portal(probe_live=False)

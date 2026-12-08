@@ -37,6 +37,7 @@
     "smooth_angle_deg": 35,
     "ground_static_pivot": true,
     "vision_qa_model": "qwen35-08b-vision:latest",
+    "vision_qa_provider": "ollama",
     "max_retries": 1,
     "pack_textures_in_blend": false,
     "auto_commit_db": true,
@@ -46,7 +47,10 @@
     "blenderwright": {
       "name": "blenderwright",
       "command": "C:\\Users\\mrfad\\AppData\\Local\\Programs\\Python\\Python311\\Scripts\\blenderwright.exe",
-      "args": ["--toolsets", "auto"],
+      "args": [
+        "--toolsets",
+        "auto"
+      ],
       "env": {
         "BLENDERWRIGHT_TOKEN_FILE": "C:\\Users\\mrfad\\AppData\\Local\\Packages\\BlenderFoundation.Blender_ppwjx1n5r4v9t\\LocalCache\\Roaming\\blenderwright\\token",
         "BLENDERWRIGHT_TOOLSETS": "auto",
@@ -88,8 +92,8 @@
       "system_instructions": "Follow blenderwright native prompts: imported_mesh_cleanup, scale_reference_guide, topology_best_practices, and scene_cleanup. Enable file_ops, mesh_quality, and uv via enable_toolset(name=...). Clean scene, import target mesh, repair normals/non-manifold, normalize metric scale, unwrap/pack UVs, and log verified metrics via record_subagent_memory.",
       "skills_paths": [
         "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-retopology-uv",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-asset-qa"
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-retopology-uv",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-asset-qa"
       ]
     },
     {
@@ -100,9 +104,9 @@
       "system_instructions": "Follow blenderwright native prompts: material_workflow_guide and blender_best_practices. Enable materials and baking via enable_toolset(name=...). Enforce sRGB for Albedo and Non-Color for Normal/Roughness/Metallic. Use original textures first, then find_matching_pbr_materials() from the 659 local PBR packs, then procedural PBR shaders, then bake_texture if needed. Record verified results via record_subagent_memory.",
       "skills_paths": [
         "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-pbr-materials",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-texturing",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-texture-baking"
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-pbr-materials",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-texturing",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-texture-baking"
       ]
     },
     {
@@ -113,8 +117,8 @@
       "system_instructions": "Follow blenderwright native prompts: product_shot_setup, studio_lighting_setup, lighting_principles, and animation_turntable. Enable render_settings via enable_toolset(name=...). Apply AgX color management, 3-point studio lighting, and clean framing. Verify output file exists on disk before reporting.",
       "skills_paths": [
         "C:\\Users\\mrfad\\.gemini\\config\\skills\\blenderwright",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-lighting-lookdev",
-        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\more-skills\\blender-agent-skills\\blender-rendering"
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-lighting-lookdev",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills_library\\09-gamedev-3d\\04-3d-blender-viewers\\blender-agent-skills\\blender-rendering"
       ]
     },
     {
@@ -138,6 +142,67 @@
       "layer3_build_studio_gallery.py",
       "studio_folder_audit.py"
     ],
-    "auto_run_inbox_on_new_items": true
+    "auto_run_inbox_on_new_items": false
+  },
+  "mcp_access_policy": {
+    "supervisor": {
+      "enabled": false,
+      "reason": "Supervisor uses bounded Python tools and does not need direct Blender MCP access."
+    },
+    "3d_factory_coordinator": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": [
+        "scene",
+        "file_ops",
+        "mesh_quality",
+        "uv",
+        "materials",
+        "baking",
+        "lighting",
+        "camera",
+        "rendering",
+        "render_settings",
+        "screenshot"
+      ]
+    },
+    "mesh_uv_inspector": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": [
+        "scene",
+        "file_ops",
+        "mesh_quality",
+        "uv"
+      ]
+    },
+    "pbr_material_artist": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": [
+        "scene",
+        "materials",
+        "baking",
+        "file_ops"
+      ]
+    },
+    "lookdev_photographer": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": [
+        "scene",
+        "lighting",
+        "camera",
+        "rendering",
+        "render_settings"
+      ]
+    },
+    "visual_qa_judge": {
+      "enabled": true,
+      "server": "blenderwright",
+      "toolsets": [
+        "screenshot"
+      ]
+    }
   }
 }

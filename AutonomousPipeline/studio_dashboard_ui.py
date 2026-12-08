@@ -245,9 +245,13 @@ UNIFIED_HTML_PAGE = r"""<!DOCTYPE html>
       <div class="card">
         <div class="card-title">الذكاء اللغوي (LocalAI على الرام + السحابة)</div>
         <div class="field">
-          <label>اختر النموذج المنفّذ</label>
+          <label>اختر النموذج المنفّذ من LocalAI أو Ollama (بما في ذلك النماذج السحابية المسجلة في LocalAI)</label>
           <select id="gen-llm-model" onchange="renderModelStats('llm_analysis', this.value, 'gen-llm-stats')"></select>
           <div id="gen-llm-stats" class="stats-strip"></div>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button class="btn sm" onclick="loadModelCatalog()">تحديث قائمة النماذج المتاحة</button>
+          <span class="meta-line" id="gen-llm-state">يتم اكتشاف النماذج من المزودات...</span>
         </div>
         <div class="field"><label>اكتب أمراً أو سؤالاً</label><textarea id="localai-prompt" placeholder="مثال: اقترح إعدادات إضاءة وخامات URP لمشهد لعبة واقعي"></textarea></div>
         <button class="btn primary" onclick="launchLlmModal()">تشغيل الآن</button>
@@ -395,6 +399,12 @@ function closeModal() {
   document.getElementById('exec-modal').classList.remove('open');
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
 function renderModelStats(catKey, modelId, targetElId) {
   const list = MODEL_CATALOG[catKey] || [];
   const m = list.find(x => x.id === modelId) || list[0];
@@ -408,17 +418,46 @@ function renderModelStats(catKey, modelId, targetElId) {
 }
 
 async function loadModelCatalog() {
-  const r = await fetch('/api/models/catalog');
-  const d = await r.json();
-  MODEL_CATALOG = d.catalog || {};
-  [['image_gen', 'gen-img-model', 'gen-img-stats'],
-   ['llm_analysis', 'gen-llm-model', 'gen-llm-stats'],
-   ['pbr_paint', 'gen-pbr-model', 'gen-pbr-stats']].forEach(([cat, selId, statId]) => {
-    const sel = document.getElementById(selId);
-    if (!sel) return;
-    sel.innerHTML = (MODEL_CATALOG[cat] || []).map(m => `<option value="${m.id}">${m.name_ar}</option>`).join('');
-    if (sel.value) renderModelStats(cat, sel.value, statId);
-  });
+  const stateEl = document.getElementById('gen-llm-state');
+  try {
+    const r = await fetch('/api/models/catalog');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    MODEL_CATALOG = d.catalog || {};
+
+    [['image_gen', 'gen-img-model', 'gen-img-stats'],
+     ['llm_analysis', 'gen-llm-model', 'gen-llm-stats'],
+     ['pbr_paint', 'gen-pbr-model', 'gen-pbr-stats']].forEach(([cat, selId, statId]) => {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      const models = MODEL_CATALOG[cat] || [];
+      sel.disabled = models.length === 0;
+      sel.innerHTML = models.length
+        ? models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name_ar)}</option>`).join('')
+        : '<option value="">لا توجد نماذج متاحة</option>';
+      if (sel.value) renderModelStats(cat, sel.value, statId);
+    });
+
+    const sources = d.model_sources || {};
+    const sourceSummary = ['localai', 'ollama'].map(provider => {
+      const source = sources[provider] || {};
+      const label = provider === 'localai' ? 'LocalAI' : 'Ollama';
+      if (source.error) return `${label}: تعذر قراءة النماذج`;
+      return `${label}: ${source.running ? source.model_count + ' نموذج' : 'متوقف'}`;
+    });
+    if (stateEl) {
+      stateEl.textContent = sourceSummary.join(' · ') +
+        (MODEL_CATALOG.llm_analysis?.length ? ` · الإجمالي: ${MODEL_CATALOG.llm_analysis.length}` : ' · لا توجد نماذج قابلة للاختيار');
+    }
+  } catch (error) {
+    MODEL_CATALOG = MODEL_CATALOG || {};
+    const select = document.getElementById('gen-llm-model');
+    if (select) {
+      select.disabled = true;
+      select.innerHTML = '<option value="">تعذر تحميل قائمة النماذج</option>';
+    }
+    if (stateEl) stateEl.textContent = `تعذر تحديث الكتالوج: ${escapeHtml(error.message || error)}`;
+  }
 }
 
 function fileToBase64(file) {
@@ -639,7 +678,7 @@ async function openRepairActionModal(assetId, actionId, assetName, prevUrl) {
       <div class="field">
         <label>اختر النموذج / المحرك المنفّذ</label>
         <select id="modal-model-sel" onchange="renderModelStats('${cat}', this.value, 'modal-model-stats')">
-          ${models.map(m => `<option value="${m.id}">${m.name_ar}</option>`).join('')}
+          ${models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name_ar)}</option>`).join('')}
         </select>
         <div id="modal-model-stats" class="stats-strip"></div>
       </div>
@@ -691,8 +730,12 @@ async function launchImageGenModal() {
 
 async function launchLlmModal() {
   const prompt = document.getElementById('localai-prompt').value.trim();
-  const mid = document.getElementById('gen-llm-model').value || 'localai_qwen';
-  openModal(`تشغيل الذكاء اللغوي (${mid})`, 'معالجة الطلب وإرجاع النتيجة');
+  const mid = document.getElementById('gen-llm-model').value;
+  if (!mid) {
+    notify('لا توجد نماذج متاحة للاختيار. شغّل LocalAI أو Ollama ثم حدّث القائمة.');
+    return;
+  }
+  openModal(`تشغيل الذكاء اللغوي (${escapeHtml(mid)})`, 'سيتم استخدام النموذج المحدد دون تحويل صامت إلى مزود آخر');
   const r = await fetch('/api/jobs/localai-asset', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt, model_id: mid })

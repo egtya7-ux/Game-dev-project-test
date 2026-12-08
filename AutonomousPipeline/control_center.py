@@ -39,9 +39,17 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tools.compliance_gate import audit_all_agents_and_quarantine
+from tools.inbox_policy import inbox_auto_processing_enabled
 from tools.gpu_guard import GPU_LOCK, INHERIT_ENV, gpu_job, is_unhealthy as gpu_is_unhealthy
+from tools.process_ownership import (
+    ProcessOwnershipRegistry,
+    process_identity_matches,
+    query_windows_process_identity,
+)
 
 PORT = 8787
+_CONTROL_CENTER_OWNERSHIP_FILE = PROJECT_ROOT / "logs" / "control_center_owned_processes.json"
+_PROCESS_OWNERSHIP = ProcessOwnershipRegistry(PROJECT_ROOT)
 _DISPATCH_LOCK = threading.Lock()
 
 SERVICES: dict[str, dict[str, Any]] = {
@@ -354,6 +362,48 @@ def _find_pids(substring: str) -> list[int]:
         return []
 
 
+def _load_control_center_ownership() -> dict[str, dict[str, Any]]:
+    """Read only Control Center-owned records from the shared registry."""
+    try:
+        return _PROCESS_OWNERSHIP.read_owner("control_center")
+    except Exception:
+        # Registry errors never grant authority to stop a process.
+        return {}
+
+
+def _save_control_center_ownership(records: dict[str, dict[str, Any]]) -> None:
+    _PROCESS_OWNERSHIP.replace_owner("control_center", records)
+
+
+def _query_process_identity(pid: int) -> dict[str, Any] | None:
+    return query_windows_process_identity(pid)
+
+
+def _record_control_center_process(key: str, pid: int) -> bool:
+    identity = _query_process_identity(pid)
+    try:
+        return _PROCESS_OWNERSHIP.record_process("control_center", key, int(pid), identity)
+    except Exception as exc:
+        print(f"WARNING: could not persist Control Center ownership for {key} PID={pid}: {exc}", flush=True)
+        return False
+
+
+def _control_center_owns_current_process(key: str) -> tuple[bool, int | None]:
+    record = _load_control_center_ownership().get(key)
+    if not record or record.get("verified") is not True:
+        return False, None
+    try:
+        pid = int(record["pid"])
+    except (KeyError, TypeError, ValueError):
+        return False, None
+    current = _query_process_identity(pid)
+    return process_identity_matches(record, current, expected_pid=pid), pid
+
+
+def _remove_control_center_process_record(key: str) -> None:
+    _PROCESS_OWNERSHIP.remove_process("control_center", key)
+
+
 def _tail_lines(path_str: str | None, n: int = 8) -> list[str]:
     if not path_str:
         return []
@@ -589,6 +639,15 @@ def cancel_dispatch(track: str) -> dict[str, Any]:
 
 
 def _run_dispatch_worker(track: str, batch_size: int = 3) -> None:
+    if track == "inbox" and not inbox_auto_processing_enabled():
+        with _DISPATCH_LOCK:
+            job = DISPATCH_JOBS[track]
+            job["status"] = "waiting_approval"
+            job["failed"] = 0
+            job["message"] = "معالجة الـInbox التلقائية معطلة؛ يلزم تفعيل صريح ومراجعة بشرية"
+            job["updated_at"] = time.strftime("%H:%M:%S")
+        return
+
     with _DISPATCH_LOCK:
         job = DISPATCH_JOBS[track]
         start_rem = max(job["remaining"], 1 if track in ("supervisor_once", "rescue_corrupt", "close_non3d", "legacy_audit", "reprocess_worker") else job["remaining"])
@@ -730,6 +789,15 @@ def _run_dispatch_worker(track: str, batch_size: int = 3) -> None:
 def dispatch_track(track: str, batch_size: int = 3) -> dict[str, Any]:
     if track not in DISPATCH_JOBS:
         return {"ok": False, "error": f"Unknown track: {track}"}
+    if track == "inbox" and not inbox_auto_processing_enabled():
+        return {
+            "ok": False,
+            "status": "WAITING_APPROVAL",
+            "error": (
+                "معالجة الـInbox التلقائية معطلة افتراضياً لحماية الملفات. "
+                "تحتاج إلى إصلاح آلية العزل والحذف ثم تفعيلها صراحةً من الإعدادات."
+            ),
+        }
     if track == "team_3d":
         if not _port_open(9876):
             return {"ok": False, "error": "Blenderwright MCP (9876) غير شغّال — افتح Blender وشغّل Start Server أولاً"}
@@ -838,34 +906,50 @@ def start_service(key: str) -> dict[str, Any]:
         return {"ok": True, "message": "الخدمة تعمل بالفعل"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     proc = subprocess.Popen(svc["cmd"], cwd=svc["cwd"], creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {"ok": True, "pid": proc.pid, "message": f"تم التشغيل (PID={proc.pid})"}
+    verified = _record_control_center_process(key, proc.pid)
+    if not verified:
+        return {
+            "ok": True, "pid": proc.pid, "owned": False,
+            "message": f"تم بدء الخدمة (PID={proc.pid})، لكن تعذّر إثبات هوية العملية؛ لن توقفها اللوحة تلقائياً.",
+        }
+    return {"ok": True, "pid": proc.pid, "owned": True, "message": f"تم التشغيل وتسجيل الملكية (PID={proc.pid})"}
 
 
 def stop_service(key: str) -> dict[str, Any]:
+    """Stop only a process started by this Control Center and still matching its identity."""
     svc = SERVICES.get(key)
     if not svc or not svc["controllable"]:
         return {"ok": False, "error": "خدمة للمراقبة فقط"}
-    pids = _find_pids(svc["match"])
-    if not pids and svc.get("port"):
-        try:
-            out = subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", f"(Get-NetTCPConnection -LocalPort {svc['port']} -State Listen -ErrorAction SilentlyContinue).OwningProcess"],
-                text=True,
-                timeout=4,
-                creationflags=_NO_WINDOW,
-            )
-            pids = [int(x.strip()) for x in out.splitlines() if x.strip().isdigit()]
-        except Exception:
-            pass
-    killed = []
-    for pid in pids:
-        try:
-            subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"], capture_output=True, timeout=5, creationflags=_NO_WINDOW)
-            killed.append(pid)
-        except Exception:
-            pass
-    _invalidate_slow_cache()
-    return {"ok": True, "killed_pids": killed, "message": f"تم الإيقاف ({len(killed)} عملية)"}
+
+    owned, pid = _control_center_owns_current_process(key)
+    if not owned or pid is None:
+        return {
+            "ok": False,
+            "owned": False,
+            "pid": pid,
+            "error": "لا توجد هوية عملية مؤكدة بدأتها هذه اللوحة. لم يتم إيقاف أي عملية خارجية.",
+        }
+    # Revalidate the exact recorded identity immediately before the PID-scoped stop.
+    still_owned, current_pid = _control_center_owns_current_process(key)
+    if not still_owned or current_pid != pid:
+        return {"ok": False, "owned": False, "pid": pid,
+                "error": "تغيّرت هوية العملية قبل الإيقاف؛ تم الإلغاء حفاظاً على السلامة."}
+
+    try:
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/F"],
+            capture_output=True, text=True, timeout=8, creationflags=_NO_WINDOW,
+        )
+        if proc.returncode != 0:
+            return {
+                "ok": False, "owned": True, "pid": pid,
+                "error": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف العملية",
+            }
+        _remove_control_center_process_record(key)
+        _invalidate_slow_cache()
+        return {"ok": True, "owned": True, "killed_pids": [pid], "message": f"تم إيقاف العملية المملوكة للوحة (PID={pid})"}
+    except Exception as exc:
+        return {"ok": False, "owned": True, "pid": pid, "error": str(exc)}
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -1989,9 +2073,12 @@ class Handler(BaseHTTPRequestHandler):
             jid = path.split("/api/jobs/", 1)[1].rsplit("/discard", 1)[0]
             self._send_json(discard_staged_job(jid))
         elif path == "/api/jobs/mesh-cleanup":
-            from tools.studio_job_runner import start_mesh_cleanup_smooth_job
+            from tools.studio_job_runner import start_mesh_operation_job
             body = self._read_json_body()
-            self._send_json(start_mesh_cleanup_smooth_job(asset_id=str(body.get("asset_id") or "")))
+            self._send_json(start_mesh_operation_job(
+                asset_id=str(body.get("asset_id") or ""),
+                model_id=str(body.get("model_id") or ""),
+            ))
         elif path == "/api/jobs/auto-rigify":
             from tools.studio_job_runner import start_auto_rigify_job
             body = self._read_json_body()

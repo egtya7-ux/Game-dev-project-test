@@ -6,9 +6,11 @@ Gate 3: STRICT Original-Only Texture Relinking (Decoupled from Legacy & Cloud)
   their own folder (or immediate Textures/Mat/Img subfolder).
 - NEVER applies any generic PBR library texture and NEVER touches manual_user_locked=1.
 - Prioritizes user_flagged=1 (P0_FLAGGED_USER) before standard untextured 3D models.
-- Respects gpu.lock, uses WAL SQLite via studio_core.py, verifies every render with
-  PIL + qwen35-08b-vision:latest (verify_before_completion), uses cache-busting
-  filenames, keeps score at 4/5 (never auto-inflates to 5/5), and logs to studio_audit.jsonl.
+- Uses Resource Orchestrator + the shared gpu_guard, registers the Blender child PID,
+  and records completion/failure telemetry.
+- Uses WAL SQLite via studio_core.py, verifies every render with the local vision
+  verifier, uses cache-busted output paths, preserves score at 4/5, and logs to studio_audit.jsonl.
+- Requires explicit non-commercial CLI opt-in until exact local vision-model manifests are verified.
 """
 
 import argparse
@@ -17,6 +19,7 @@ import json
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from PIL import Image, ImageStat
 
@@ -26,14 +29,16 @@ THUMBS = ROOT / "_Thumbnails"
 BLENDER = r"C:\Program Files\WindowsApps\BlenderFoundation.Blender_5.3.0.0_x64__ppwjx1n5r4v9t\Blender\blender.exe"
 WORKER = PIPE / "_blender_lookdev_worker_v2.py"
 JOBS_JSON = PIPE / "_strict_relink_jobs.json"
+PROJECT_ROOT = Path(__file__).resolve().parents[2] / "AutonomousPipeline"
 
-if str(PIPE) not in sys.path:
-    sys.path.insert(0, str(PIPE))
+for _path in (str(PROJECT_ROOT), str(PIPE)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 import studio_core
 import studio_image_agent as img_agent
 from master_studio_thumbnail_factory import find_primary_model
-
+from tools.resource_orchestrator import run_orchestrated_job
 
 def is_purple_normal_map(img_path: Path) -> bool:
     try:
@@ -160,14 +165,14 @@ def scan_relink_candidates(limit: int = 15) -> list[dict]:
             SELECT asset_id, name, track, sub_cat, path, preview_rel, user_flagged, vision_qa_status
             FROM assets
             WHERE track IN ('3D_CHARACTER', '3D_ASSET')
-              AND manual_user_locked = 0
-              AND relink_status != 'RELINKED_PASS'
+              AND COALESCE(manual_user_locked, 0) = 0
+              AND COALESCE(relink_status, '') != 'RELINKED_PASS'
             ORDER BY user_flagged DESC, size_mb DESC
             """
         ).fetchall()
 
     plans = []
-    ts = int(time.time())
+    ts = f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
     for r in rows:
         aid = r["asset_id"]
         prel = r["preview_rel"] or ""
@@ -212,8 +217,9 @@ def scan_relink_candidates(limit: int = 15) -> list[dict]:
             "path": str(src_path),
             "old_prev": prel,
             "model_file": str(mp),
+            "run_token": ts,
             "out_png": str(THUMBS / f"origrelink_{aid[:14]}_{ts}.png"),
-            "out_blend": str(mp.parent / (mp.stem + "_OrigRelinked.blend")),
+            "out_blend": str(mp.parent / (mp.stem + f"_OrigRelinked_{ts}.blend")),
             "mode": "RELINK_ORIGINAL",
             "texture_catalog": {"diffuse": diffs[:40], "normal": norms[:30], "roughness": roughs[:30]},
             "materials": {
@@ -228,80 +234,110 @@ def scan_relink_candidates(limit: int = 15) -> list[dict]:
     return plans
 
 
-def main(limit: int = 15, dry_run: bool = False) -> dict:
-    started_at = time.strftime("%Y-%m-%d %H:%M:%S")
-    if not WORKER.exists():
-        studio_core.record_audit_event("strict_original_relink", started_at, "FAILED", "worker_missing", False)
-        return {"status": "FAILED", "reason": f"Missing {WORKER}"}
+def _run_relink_blender(plans: list[dict], register_child) -> tuple[list[dict], dict]:
+    """Run the EEVEE worker under the orchestrator's GPU guard and track its child PID."""
+    if not callable(register_child):
+        raise RuntimeError("The orchestrator did not provide a GPU child-process registrar.")
 
-    plans = scan_relink_candidates(limit=limit)
-    print(f"[GATE 3 STRICT RELINK] Candidates found: {len(plans)} (dry_run={dry_run})", flush=True)
-    if dry_run or not plans:
-        studio_core.record_audit_event(
-            "strict_original_relink",
-            started_at,
-            "OK" if dry_run else "SKIPPED",
-            f"candidates={len(plans)}, dry_run={dry_run}",
-            False,
+    JOBS_JSON.parent.mkdir(parents=True, exist_ok=True)
+    THUMBS.mkdir(parents=True, exist_ok=True)
+    output_file = Path(str(JOBS_JSON) + ".out.json")
+    output_file.unlink(missing_ok=True)
+    JOBS_JSON.write_text(json.dumps(plans, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    proc = subprocess.Popen(
+        [BLENDER, "-b", "--factory-startup", "-P", str(WORKER), "--", str(JOBS_JSON)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+    )
+    register_child(proc.pid)
+
+    timed_out = False
+    try:
+        stdout, stderr = proc.communicate(timeout=360)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.kill()
+        try:
+            stdout, stderr = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"Blender PID={proc.pid} remained alive after its timeout termination request."
+            ) from exc
+
+    if not output_file.is_file():
+        raise RuntimeError(
+            "Blender did not write its result manifest. "
+            f"returncode={proc.returncode}, timed_out={timed_out}, "
+            f"stderr={(stderr or '')[-1200:]}"
         )
-        return {"status": "OK" if dry_run else "SKIPPED", "candidates": len(plans)}
-
-    acquired, lock_msg = studio_core.acquire_lock(studio_core.GPU_LOCK, "strict_original_relink")
-    if not acquired:
-        studio_core.record_audit_event("strict_original_relink", started_at, "SKIPPED", lock_msg, False)
-        return {"status": "SKIPPED", "reason": lock_msg}
-
-    passed_items = []
-    failed_items = []
-    memory = img_agent.StudioMemoryStore()
 
     try:
-        JOBS_JSON.write_text(json.dumps(plans, ensure_ascii=False, indent=2), encoding="utf-8")
-        res = subprocess.run(
-            [BLENDER, "-b", "--factory-startup", "-P", str(WORKER), "--", str(JOBS_JSON)],
-            capture_output=True,
-            text=True,
-            timeout=360,
-        )
-        out_f = Path(str(JOBS_JSON) + ".out.json")
-        outputs = json.loads(out_f.read_text(encoding="utf-8")) if out_f.exists() else []
-        pmap = {p["asset_id"]: p for p in plans}
+        outputs = json.loads(output_file.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise RuntimeError(f"Blender result manifest is invalid: {exc}") from exc
+    if not isinstance(outputs, list):
+        raise RuntimeError("Blender result manifest must contain a JSON list.")
 
-        for o in outputs:
-            aid = o["asset_id"]
-            pl = pmap.get(aid)
-            if not pl:
-                continue
-            rp = Path(o.get("render_path", ""))
-            if o.get("status") != "RENDERED" or not rp.is_file():
-                Path(pl["out_blend"]).unlink(missing_ok=True)
-                failed_items.append({"asset_id": aid, "reason": o.get("status", "RENDER_FAILED")})
-                continue
+    worker_status = {
+        "pid": proc.pid,
+        "returncode": proc.returncode,
+        "timed_out": timed_out,
+        "stdout_tail": (stdout or "")[-1200:],
+        "stderr_tail": (stderr or "")[-1200:],
+    }
+    return outputs, worker_status
 
-            img_agent.ensure_target_profile(rp, profile="gallery")
-            sat = pixel_saturation(rp)
-            if sat < 14.0:
-                rp.unlink(missing_ok=True)
-                Path(pl["out_blend"]).unlink(missing_ok=True)
-                failed_items.append({"asset_id": aid, "reason": f"LOW_SATURATION({sat:.1f})"})
-                continue
 
-            rel_str = f"_Thumbnails/{rp.name}"
-            verified, vres = img_agent.verify_before_completion(aid, pl["name"], pl["track"], rp, rel_str, profile="gallery")
-            if verified:
-                passed_items.append((pl, rp, rel_str, sat))
-                memory.record_episode(aid, pl["track"], "RELINK_ORIGINAL", "blender_lookdev+vlm", "PASS", "verified_pass")
-            else:
-                rp.unlink(missing_ok=True)
-                Path(pl["out_blend"]).unlink(missing_ok=True)
-                failed_items.append({"asset_id": aid, "reason": vres.get("defect", "VLM_REJECT")})
-                memory.record_episode(aid, pl["track"], "RELINK_ORIGINAL", "blender_lookdev+vlm", "FAILED", vres.get("root_cause", ""))
-    finally:
-        studio_core.release_lock(studio_core.GPU_LOCK)
+def _cleanup_generated_outputs(plan: dict) -> None:
+    """Delete only cache-busted artifacts generated for this exact relink plan."""
+    expected_render = Path(str(plan.get("out_png") or ""))
+    try:
+        if (
+            expected_render.is_absolute()
+            and expected_render.parent.resolve() == THUMBS.resolve()
+            and expected_render.name.startswith("origrelink_")
+            and expected_render.suffix.lower() == ".png"
+        ):
+            expected_render.unlink(missing_ok=True)
+    except (OSError, RuntimeError):
+        pass
 
-    with closing(studio_core.get_db_connection()) as conn:
-        for pl, rp, rel_str, sat in passed_items:
-            conn.execute(
+    expected_blend = Path(str(plan.get("out_blend") or ""))
+    try:
+        resolved_root = ROOT.resolve()
+        resolved_blend = expected_blend.resolve()
+        if (
+            expected_blend.is_absolute()
+            and resolved_blend.is_relative_to(resolved_root)
+            and expected_blend.name.endswith(f"_OrigRelinked_{plan.get('run_token', '')}.blend")
+            and bool(plan.get("run_token"))
+            and expected_blend.suffix.lower() == ".blend"
+        ):
+            expected_blend.unlink(missing_ok=True)
+    except (OSError, RuntimeError):
+        pass
+
+
+def _commit_relink_results(
+    passed_items: list[tuple[dict, Path, str, float]],
+    failed_items: list[dict],
+    memory,
+) -> dict:
+    """Commit only still-unlocked assets; delete superseded previews only after a successful row update."""
+    committed_passes: list[tuple[dict, Path, str, float]] = []
+    committed_failures: list[dict] = []
+    skipped_locked: list[str] = []
+
+    conn = studio_core.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        for plan, render_path, rel_str, saturation in passed_items:
+            cursor = conn.execute(
                 """
                 UPDATE assets
                 SET preview_rel = ?,
@@ -309,36 +345,396 @@ def main(limit: int = 15, dry_run: bool = False) -> dict:
                     vision_qa_status = 'PASS',
                     relink_status = 'RELINKED_PASS',
                     user_flagged = 0
-                WHERE asset_id = ? AND manual_user_locked = 0
+                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
                 """,
-                (rel_str, pl["asset_id"]),
+                (rel_str, plan["asset_id"]),
             )
-            img_agent.delete_superseded_thumb(pl["old_prev"], rel_str)
-        for fi in failed_items:
-            conn.execute(
-                "UPDATE assets SET relink_status = 'RELINK_FAILED' WHERE asset_id = ?",
-                (fi["asset_id"],),
+            if cursor.rowcount == 1:
+                committed_passes.append((plan, render_path, rel_str, saturation))
+            else:
+                skipped_locked.append(str(plan["asset_id"]))
+
+        for item in failed_items:
+            cursor = conn.execute(
+                """
+                UPDATE assets
+                SET relink_status = 'RELINK_FAILED'
+                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                """,
+                (item["asset_id"],),
             )
+            if cursor.rowcount == 1:
+                committed_failures.append(item)
+            else:
+                skipped_locked.append(str(item["asset_id"]))
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
-    memory.save()
-    if passed_items:
-        subprocess.run([sys.executable, str(PIPE / "layer3_build_studio_gallery.py")], capture_output=True, text=True)
+    memory_warnings: list[str] = []
+    for plan, _render_path, rel_str, _saturation in committed_passes:
+        # The new DB pointer is committed before the old thumbnail can be removed.
+        try:
+            img_agent.delete_superseded_thumb(plan.get("old_prev", ""), rel_str)
+        except Exception as exc:
+            memory_warnings.append(
+                f"old_thumbnail_cleanup:{plan['asset_id']}:{type(exc).__name__}"
+            )
+        try:
+            memory.record_episode(
+                plan["asset_id"],
+                plan["track"],
+                "RELINK_ORIGINAL",
+                "blender_lookdev+vlm",
+                "PASS",
+                "verified_pass",
+            )
+        except Exception as exc:
+            memory_warnings.append(
+                f"memory_pass:{plan['asset_id']}:{type(exc).__name__}"
+            )
 
-    studio_core.record_audit_event(
-        "strict_original_relink",
-        started_at,
-        "OK",
-        reason=f"candidates={len(plans)}, passed={len(passed_items)}, failed={len(failed_items)}",
-        changed=len(passed_items) > 0,
-        details={"passed": len(passed_items), "failed": len(failed_items)},
+    for item in committed_failures:
+        try:
+            memory.record_episode(
+                item["asset_id"],
+                item.get("track", ""),
+                "RELINK_ORIGINAL",
+                "blender_lookdev+vlm",
+                "FAILED",
+                item.get("reason", ""),
+            )
+        except Exception as exc:
+            memory_warnings.append(
+                f"memory_failure:{item['asset_id']}:{type(exc).__name__}"
+            )
+
+    try:
+        memory.save()
+    except Exception as exc:
+        memory_warnings.append(f"memory_save:{type(exc).__name__}")
+
+    return {
+        "committed_passes": committed_passes,
+        "committed_failures": committed_failures,
+        "skipped_locked_or_missing": sorted(set(skipped_locked)),
+        "memory_warnings": memory_warnings,
+    }
+
+
+def _run_strict_original_relink_workload(plans: list[dict], gpu_info: dict) -> dict:
+    """Render, verify and commit original-only relinks inside one shared GPU guard."""
+    workload_started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    memory = img_agent.StudioMemoryStore()
+    register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
+    try:
+        outputs, worker_status = _run_relink_blender(plans, register_child)
+    except Exception:
+        for plan in plans:
+            _cleanup_generated_outputs(plan)
+        raise
+
+    plan_by_id = {str(plan["asset_id"]): plan for plan in plans}
+    output_by_id = {
+        str(item.get("asset_id")): item
+        for item in outputs
+        if isinstance(item, dict) and item.get("asset_id") is not None
+    }
+
+    passed_items: list[tuple[dict, Path, str, float]] = []
+    failed_items: list[dict] = []
+    for asset_id, plan in plan_by_id.items():
+        item = output_by_id.get(asset_id)
+        if item is None:
+            failed_items.append({
+                "asset_id": asset_id,
+                "track": plan["track"],
+                "reason": "NO_WORKER_RESULT",
+                "plan": plan,
+            })
+            continue
+
+        expected_render = Path(plan["out_png"])
+        reported_render = Path(str(item.get("render_path") or ""))
+        try:
+            render_matches_plan = (
+                expected_render.is_absolute()
+                and reported_render.resolve() == expected_render.resolve()
+                and expected_render.parent.resolve() == THUMBS.resolve()
+            )
+        except (OSError, RuntimeError):
+            render_matches_plan = False
+
+        if item.get("status") != "RENDERED" or not render_matches_plan or not expected_render.is_file():
+            failed_items.append({
+                "asset_id": asset_id,
+                "track": plan["track"],
+                "reason": str(item.get("status") or "RENDER_FAILED"),
+                "plan": plan,
+            })
+            continue
+
+        ok_profile, profile_message = img_agent.ensure_target_profile(
+            expected_render,
+            profile="gallery",
+        )
+        if not ok_profile:
+            failed_items.append({
+                "asset_id": asset_id,
+                "track": plan["track"],
+                "reason": f"TARGET_PROFILE_FAILED:{profile_message}",
+                "plan": plan,
+            })
+            continue
+
+        saturation = pixel_saturation(expected_render)
+        if saturation < 14.0:
+            failed_items.append({
+                "asset_id": asset_id,
+                "track": plan["track"],
+                "reason": f"LOW_SATURATION({saturation:.1f})",
+                "plan": plan,
+            })
+            continue
+
+        rel_str = f"_Thumbnails/{expected_render.name}"
+        verified, verification_result = img_agent.verify_before_completion(
+            asset_id,
+            plan["name"],
+            plan["track"],
+            expected_render,
+            rel_str,
+            profile="gallery",
+        )
+        if verified:
+            passed_items.append((plan, expected_render, rel_str, saturation))
+        else:
+            failed_items.append({
+                "asset_id": asset_id,
+                "track": plan["track"],
+                "reason": str(
+                    verification_result.get("defect")
+                    or verification_result.get("root_cause")
+                    or "VLM_REJECT"
+                ),
+                "plan": plan,
+            })
+
+    try:
+        committed = _commit_relink_results(passed_items, failed_items, memory)
+    except Exception:
+        # The transaction is rolled back; remove only this run's unique generated outputs.
+        for plan in plans:
+            _cleanup_generated_outputs(plan)
+        raise
+    committed_passes = committed["committed_passes"]
+    committed_failures = committed["committed_failures"]
+    skipped_ids = set(committed["skipped_locked_or_missing"])
+
+    committed_ids = {
+        str(plan["asset_id"])
+        for plan, _render, _rel, _sat in committed_passes
+    }
+    failed_committed_ids = {str(item["asset_id"]) for item in committed_failures}
+
+    # Never remove the old preview when an UPDATE was rejected due to a manual lock.
+    for asset_id, plan in plan_by_id.items():
+        if asset_id in committed_ids:
+            continue
+        if asset_id in failed_committed_ids or asset_id in skipped_ids or any(
+            str(item["asset_id"]) == asset_id for item in failed_items
+        ):
+            _cleanup_generated_outputs(plan)
+
+    gallery_status = {"attempted": False, "ok": True}
+    if committed_passes:
+        gallery_status["attempted"] = True
+        try:
+            gallery = subprocess.run(
+                [sys.executable, str(PIPE / "layer3_build_studio_gallery.py")],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            gallery_status.update({
+                "ok": gallery.returncode == 0,
+                "returncode": gallery.returncode,
+                "message": (gallery.stdout or gallery.stderr or "")[-1000:],
+            })
+        except Exception as exc:
+            gallery_status.update({
+                "ok": False,
+                "error": f"{type(exc).__name__}: {exc}"[:500],
+            })
+
+    passed_count = len(committed_passes)
+    failed_count = len(committed_failures)
+    skipped_count = len(skipped_ids)
+    warnings = list(committed["memory_warnings"])
+    if worker_status.get("returncode") != 0 or worker_status.get("timed_out"):
+        warnings.append("blender_worker_nonzero_or_timeout")
+    if not gallery_status["ok"]:
+        warnings.append("gallery_rebuild_failed")
+
+    status = "OK" if not failed_count and not skipped_count and not warnings else "PARTIAL"
+    summary = {
+        "status": status,
+        "candidates": len(plans),
+        "worker_results": len(outputs),
+        "passed": passed_count,
+        "failed": failed_count,
+        "skipped_locked_or_missing": sorted(skipped_ids),
+        "failed_details": [
+            {"asset_id": item["asset_id"], "reason": item["reason"]}
+            for item in committed_failures
+        ],
+        "worker": worker_status,
+        "gallery": gallery_status,
+        "warnings": warnings,
+    }
+    try:
+        studio_core.record_audit_event(
+            "strict_original_relink",
+            workload_started_at,
+            "OK" if status == "OK" else "FAILED",
+            reason=(
+                f"candidates={len(plans)}, passed={passed_count}, "
+                f"failed={failed_count}, skipped={skipped_count}"
+            ),
+            changed=passed_count > 0,
+            details=summary,
+        )
+    except Exception as exc:
+        summary["warnings"].append(f"audit_write:{type(exc).__name__}")
+        summary["status"] = "PARTIAL"
+    return summary
+
+
+def main(
+    limit: int = 15,
+    dry_run: bool = False,
+    allow_non_commercial: bool = False,
+) -> dict:
+    started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    if not WORKER.is_file():
+        reason = f"Missing Blender worker: {WORKER}"
+        try:
+            studio_core.record_audit_event(
+                "strict_original_relink", started_at, "FAILED", reason, False
+            )
+        except Exception:
+            pass
+        return {"status": "FAILED", "reason": reason}
+
+    plans = scan_relink_candidates(limit=limit)
+    print(
+        f"[GATE 3 STRICT RELINK] Candidates found: {len(plans)} "
+        f"(dry_run={dry_run}, allow_non_commercial={allow_non_commercial})",
+        flush=True,
     )
-    return {"status": "OK", "candidates": len(plans), "passed": len(passed_items), "failed": len(failed_items)}
+    if dry_run or not plans:
+        status = "OK" if dry_run else "SKIPPED"
+        try:
+            studio_core.record_audit_event(
+                "strict_original_relink",
+                started_at,
+                status,
+                f"candidates={len(plans)}, dry_run={dry_run}",
+                False,
+            )
+        except Exception:
+            pass
+        return {"status": status, "candidates": len(plans)}
+
+    try:
+        orchestrated = run_orchestrated_job(
+            "strict_original_relink",
+            lambda gpu_info: _run_strict_original_relink_workload(plans, gpu_info),
+            result_is_success=lambda result: (
+                isinstance(result, dict) and result.get("status") == "OK"
+            ),
+            allow_non_commercial=allow_non_commercial,
+            pass_gpu_info=True,
+        )
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        try:
+            studio_core.record_audit_event(
+                "strict_original_relink", started_at, "FAILED", reason, False
+            )
+        except Exception:
+            pass
+        return {
+            "status": "FAILED",
+            "candidates": len(plans),
+            "reason": reason,
+        }
+
+    if not orchestrated.get("ok"):
+        state = str(orchestrated.get("state") or "PREFLIGHT_BLOCKED")
+        workload_result = orchestrated.get("result")
+        if state == "JOB_PARTIAL" and isinstance(workload_result, dict):
+            return {
+                **workload_result,
+                "orchestrator_state": state,
+                "telemetry_warning": orchestrated.get("telemetry_warning"),
+            }
+        reason = str(orchestrated.get("reason") or state)
+        try:
+            studio_core.record_audit_event(
+                "strict_original_relink",
+                started_at,
+                "SKIPPED",
+                reason,
+                False,
+                {"state": state, "orchestrator": orchestrated},
+            )
+        except Exception:
+            pass
+        return {
+            "status": "BLOCKED",
+            "state": state,
+            "reason": reason,
+            "candidates": len(plans),
+            "orchestrator": orchestrated,
+        }
+
+    workload_result = orchestrated.get("result")
+    if not isinstance(workload_result, dict):
+        return {
+            "status": "FAILED",
+            "candidates": len(plans),
+            "reason": "Resource Orchestrator returned an invalid workload result.",
+            "orchestrator": orchestrated,
+        }
+    return {
+        **workload_result,
+        "orchestrator_state": orchestrated.get("state"),
+        "telemetry_warning": orchestrated.get("telemetry_warning"),
+    }
+
+
+def _exit_code_for_status(status: str) -> int:
+    return 0 if status in {"OK", "SKIPPED"} else 1
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Gate 3: Strict Original-Only Relink")
     ap.add_argument("--limit", type=int, default=15)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument(
+        "--allow-non-commercial",
+        action="store_true",
+        help="Explicitly allow the unverified local vision-model aliases for non-commercial R&D only.",
+    )
     args = ap.parse_args()
-    print(json.dumps(main(limit=args.limit, dry_run=args.dry_run), indent=2))
+    result = main(
+        limit=args.limit,
+        dry_run=args.dry_run,
+        allow_non_commercial=args.allow_non_commercial,
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    raise SystemExit(_exit_code_for_status(str(result.get("status", ""))))

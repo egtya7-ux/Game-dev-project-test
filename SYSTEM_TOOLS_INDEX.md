@@ -11,7 +11,7 @@ START_STUDIO_ALL.bat
   └─► AutonomousPipeline/start_all_services.py :: main() [L74]
         ├─► [Gate] compliance_gate.py :: audit_all_agents_and_quarantine() [L40]
         ├─► control_center.py (HTTP 127.0.0.1:8787)          ← لوحة التحكم والتشغيل الدفعي + GPU Lock
-        ├─► hybrid_gateway.py (HTTP 127.0.0.1:8788)          ← بوابة توجيه LLM الهجين (Ollama / Cloud)
+        ├─► hybrid_gateway.py (HTTP 127.0.0.1:8788)          ← بوابة LLM؛ المزود تحدده إعدادات المسار
         ├─► studio_gallery_server.py (HTTP 127.0.0.1:8765)   ← خادم المعرض + واجهات API التفاعلية
         ├─► watchdog_inbox.py                                 ← مراقبة 00_Inbox_Downloads تلقائياً
         └─► supervisor.py --daemon                           ← دورة الإشراف الدورية (كل 600s)
@@ -21,7 +21,7 @@ START_STUDIO_ALL.bat
   ──► watchdog_inbox.py ──► process_inbox_downloads.py + ingestion_classifier.py + perceptual_dedup.py
   ──► knowledge.db (SQLite WAL)
         ├─► [معالجة 3D] run_3d_team.py / batch_studio_factory.py
-        │     ├──► pbr_tools.py (تخطيط الخامات + Vision QA عبر Ollama 11434)
+        │     ├──► pbr_tools.py (تخطيط الخامات + Vision QA عبر المزود المحدد Ollama/LocalAI من خلال Gateway)
         │     ├──► blender_factory_worker.py (Blender 5.3: حفظ الخامات + عظام + GLB + PNG 1024×768)
         │     └──► comfyui_hunyuan_paint.py ──► ComfyUI (8188 / Hy3D21* 360° PBR Paint)
         ├─► [تحسين 3D] mesh_optimizer.py (xatlas UV + trimesh decimation)
@@ -41,18 +41,18 @@ START_STUDIO_ALL.bat
 | :--- | :--- | :--- | :--- | :--- |
 | **`start_all_services.py`**<br>`AutonomousPipeline/start_all_services.py` | `main()` (`L74`), `_spawn_silent()` (`L62`) | أساسي (`AutonomousPipeline`) | يفحص بوابة الامتثال ثم يشغّل صامتاً (`CREATE_NO_WINDOW`) خوادم `8787` و`8788` و`8765` و`watchdog_inbox` و`supervisor --daemon`. يكتب في `logs/boot_launcher.log`. | **Upstream:** `compliance_gate.py`.<br>**Downstream:** يستدعيه `START_STUDIO_ALL.bat`. |
 | **`supervisor.py`**<br>`AutonomousPipeline/supervisor.py` | `run_supervisor_cycle()` (`L167`), `build_supervisor_agent()` (`L124`) | أساسي (`google-antigravity 0.1.24`) | يدير دورة صيانة الاستوديو (`--once` أو `--daemon` كل 600s) مع قفل PID (`logs/supervisor.lock`) ويكتب `supervisor_status.json` و`supervisor_audit.jsonl`. | **Upstream:** `config.json`, `compliance_gate.py`, `subagents.py`, `studio_tools.py`.<br>**Downstream:** `start_all_services.py`, `control_center.py`. |
-| **`run_3d_team.py`**<br>`AutonomousPipeline/run_3d_team.py` | `run_blender_factory_worker()` (`L296`), `run_batch()` (`L340`), `build_3d_factory_agent()` (`L167`) | أساسي + `blenderwright` MCP | ينسق معالجة أصول 3D: يخطط الخامات، يستدعي `blender_factory_worker.py`، يفحص المخرج بـ `qwen35-08b-vision`، ويثبت النتيجة في `knowledge.db`. | **Upstream:** `config.json`, `pbr_tools.py`, `blender_factory_worker.py`, `compliance_gate.py`, `subagents.py`.<br>**Downstream:** `control_center.py`, `batch_studio_factory.py`. |
+| **`run_3d_team.py`**<br>`AutonomousPipeline/run_3d_team.py` | `run_blender_factory_worker()` (`L460`), `run_batch()` (`L533`), `build_3d_factory_agent()` (`L292`) | أساسي + `blenderwright` MCP | ينسق معالجة أصول 3D: يخطط الخامات، يستدعي `blender_factory_worker.py`، يفحص المخرج بـ `qwen35-08b-vision`، ويثبت النتيجة في `knowledge.db`. يُسجل رفض Vision QA كفشل أصل وحالة دفعة `PARTIAL` حتى عند نجاح حفظ الرفض. | **Upstream:** `config.json`, `pbr_tools.py`, `blender_factory_worker.py`, `compliance_gate.py`, `subagents.py`.<br>**Downstream:** `control_center.py`, `batch_studio_factory.py`. |
 | **`batch_studio_factory.py`**<br>`AutonomousPipeline/tools/batch_studio_factory.py` | `_process_3d_asset()` (`L87`), `run_mode_defects()` (`L182`), `run_mode_near4()` (`L212`), `run_mode_unify5()` (`L255`), `run_mode_repair_all()` (`L279`), `run_mode_triage_low()` (`L400`) | أساسي (مضاف حديثاً) | مشغّل دفعي للأصول ثلاثية الأبعاد (عيوب، Near4، توحيد 5/5، إصلاح كامل + عظام، فرز ≤3/5). يخرج تحديثات DB + `corrupt_3d_audit.json` + `needs_hunyuan_paint_queue.json` + `low_score_triage_report.json`. | **Upstream:** `run_3d_team.py`, `pbr_tools.py`, `knowledge.db`.<br>**Downstream:** `control_center.py` (`studio_factory_defects`, `studio_factory_unify5`). |
 | **`blender_factory_worker.py`**<br>`AutonomousPipeline/tools/blender_factory_worker.py` | `main()` (`L790`), `_apply_materials()` (`L515`), `_auto_rig_humanoid_if_needed()` (`L465`), `_setup_studio_and_render()` (`L650`) | أساسي (`Blender 5.3` headless) | يستقبل `job.json`، يستورد المجسم، يشغّل `find_missing_files`، يحافظ على الخامات الأصلية الصالحة، يضيف عظاماً بشرية 17-bone للشخصيات غير المربوطة، يصدّر `_game_ready.glb` (`2K WebP`)، ويصوّر PNG `1024×768 AgX`. | **Upstream:** `Blender 5.3` (`bpy`), ملف `job.json` من `run_3d_team.py`.<br>**Downstream:** `run_3d_team.py` (عبر `subprocess`). |
-| **`pbr_tools.py`**<br>`AutonomousPipeline/tools/pbr_tools.py` | `inspect_asset_and_plan_materials()` (`L277`), `inspect_render_with_vision_model()` (`L440`), `commit_3d_asset_result()` (`L515`) | أساسي + `Ollama` | يفحص مجلد الأصل ويصنّف قنوات PBR، يستشير `ministral-8b-16k` عند الحاجة، يفحص صور الرندر بـ `qwen35-08b-vision` (`format=json, think=False`)، ويكتب النتائج في `knowledge.db`. | **Upstream:** `knowledge.db`, `Ollama (11434)`, `layer3_build_studio_gallery.py`.<br>**Downstream:** `run_3d_team.py`, `batch_studio_factory.py`, `subagents.py`. |
+| **`pbr_tools.py`**<br>`AutonomousPipeline/tools/pbr_tools.py` | `inspect_asset_and_plan_materials()` (`L296`), `inspect_render_with_vision_model()` (`L605`), `commit_3d_asset_result()` (`L674`) | أساسي + `Ollama` + `Hybrid Gateway` (Vision QA) | يفحص مجلد الأصل ويصنّف قنوات PBR، ويستشير `ministral-8b-16k` عبر Ollama إذا كان `models.supervisor_provider` أو بادئة النموذج يحدد `ollama`، مع استمرار دعم النموذج غير المؤهل في الإعدادات القديمة؛ إذا اختير مزود آخر أو تعارضت البادئة، يستخدم المطابقة الحتمية بدلاً من إرسال الطلب إلى Ollama. يفحص صور الرندر بـ `qwen35-08b-vision` (`format=json, think=False`) عبر مزود Vision QA المحدد (Ollama أو LocalAI) من خلال Gateway، ويكتب النتائج في `knowledge.db`. | **Upstream:** `knowledge.db`, `Ollama (11434)`, `Hybrid Gateway (8788)`, `layer3_build_studio_gallery.py`.<br>**Downstream:** `run_3d_team.py`, `batch_studio_factory.py`, `subagents.py`. |
 | **`comfyui_hunyuan_paint.py`**<br>`AutonomousPipeline/tools/comfyui_hunyuan_paint.py` | `submit_paint_job()` (`L162`), `build_paint_prompt()` (`L91`), `free_comfyui_vram()` (`L75`), `check_comfyui_hunyuan()` (`L30`) | مدمج حديثاً (`ComfyUI` + `ComfyUI-Hunyuan3d-2-1`) | ينسخ المجسم والصورة المرجعية إلى `ComfyUI/input`، يرسل رسم العقد (`Hy3D21*`) إلى `http://127.0.0.1:8188/prompt`، ينتظر مخرج `.glb` المكسو بـ 6 زوايا PBR، ويفرغ VRAM عبر `POST /free`. | **Upstream:** `ComfyUI (8188)`, `tencent/Hunyuan3D-2.1`, `facebook/dinov2-giant`.<br>**Downstream:** `studio_gallery_server.py` (`POST /api/hunyuan-paint`). |
 | **`mesh_optimizer.py`**<br>`AutonomousPipeline/tools/mesh_optimizer.py` | `optimize_mesh_xatlas()` (`L56`), `check_tools()` (`L32`) | مدمج حديثاً (`jpcy/xatlas` + `trimesh`) | يقرأ `.glb/.obj`، يقلل المضلعات اختيارياً (`max_faces`)، يعيد فرد الـ UV بـ `xatlas.parametrize`، ويصدّر `*_xatlas_opt.glb`. | **Upstream:** `ComfyUI\.venv` (`xatlas`, `trimesh`, `numpy`).<br>**Downstream:** `studio_gallery_server.py` (`POST /api/remesh-uv`). |
 | **`rescue_corrupt_assets.py`**<br>`AutonomousPipeline/tools/rescue_corrupt_assets.py` | `main()` (`L57`) | أساسي (مضاف حديثاً) | يفحص `corrupt_3d_audit.json`، يعيد تصنيف الملفات غير الـ 3D لمسارها الحقيقي (`AUDIO`/`2D_ASSET`/`PACKAGE_TOOL`) ويحوّل ملفات `OBJ` القابلة للإنقاذ إلى `*_rescued.glb`. | **Upstream:** `corrupt_3d_audit.json`, `knowledge.db`, `trimesh`.<br>**Downstream:** **غير مستدعى برمجياً (Standalone CLI)**. |
 | **`close_non3d_gaps.py`**<br>`AutonomousPipeline/tools/close_non3d_gaps.py` | `main()` (`L43`) | أساسي (مضاف حديثاً) | يمسح أصول `AUDIO`/`2D_ASSET`/`PBR_TEXTURE`/`PACKAGE_TOOL`/`ANIMATION` ذات `score < 5`، يكتشف عيناتها/معايناتها على القرص ويرقّي الصالح منها إلى `5/5 QA`. | **Upstream:** `knowledge.db`, `G:\Games-dev\Assets`.<br>**Downstream:** **غير مستدعى برمجياً (Standalone CLI)**. |
 | **`process_inbox_downloads.py`**<br>`Assets/_Pipeline/process_inbox_downloads.py` | `main()` (`L137`), `extract_small_archives()` (`L109`) | أساسي (`_Pipeline`) | يعالج الملفات الواردة في `00_Inbox_Downloads`: فك الضغط، فحص التكرار (`perceptual_dedup`)، استخراج بيانات AI (`extract_aimetadata`)، التصنيف (`ingestion_classifier`)، والنقل مع تسجيل `undo_ledger`. | **Upstream:** `studio_core.py`, `ai_router.py`, `ingestion_classifier.py`, `perceptual_dedup.py`, `extract_aimetadata.py`, `undo_ledger.py`.<br>**Downstream:** `watchdog_inbox.py`, `master_pipeline.py`, `integrations/unified_ai.py`. |
-| **`strict_original_relink.py`**<br>`Assets/_Pipeline/strict_original_relink.py` | `main()` (`L231`), `scan_relink_candidates()` (`L155`) | أساسي (`_Pipeline`) | يعيد ربط الخامات الأصلية لمجلدات 3D عبر `_blender_lookdev_worker_v2.py` ويحدث صور المعاينة. | **Upstream:** `studio_image_agent.py`, `_blender_lookdev_worker_v2.py`, `master_studio_thumbnail_factory.py`, `layer3_build_studio_gallery.py`.<br>**Downstream:** `control_center.py` (مسار `relink`). |
+| **`strict_original_relink.py`**<br>`Assets/_Pipeline/strict_original_relink.py` | `main()` (`L616`), `scan_relink_candidates()` (`L160`) | أساسي (`_Pipeline`) | يعيد ربط الخامات الأصلية لمجلدات 3D عبر `_blender_lookdev_worker_v2.py` ويحدث صور المعاينة. يحافظ على تحديثات الأصول الناجحة، ويعيد ملخص النتائج الجزئية (`passed`/`failed`)، ويسجل `job_partial`، ويعيد رمز خروج غير صفري. | **Upstream:** `studio_image_agent.py`, `_blender_lookdev_worker_v2.py`, `master_studio_thumbnail_factory.py`, `layer3_build_studio_gallery.py`.<br>**Downstream:** `control_center.py` (مسار `relink`). |
 | **`batch_certify_5of5_qa.py`**<br>`Assets/_Pipeline/batch_certify_5of5_qa.py` | `main()` (`L141`), `run_chunk()` (`L117`) | أساسي (`_Pipeline`) | يشغّل `_blender_qa_5of5_worker_v2.py` للتحقق الهندسي من أصول 3D واعتمادها (`qa_verified=1`). | **Upstream:** `_blender_qa_5of5_worker_v2.py`, `layer3_build_studio_gallery.py`.<br>**Downstream:** `control_center.py` (مسار `visual_qa`). |
-| **`StudioAutoPrefabImporter.cs`**<br>`UnityAssetLab/Assets/Editor/StudioAutoPrefabImporter.cs` | `OnPostprocessAllAssets()` (`L17`), `RebuildAllStudioPrefabs()` (`L37`) | مدمج حديثاً (`Unity glTFast` + `Unity-MCP`) | يراقب مجلد `Assets/StudioImport/` داخل Unity، وبمجرد وصول أي `.glb/.gltf/.fbx/.obj` يبني منه تلقائياً `.prefab` داخل `Assets/StudioPrefabs/`. | **Upstream:** `com.unity.cloud.gltfast (6.10.1)`, `studio_gallery_server.py` (`POST /api/export-unity`).<br>**Downstream:** Unity Editor AssetPostprocessor. |
+| **`StudioAutoPrefabImporter.cs`**<br>`UnityAssetLab/Assets/Editor/StudioAutoPrefabImporter.cs` | `OnPostprocessAllAssets()` (`L17`), `RebuildAllStudioPrefabs()` (`L37`) | مدمج (`Unity glTFast` + Unity Editor) | يراقب مجلد `Assets/StudioImport/` داخل Unity، وبمجرد وصول أي `.glb/.gltf/.fbx/.obj` يبني منه تلقائياً `.prefab` داخل `Assets/StudioPrefabs/`. | **Upstream:** `com.unity.cloud.gltfast` المعلن `6.14.1` في manifest؛ افحص النسخة المحلولة في lock، و`studio_gallery_server.py` (`POST /api/export-unity`).<br>**Downstream:** Unity Editor AssetPostprocessor. |
 | **`master_pipeline.py`** / **`studio_auto_organizer.py`** / **`organize_cmu_and_mixamo.py`** / **`character_rig_triage.py`** | `MasterPipeline` (`L94`) / `route_inbox_items()` (`L146`) / `organize_cmu()` (`L159`) / `run_triage()` (`L77`) | أساسي (`_Pipeline`) | سكربتات تشغيل وتنظيم مساعدة للمسارات القديمة والمحلية. | **Downstream:** **غير مستدعاة تلقائياً حالياً (Standalone CLI / عند الطلب فقط)** (عدا `master_pipeline.py` المدرج في `allowed_legacy_scripts`). |
 
 ---
@@ -90,10 +90,10 @@ START_STUDIO_ALL.bat
 | الأداة والمسار | الدالة الرئيسية (سطر) | المصدر | آلية العمل والمدخلات / المخرجات | شبكة الارتباط (Upstream ◄ / ► Downstream) |
 | :--- | :--- | :--- | :--- | :--- |
 | **`control_center.py`**<br>`AutonomousPipeline/control_center.py` | `get_db_summary()` (`L319`), `get_3d_texturing_stats()` (`L349`), `_run_dispatch_worker()` (`L506`) | أساسي (`HTTP 127.0.0.1:8787`) | لوحة القيادة الموحدة: تعرض حالة 9 خدمات (شاملة `ComfyUI 8188` و`Gateway 8788` و`Gallery 8765` و`Ollama 11434`)، إحصائيات DB (مع ذاكرة تخزين مؤقت 30s)، وتشغّل 11 مساراً دفعياً محمياً بقفل `_GPU_JOB_LOCK`. | **Upstream:** `config.json`, `compliance_gate.py`, `knowledge.db`, جميع السكربتات في `cmd_map`.<br>**Downstream:** `start_all_services.py`, `START_CONTROL_CENTER.bat`, المتصفح (`8787`). |
-| **`hybrid_gateway.py`**<br>`AutonomousPipeline/hybrid_gateway.py` | `HybridRouteController` (`L32`), `GatewayHandler` (`L153`), `main()` (`L236`) | أساسي (`HTTP 127.0.0.1:8788`) | بوابة OpenAI-compatible توجّه طلبات الوكلاء بين `Ollama (11434)` والمزودين السحابيين مع circuit breaker وcooldown وسجل توجيه `logs/hybrid_gateway_routes.jsonl`. | **Upstream:** `Ollama (11434)`, `gpu.lock`.<br>**Downstream:** `start_all_services.py`, `control_center.py`, `run_3d_team.py`. |
+| **`hybrid_gateway.py`**<br>`AutonomousPipeline/hybrid_gateway.py` | `HybridRouteController` (`L32`), `GatewayHandler` (`L153`), `main()` (`L236`) | أساسي (`HTTP 127.0.0.1:8788`) | بوابة OpenAI-compatible توجّه الطلبات إلى المزود المحدد في الإعدادات (مثل LocalAI وOllama والمزودين السحابيين)، مع circuit breaker وcooldown وسجل `logs/hybrid_gateway_routes.jsonl`. لا تفترض مزوداً افتراضياً خارج الإعداد الفعلي. | **Upstream:** إعدادات المزودين وواجهاتهم؛ حماية GPU عند المسارات التي تستخدمه.<br>**Downstream:** `start_all_services.py`, `control_center.py`, `run_3d_team.py`. |
 | **`compliance_gate.py`**<br>`AutonomousPipeline/tools/compliance_gate.py` | `audit_all_agents_and_quarantine()` (`L40`) | أساسي (`AGENTS.md` Gate) | يتحقق من وجود قاعدة `verification-before-completion` الحرفية في كل وكيل نشط ويعزل أي سكربت غير ممتثل في `_quarantine_noncompliant/`. | **Upstream:** `AutonomousPipeline/`, `Assets/_Pipeline/`.<br>**Downstream:** `start_all_services.py`, `supervisor.py`, `control_center.py`, `run_3d_team.py`, `subagents.py`. |
 | **`quality_framework.py`**<br>`AutonomousPipeline/tools/quality_framework.py` | `evaluate_asset_quality()`, `record_quality_validation()`, `detect_asset_category()`, `summarize_quality_validations()` | أساسي (`Phase 3`, `v3.0.0`) | إطار قبول الجودة الاحترافية: 13 ملف قبول فئوي (`QUALITY_PROFILES`)، فحوصات حتمية للـ 3D والصور والـ PBR والعظام، فصل الرؤية والمراجعة البشرية، وحفظ الإثباتات في `asset_quality_validations`. | **Upstream:** `legacy_audit.py`, `studio_core.py`, `knowledge.db`.<br>**Downstream:** `production_pipeline.py`, `reprocess_queue_worker.py`, `control_center.py` (`/api/phase3-status`). |
-| **`tool_capability_registry.py`**<br>`AutonomousPipeline/tools/tool_capability_registry.py` | `build_capability_registry()`, `discover_unity_portal()`, `discover_visualstudio_portal()`, `resolve_capability()` | أساسي (`Phase 6`, `v4.0.0`) | السجل الموحد للقدرات التطويرية (28 أداة وبوابة): يوحّد جرد Blender/ComfyUI/AI مع بوابة Unity (6 قدرات) وبوابة Visual Studio 2026 (5 قدرات) وتوجيه حتمي ببدائل صريحة دون تشغيل أحمال GPU. | **Upstream:** `UnityAssetLab`, `VS 2026`, `Tools/`, `mcp_config.json`, `8188`/`8788`/`8789`/`7800`/`3001`.<br>**Downstream:** `control_center.py` (`/api/unity-portal`, `/api/vs-portal`, `/api/capabilities`, `/api/phase3-status`). |
+| **`tool_capability_registry.py`**<br>`AutonomousPipeline/tools/tool_capability_registry.py` | `build_capability_registry()`, `discover_unity_portal()`, `discover_visualstudio_portal()`, `resolve_capability()` | أساسي (`Phase 6`, `v4.0.0`) | أداة اكتشاف/توجيه قدرات Blender وComfyUI وUnity وVisual Studio؛ الأعداد والحالات المعادة وصفية وليست دليلاً على تفعيل البرنامج أو نجاح جودة المخرج. أعد الفحص الحي قبل أي ادعاء تشغيلي. | **Upstream:** `UnityAssetLab`, `VS 2026`, `Tools/`, إعداد MCP، المنافذ المعرفة في الإعدادات.<br>**Downstream:** `control_center.py` (`/api/unity-portal`, `/api/vs-portal`, `/api/capabilities`, `/api/phase3-status`). |
 | **`production_pipeline.py`**<br>`AutonomousPipeline/tools/production_pipeline.py` | `WORKFLOW_SPECS`, `select_workflow_for_asset()`, `execute_production_workflow()` | أساسي (`Phase 3`, `v3.0.0`) | خطوط الإنتاج الـ 7 المنضبطة (ComfyUI + Blender 5.3) المرتبطة بـ `gpu_guard.py` وبوابة الجودة `quality_framework.py` مع فصل تام للمخرجات عن الأصول الأصلية. | **Upstream:** `quality_framework.py`, `gpu_guard.py`, `comfyui_hunyuan_paint.py`, `run_3d_team.py`.<br>**Downstream:** `control_center.py`, `reprocess_queue_worker.py`. |
 | **`legacy_requalification.py`**<br>`AutonomousPipeline/tools/legacy_requalification.py` | `build_requalification_record()`, `compute_requalification_priority()`, `generate_pilot_proposal()`, `prepare_pilot_staging_manifest()`, `classify_source_state()` | أساسي (`Phase 4+5`, قراءة فقط) | معمارية إعادة تأهيل الأصول القديمة وتصنيف حالة المصدر وتوليد بيان الدفعة التجريبية المعزول (`pilot_staging/pilot_manifest.json`) دون تعديل قاعدة البيانات. | **Upstream:** `quality_framework.py`, `legacy_audit.py`, `knowledge.db?mode=ro`.<br>**Downstream:** بوابة اعتماد الدفعة التجريبية. |
 | **`vision_qa_client.py`**<br>`AutonomousPipeline/tools/vision_qa_client.py` | `run_ollama_vision_qa()`, `validate_visual_qa_response()` | أساسي (`Phase 5`, `verified`) | عميل فحص الرؤية المحمي بـ `gpu_guard` عبر Ollama `/api/chat` (`think=False, format='json'`, `qwen35-08b-vision:latest`) مع عقد JSON من 9 حقول وتفريغ `keep_alive=0` وإحالة أي خطأ إلى `NEEDS_REVIEW`. | **Upstream:** `Ollama (11434)`, `gpu_guard.py`.<br>**Downstream:** `quality_framework.py` (`vision_fn`), `cross_portal_workflows.py`. |
@@ -104,14 +104,92 @@ START_STUDIO_ALL.bat
 | **`arch_audit.py`**<br>`AutonomousPipeline/tools/arch_audit.py` | `detect_import_cycles()` (`L46`), `find_stub_or_duplicate_files()` (`L77`) | أساسي (`AutonomousPipeline`) | يدقّق انعدام الدورات الاستيرادية (import cycles) والملفات الفارغة/المكررة. | **Upstream:** `ast`.<br>**Downstream:** اختبارات `tests/test_arch_audit.py` فقط (**غير مستدعى في وقت التشغيل**). |
 | **`ai_router.py`**<br>`Assets/_Pipeline/ai_router.py` | `PromptGuardLayer` (`L171`), `CloudProviderPool` (`L215`), `is_gpu_locked()` (`L162`) | أساسي (`_Pipeline`) | يوجّه استدعاءات النص/الرؤية لسكربتات `_Pipeline` مع طبقة حماية `PromptGuardLayer` وتخزين مؤقت `studio_ai_cache.py`. | **Upstream:** `studio_core.py`, `studio_ai_cache.py`, `Ollama (11434)`.<br>**Downstream:** `ingestion_classifier.py`, `process_inbox_downloads.py`, `ingest_pbr_mega_library.py`, `expand_xps_packs_to_characters.py`, `smart_scene_finder.py`. |
 
-### 2.5 أدوات خارجية مثبتة في `G:\Games-dev\Tools\` (الحالة الفعلية للربط)
+### 2.5 المزودان المحليان وتوزيع النماذج المقترح
 
-| الأداة / المجلد | المصدر | حالة الربط الفعلي في الكود |
+**القرار النهائي للبحث — الاحتفاظ بالمزودين مع فصل واضح للأدوار؛ الاختيار ليس مبنياً على مخزون النماذج:**
+
+- **Ollama هو مسار الاستدلال المحلي الأبسط والأكثر مباشرة للتطبيقات الحالية.** يدعم API متوافقاً مع OpenAI، tool calling وvision وstructured outputs وembeddings، ويمكنه استيراد GGUF/Safetensors من مسار خارجي عبر `Modelfile` ثم تسجيله بـ`ollama create`. المستخدم أكد أيضاً تشغيل GGUF من خارج مخزن Ollama عبر مسار Hermes؛ لذلك لا يُعد وجود النموذج في مخزن Ollama شرطاً ولا سبباً حاسماً للاختيار. اختبار سابق وجد أن `functiongemma-270m-it-BF16` أعاد صيغة نداء أداة غير قياسية؛ يجب تقييم كل نموذج/قالب، لا التعميم على المزود أو على حجم صغير.
+- **LocalAI ليس مجرد بديل RAM ولا مجرد قائمة نماذج.** جدول التوافق الرسمي يسرد backends متعددة للنص والرؤية والتضمينات وASR/TTS والصوت والصورة/الفيديو وإعادة الترتيب، مع درجات تسريع مختلفة مثل CPU/CUDA/Vulkan. كما يقدم دورة MCP server-side وsaved agents وskills/collections. هذه مساحة تكامل أوسع ومبرر حقيقي للاحتفاظ به كمنصة متخصصة، لكن أسماء العائلات في الجدول لا تثبت أن كل backend/model متاح في نسخة Windows المثبتة أو أن كل مسرّع متوافق مع RTX 5060؛ يجب تثبيت backend المحدد واختباره.
+- **الأدوار المقترحة:** Ollama هو الافتراضي لطلبات LLM المباشرة، النماذج المتخصصة، والنماذج البصرية الصغيرة. LocalAI يُختار صراحةً عندما نحتاج دورة MCP/agent على الخادم أو backend غير مغطى عملياً في المسار الحالي (خصوصاً ASR/TTS أو نموذج/صيغة إضافية). لا نشغّل inference مكرراً على المزودين للطلب نفسه ولا نستخدم fallback آلياً يبدّل النموذج بصمت. يبقى `hybrid_gateway.py` نقطة الدخول مع provider/model صريحين لكل مهمة.
+- **ذاكرة الوكلاء ليست ميزة تلقائية لأي مزود:** LocalAI يتيح تعريف agents وskills وcollections وMCP، لكنه لا يغني عن ذاكرة مشروع موثوقة ومتحكم بها. تُحفظ الحالة طويلة الأمد في قاعدة/طبقة ذاكرة التطبيق مع صلاحيات واحتفاظ واضحين؛ شخصية النموذج تعليمات system مستقلة عن ذاكرة الوقائع.
+- **إعادة استخدام الوزن ليس معيار الحسم:** Ollama يستورد GGUF خارجي عبر `Modelfile`; LocalAI يقبل مصادر محلية/ملفات و`ollama://` من سجل Ollama، ويشترط `MODELS_PATH` لبعض تدفقات `file://`. هذه طرق تهيئة وليست دليلاً على مشاركة الملف في مكانه دون نسخ أو على حفظ template/context. إن كانت مشاركة التخزين مطلوبة، اختبر نموذجاً واحداً بعد اختيار المزود بناءً على قدرات الخدمة.
+- **الموارد والجودة:** 8GB VRAM لا تمنع تشغيل نموذج أكبر مع offload إلى RAM/CPU، لكنها لا تضمن سرعة أو تفاعلية جيدة؛ حجم الملف وحده أو عدد parameters ليس معيار fit. قياس الحجم الفعلي/quantization، السياق وKV cache، تقسيم CPU/GPU، latency، جودة المهمة، واستقرار الأداة مطلوب. يظل قفل GPU قاعدة تمنع تزامن Ollama GPU وLocalAI CUDA وComfyUI وBlender.
+
+#### محفظة مرشحة مستقلة عن النماذج المثبتة
+
+الأسماء التالية أمثلة مرشحة للاختبار وليست ما يفرضه المخزون الحالي، ولا نتائج benchmark للمشروع. اختيار النسخة الكمية والسياق والـbackend أهم من اسم المزود وحده. لا يعتمد أي دور قبل مقارنة عينات حقيقية عربية/إنجليزية من مهام المشروع.
+
+| الخدمة / المهمة | مرشح عام | أين يُشغّل ولماذا | حد القبول |
+| :--- | :--- | :--- | :--- |
+| المشرف/وكيل عربي متعدد المهام | `Qwen3 8B Q4_K_M` (~5.2GB في صفحة Ollama)؛ `Qwen3 4B` بديل أخف | ابدأ بـOllama لسهولة الخدمة المباشرة؛ نفس GGUF family يمكن تجربته في LocalAI مع backend مناسب | اختبار تعليمات عربية، تلخيص سياق، JSON، واختيار الأدوات. قلل السياق عند ضيق VRAM، ولا تُبقِ النموذج محملاً مع Blender/ComfyUI. |
+| مساعد البرمجة (Python/C#/Unity) | `Qwen2.5-Coder 7B Q4_K_M` (~4.7GB)؛ `3B` للمهام القصيرة | Ollama للـcoding endpoint؛ LocalAI بديل إذا أثبت backend `llama.cpp` قيمة تشغيلية | اختبر إصلاح tests وفهم API محلي؛ نموذج صغير جداً ليس معياراً لمراجعة معمارية أو كتابة كود موثوق. |
+| استدلال/تخطيط عميق | `Qwen3 8B` في وضع thinking، أو Qwen3 4B للخطوات المعتادة | لا تشغل نموذجاً منفصلاً إلا إذا كسب على عينات التخطيط مقارنةً بالنموذج العام | قارن الدقة والهلوسة والزمن؛ التحقق الحتمي والاختبارات أقوى من حكم LLM منفرد. |
+| تنفيذ أدوات وMCP | نموذج instruct يدعم tool calling مثل `Qwen3 8B/4B` | LocalAI عندما نحتاج MCP server-side وagent loop؛ Ollama عندما يدير التطبيق الأدوات بعد تلقي `tool_calls` | تحقق من schema/arguments ورفض الأداة غير المسموحة. MCP allowlist، حد iterations، موافقة للكتابة، وسجل audit إلزامية. |
+| فحص رندر/وثائق/صور وOCR مساعد | `Qwen2.5-VL 3B Q4_K_M` (~3.2GB)؛ 7B للتصعيد فقط بعد fit | Ollama كفاحص بصري؛ LocalAI عند نجاح backend بصري محدد | قيّم صور before/after، نصوص عربية، واكتشاف العيب. فحص هندسة mesh بالأرقام منفصل؛ لا يقبل الأصل بناءً على VLM وحده. |
+| تصنيف سريع/توجيه الطلبات | قواعد حتمية أولاً؛ نموذج صغير مثل `Qwen3 1.7B` كطبقة احتمالية | أي مزود حسب latency والتكلفة؛ لا تجعل LLM بوابة وحيدة للأمان | اختبر مصفوفة تصنيفات ومخرجات JSON، مع fallback صريح ورفض آمن. |
+| Embeddings والبحث الدلالي | `BGE-M3` (567M، ~1.2GB، متعدد اللغات حتى 100+ لغة بحسب بطاقة النموذج) | أبقِ `txtai`/الفهرس الحالي؛ Ollama أو backend embeddings فقط إذا كان تكامل API مفيداً | استخدم النموذج نفسه للفهرسة والاستعلام؛ أعد بناء/إصدار index عند تغيير embedding. اختبر retrieval عربي/إنجليزي قبل التبديل. |
+| تحويل الكلام إلى نص | `Whisper` عبر `faster-whisper` أو `whisper.cpp`؛ حجم النموذج يحدد سرعة/دقة | LocalAI مفيد إذا كان backend speech المحدد متاحاً ومستقراً على Windows؛ وإلا خدمة ASR قائمة مستقلة | اختبار لهجات عربية، ضوضاء، أسماء الأدوات، وWER/تصحيح يدوي. لا تشغل GPU بالتوازي مع Blender أو توليد الصور. |
+| توليد صوت عربي (TTS) | لا يوجد فائز معتمد الآن؛ قصّر القائمة حسب دعم العربية والترخيص وجودة الصوت | LocalAI يسهل تجربة عدة TTS backends، لكنه لا يضمن voice عربي أو جودة نطق | اختبار سمعي عربي للأرقام والأسماء التقنية، حقوق الصوت/الاستنساخ، وثبات النبرة قبل اختيار النموذج. |
+| توليد/إكساء الصور و3D | أبقِ `ComfyUI` لمسارات الصور وHunyuan3D، و`Blender` للتجهيز والتحقق | لا تنقل هذه المسارات إلى LocalAI لمجرد ظهوره في جدول التوافق؛ اختبره كبديل منفصل فقط | الجودة وسير العمل الحاليان أهم من توحيد API؛ RTX 5060 8GB و`gpu.lock` يفرضان التسلسل. |
+
+#### قائمة مزودي السحابة الحالية
+
+قائمة النماذج الديناميكية الموجودة في `Assets/_Pipeline/hermes_cloud_catalog.json` ليست مستنداً مرجعياً ولا ضماناً للتوفر: لقطة `2026-11-30` تحصي 9 أسماء مزودين و531 معرّف نموذج إجمالاً، وتحتاج تحديثاً والتحقق من API والترخيص والتكلفة قبل التوجيه.
+
+| المزود حسب إعداد المشروع | طبيعة التكامل | ملاحظة التشغيل |
 | :--- | :--- | :--- |
-| `Tools/ComfyUI` + `ComfyUI-Hunyuan3d-2-1` + `ComfyUI-MVAdapter` | مدمج حديثاً (`port 8188`) | **مربوط بالكامل:** يُدار من `control_center.py` ويُستدعى برمجياً من `comfyui_hunyuan_paint.py` و`studio_gallery_server.py`. |
-| `Tools/Game-Asset-Manager` | مدمج حديثاً (`GAM v1.4.6`) | **مربوط جزئياً:** يُطلق عبر `POST /api/open-tool` (`tool="gam"`) أو `START_GAME_ASSET_MANAGER.bat`. |
-| `Tools/material-maker` | مدمج حديثاً (`RodZill4/material-maker`) | **مربوط جزئياً:** يُفتح مجلده عبر `POST /api/open-tool` (`tool="material_maker"`). |
-| `Tools/AutoRemesher`, `Tools/UniRig`, `Tools/AutoTPose`, `Tools/stable-fast-3d`, `Tools/procedural-music-generator`, `Tools/StableGen`, `Tools/Mat-Baker`, `Tools/open_painter` | مدمجة حديثاً (مستنسخة/إضافات Blender) | **غير مستدعاة تلقائياً من خط الإنتاج بعد** (`StableGen`/`Mat-Baker`/`open_painter` مثبتة كإضافات داخل `Blender 5.3`; `UniRig`/`AutoRemesher` مفحوصة الوجود فقط في `mesh_optimizer.py :: check_tools`). |
+| `openrouter` | مجمّع لعدة جهات ونماذج | يمكن ضبط ترتيب/تصفية مزودي التنفيذ عند استخدام واجهة التوجيه المناسبة؛ راقب ميزانية الحساب وحدود كل نموذج. |
+| `ai-gateway` | بوابة نماذج عبر `ai-gateway.vercel.sh` | تحقق من حدود الحساب والخصائص والخصوصية لكل upstream؛ الاسم هنا لا يعني Cloudflare AI Gateway. |
+| `gemini` | واجهة Google Gemini مباشرة | الكتالوج يضم مرشحين نص/رؤية؛ الكود الحالي يثبت اسم نموذج في المسار الخاص، لذا يلزم إصلاح التوجيه حسب المهمة قبل الاعتماد. |
+| `nvidia` | NVIDIA API/NIM | نماذج نص ورؤية وتضمينات؛ تحقق من model ID والـAPI schema وتوافر الحساب. |
+| `ollama-cloud` | استدلال Ollama مستضاف | منفصل عن Ollama المحلي؛ يحتاج key وسياسة بيانات/تسعير واضحة. |
+| `workers-ai` | Cloudflare Workers AI | تحقق من account ID، النموذج، Neurons/السقف اليومي وخطة الدفع. |
+| `chutes` | مزود استدلال مستضاف متعدد النماذج | راجع أن نموذج القائمة يستجيب فعلياً من الحساب، وأن الـendpoint/صيغة الرؤية/tools متوافقة. |
+| `mistral-vibe` | واجهة Mistral/Vibe | تحقق من حدود الـworkspace والـAPI ومدى ملاءمة النموذج لمهمة الكود/النص. |
+| `opencode-free` | بوابة نماذج مجانية/مجتمعية | لا تفترض ثبات الحصة أو زمن الخدمة؛ لا تستخدمها لمسار إنتاج حرج أو بيانات حساسة دون تحقق شروطها. |
+
+`CloudProviderPool` في `Assets/_Pipeline/ai_router.py` يعرف هذه الأسماء/المسارات، بينما `AutonomousPipeline/hybrid_gateway.py` يعرّف حالياً مسارات مباشرة مختلفة ومحدودة (LocalAI، Ollama، OpenRouter، NVIDIA، Mistral). لا تخلط بين تهيئة الـGateway واكتشاف الكتالوج: بعض المزودين لا يمرون عبر المسار نفسه.
+
+**مخاطر التوجيه الحالي التي يجب علاجها قبل توسيع الاستخدام:** قائمة الكتالوج قديمة؛ اختيار النموذج يعتمد قواعد أسماء عامة/أول نتيجة لا سجل قدرات موثّق؛ تناوب محلي بمهلة ثابتة 15 ثانية لا يساوي احترام quota؛ catch عام قد ينتقل للمزود التالي دون تصنيف أخطاء HTTP أو `Retry-After`؛ ومسار Gemini الخاص يثبّت اسم نموذج. التناوب لا يجوز استخدامه لتجاوز 429 أو حدود حساب/شروط مزود، ولا لإعادة إرسال طلب قد حُسبت كلفته.
+
+**سياسة الإنتاج:** كل مهمة لها provider/model أساسي محدد وبديل مسموح مكافئ بالقدرة والخصوصية والميزانية؛ استخدام المحلي عند تعذر السحابة أو للبيانات غير المصرح بإرسالها. صنّف الأخطاء: احترام `Retry-After` وbackoff/jitter لحدود 429، فتح قاطع وإشعار عند auth/policy/billing failures (401/403/402)، ومحاولة واحدة محدودة للأخطاء العابرة القابلة لإعادة المحاولة. لا تجرّب عدة مزودين بالتوازي، ولا تدوّر مفاتيح/حسابات للتحايل على حدودهم. سجّل provider/model/status/latency/tokens/cost مع تنقيح الأسرار والـprompts، وضع سقف إنفاق وallowlist بيانات ونماذج.
+
+#### التوزيع الأولي على الوكلاء الحاليين
+
+| الوكيل/النطاق في المشروع | النموذج المرشح | توجيه التنفيذ |
+| :--- | :--- | :--- |
+| `supervisor` و`fallback` | `Qwen3 8B Q4_K_M`؛ `Qwen3 4B` عند الحاجة لتقليل الموارد | Ollama عبر البوابة؛ نافس النموذج الحالي على مهام التخطيط والتلخيص بالعربية قبل تغيير `config.json`. |
+| `inbox_curator` | قواعد/قوائم مسموحة أولاً، ثم `Qwen3 1.7B` لتصنيف الحالات الملتبسة | Ollama؛ لا تجعل النموذج يقرر نقل/حذف ملف أو يتجاوز `.crdownload` وmanual locks. |
+| `asset_qa_auditor` | اختبارات/استعلامات حتمية أولاً؛ `Qwen3 4B` لتلخيص الاستثناءات فقط | لا تمنح النموذج سلطة تعديل `knowledge.db` أو إصدار PASS دون دليل أداة. |
+| `docs_maintainer` | `Qwen3 4B` مع مخطط إخراج واضح | صياغة/تلخيص فقط؛ مصدر الحقيقة سجل التشغيل والاختبارات، ومراجعة التغييرات تبقى لازمة. |
+| `mesh_uv_inspector`, `pbr_material_artist`, `lookdev_photographer` | نموذج `Qwen3 8B` واحد مشترك بالتتابع، لا نسخة محملة لكل وكيل | Ollama للردود/tool calls، أو LocalAI فقط عند توصيل MCP server-side محكوم. قيّد أدوات Blender للأسماء المسموحة وGPU lock. |
+| `visual_qa_judge` | `Qwen2.5-VL 3B Q4_K_M`؛ 7B للتصعيد بعد قياس fit | استخدمه لشرح الملاحظات البصرية؛ اجمعه مع قياسات هندسية ومراجعة بشرية قبل اعتماد أصل. |
+
+**ترتيب الفريق المقترح:** نموذج عام واحد للتخطيط، متخصص واحد عند الحاجة (كود أو رؤية أو ASR)، ثم أدوات/اختبارات حتمية؛ لا تُشغّل نماذج كثيرة متوازية ولا تجعل الـagents تتكرر على GPU. استخدم LocalAI كـagent/MCP host عند الحاجة الفعلية، لا لمجرد إنشاء عدد أكبر من الوكلاء.
+
+> التثبيت، الربط البرمجي، والتحقق التشغيلي حالات منفصلة. وجود مجلد أو حزمة لا يثبت وحده أن الأداة جاهزة للإنتاج.
+
+**المراجع الرسمية التي بُنيت عليها المحفظة:** Ollama [استيراد GGUF/Safetensors من مسار خارجي](https://docs.ollama.com/import)، [tool calling](https://docs.ollama.com/capabilities/tool-calling)، وكتالوجات [Qwen3 8B](https://ollama.com/library/qwen3:8b)، [Qwen2.5-Coder 7B](https://ollama.com/library/qwen2.5-coder:7b)، [Qwen2.5-VL 3B](https://ollama.com/library/qwen2.5vl:3b)، [BGE-M3](https://ollama.com/library/bge-m3). LocalAI [جدول توافق backends والنماذج](https://localai.io/docs/models/compatibility-table/)، [تهيئة/استيراد الموديلات](https://localai.io/docs/models/setting-up-models/)، [MCP](https://localai.io/docs/features/mcp/)، و[agents/skills/collections](https://localai.io/docs/features/chats-agents/). التوافق المنشور لا يثبت الأداء المحلي أو الملاءمة التجارية؛ راجع ترخيص كل وزن/صوت قبل الاستخدام.
+
+| البرنامج / الأداة | موقعها أو نقطة الدخول | الدور والارتباط | الحالة وحدود الاستخدام |
+| :--- | :--- | :--- | :--- |
+| **Blender 5.3** | MSIX install; `AutonomousPipeline/tools/blender_factory_worker.py` and `game_asset_prep_worker.py` | 3D prep, material preservation, separate LOD0/LOD1/LOD2 GLBs, UCX, pivots, `URP MaskMap`, and staged import/export. | Fixture verified: LOD0 is retained when reduced LODs are disabled; UCX restore matches the source mesh name; rigged meshes export with armatures without decimation. Unity has no `lod_metadata.json` consumer or `LODGroup` builder yet, so production acceptance remains blocked on integration and visual/geometry QA. Do not overlap Blender GPU work with ComfyUI or Ollama GPU jobs. |
+| **ComfyUI** | `Tools/ComfyUI`; API `8188`; `custom_nodes/` | محرك workflows للرسم والإكساء؛ `comfyui_hunyuan_paint.py` يرسل workflow ويحرر VRAM عبر `/free`. | `ComfyUI-Hunyuan3d-2-1` هو مسار الإكساء المستخدم؛ `ComfyUI-MVAdapter`, `ComfyUI-Manager` و`ComfyUI-GGUF` لا تُعد قدراتها جاهزة لمجرد وجود المجلد. راجع التحقق الحي قبل الاستخدام. |
+| **ضغط GLB** | `Tools/gltf-pipeline`; `@gltf-transform/cli` | `studio_job_runner.py` يستدعي `gltf-transform optimize` مع `--compress meshopt` للمسار المختار. | CPU؛ يجب التحقق من فتح الناتج في المستهلك المستهدف. لا تستخدم `--compress false` وتصفه بأنه Meshopt؛ لا يُستنتج تحسن الجودة من نسبة الضغط. |
+| **Game-Asset-Manager** | `Tools/Game-Asset-Manager/START_GAME_ASSET_MANAGER.bat` | عارض/مدير اختياري؛ يُفتح من Gallery عبر `POST /api/open-tool` (`tool="gam"`). | تطبيق منفصل عن قاعدة المكتبة؛ لا يُعد محرّك تجهيز تلقائياً. |
+| **material-maker** | `Tools/material-maker`؛ فتح عبر `POST /api/open-tool` (`tool="material_maker"`) | تأليف مواد procedural؛ لا يوجد استدعاء إنتاج آلي موثق له في هذا المسار. | مصدر موجود؛ تحقق من binary/التكامل قبل اعتباره جاهزاً. |
+| **F3D** | executable خارجي يستدعيه مولد المعاينات | عرض/تصوير ملفات 3D عند الحاجة إلى معاينات؛ لا يغيّر الأصل. | أداة معاينة، وليست بديلاً عن فتح الملف في Unity أو مراجعة الخامات في سياقها. |
+| **UniRig, AutoTPose, AutoRemesher, stable-fast-3d, StableGen, Mat-Baker, open_painter, procedural-music-generator** | المجلدات المقابلة تحت `Tools/` أو إضافات Blender | أدوات/مستودعات مرشحة لقدرات متخصصة؛ لا يوجد ما يثبت أن جميعها موصولة بخط الإنتاج. | افصل `source present`, `installed`, `integrated` و`runtime verified`؛ لا تُسجلها كمسارات إنتاج حتى يوجد مستدعٍ واختبار موثق. |
+
+#### اختيار محرّك تجهيز المجسم
+
+- `POST /api/jobs/mesh-cleanup` يمرر `asset_id` و`model_id` إلى `start_mesh_operation_job()`؛ لا يكفي تصنيف الإجراء وحده لتحديد المحرك.
+- `blender_lod_meshopt` يوجّه إلى `start_mesh_optimize_job(generate_lods=True, compress_glb=True)`: تحضير Blender المرحلي ثم ضغط `meshopt`.
+- `blender_smooth_uv` يوجّه إلى `start_mesh_cleanup_smooth_job()`؛ هذا مسار تنظيف/تنعيم وSmart UV، وليس بديلاً عن LOD/UCX.
+- فشل إعداد Blender عندما تكون LOD مطلوبة يجب أن يفشل المهمة بدلاً من تسليم ملف بلا LOD على أنه نجاح. المخرج يبقى مرحلياً وينتظر موافقة المستخدم قبل اعتماد الأصل.
+- **قرار الجودة (2026-12-07):** أوقِف اعتماد مسار `blender_lod_meshopt` على أصول المكتبة، وبالأخص حزمة المركبة، إلى أن يُعاد تصميمه والتحقق منه. العامل يضيف نسخاً بأسماء `LOD1/LOD2` عند transforms الأصلية ثم يصدّر كل الأجسام في GLB واحد؛ `LOD0` يظهر في تقرير التحقق فقط ولا تُنشأ له نسخة أو `LODGroup`. هذا يخلط بدائل LOD والمجسم الأصلي في المخرج، ولا يثبت أن الضغط هو سبب التشويه المبلغ عنه.
+- **سلامة التشغيل:** `game_asset_prep_worker.run_game_asset_prep()` يملك `gpu_guard`، لكن `require_unity_stopped` افتراضياً `False`، ومستدعي `studio_job_runner` لا يفعّله؛ لذا القفل وحده لا يحقق بوابة إيقاف Unity أو فحص الموارد/telemetry عبر `resource_orchestrator`. هذه الفجوة باقية أيضاً في رأس PR #20 الذي فُحص (`39d0028`): مساعد Blender المنسّق لا يُستخدم لمسار LOD هذا.
+- **الحالة النوعية والاختبارات:** اختبارات العامل الحالية تتحقق من وجود أسماء LOD والتصدير وبقاء hash المصدر، لا من عدم تراكب البدائل أو إنشاء `LODGroup` أو سلامة الاستيراد والمظهر داخل Unity. نجاح `gltf-transform --compress meshopt` لا يثبت ذلك؛ لا تُعتمد النتيجة قبل اختبار تكاملي بصري/هندسي على نسخة اختبارية.
 
 ---
 
@@ -123,14 +201,33 @@ START_STUDIO_ALL.bat
 | **`AutonomousPipeline/control_center.py`** | تسجيل الخدمات والمسارات الدفعية (`8787`) | قواميس `SERVICES` (`L45`)، `DISPATCH_JOBS` (`L120`)، `_GPU_TRACKS` (`L498`)، و`cmd_map` (`L519`). |
 | **`Assets/_Pipeline/studio_gallery_server.py`** | تسجيل نقاط API الخاصة بالمعرض (`8765`) | دوال `do_GET()` (`L69`) و`do_POST()` (`L280`)، امتدادات التصدير `game_exts` (`L411`)، ومسار التصدير إلى Unity (`UnityAssetLab\Assets\StudioImport`). |
 | **`Assets/_Pipeline/layer3_build_studio_gallery.py`** | تصميم واجهة `GALLERY.html` وأزرار المعاينة | منطق التصفية والبطاقات، شريط أزرار المودال (`L1282`)، ومحرك المعاينة 3D (`<model-viewer>` / `Online3DViewer` في `L1386–L1455`). |
-| **`UnityAssetLab/Packages/manifest.json`** | حزم Unity وOpenUPM | `com.unity.cloud.gltfast` (`6.10.1`)، `com.ivanmurzak.unity.mcp` (`0.19.1`)، و`scopedRegistries`. |
+| **`UnityAssetLab/Packages/manifest.json`** | الحزم المباشرة وOpenUPM؛ قارنها دائماً بـ`packages-lock.json` | `com.unity.cloud.gltfast` (`6.14.1`)، `com.ivanmurzak.unity.mcp` (`2.0.1`) ووحدات MCP التابعة (`2.1.12`). يوجد اختلاف `com.unity.cinemachine`: manifest يعلن `3.1.8` بينما lock يحلّه إلى `6.6.0`؛ عالجه قبل الاعتماد على إصدار Cinemachine. |
 | **`Tools/ComfyUI/user/default/workflows/Hunyuan3D_Paint_Studio.json`** | قالب الإكساء 360° في ComfyUI | إعدادات الكاميرا (`Hy3D21CameraConfig`) والدقة (`view_size`, `steps`, `texture_size`). |
 | **`AGENTS.md`** & **`.agents/rules/*.md`** | الدستور الإلزامي وقواعد الوكلاء | قاعدة `verification-before-completion` الحرفية، حدود العتاد (`gpu.lock`, `Unity 7800`)، ومؤشرات المراجع المعتمدة. |
 
 
 ---
 
-## 9. إضافات المرحلة 1 (`Phase 1 Controlled Upgrade — 2026-12-05`)
+## 4. تطوير الأداة والتحقق من ارتباطاتها
+
+قبل تعديل أي أداة، اتبع هذا المسار حتى لا تُغيّر نقطة غير مستعملة أو تعلن نجاحاً غير صحيح:
+
+1. **حدد العقد:** راجع هذا الجدول، ثم اقرأ توقيع الدالة والمدخلات/المخرجات واختباراتها في المصدر.
+2. **تتبّع الاتصال:** حدد المستدعي والـ endpoint أو workflow وسجل الخدمة/القدرات وقائمة السماح في `AutonomousPipeline/config.json` عند وجود تشغيل آلي.
+3. **افصل الحالات:** وثّق `present`, `configured`, `integrated`, `runtime verified`, و`quality accepted` كلّاً على حدة.
+4. **اختبر أصغر عقدة متأثرة** ثم الاختبار الأوسع المناسب، مع الاحتفاظ بنتيجة الأمر الفعلية. مهام GPU/Blender الحقيقية تحتاج العزل والقفل المناسبين.
+5. **وثّق التغيير هنا** إذا تغيّر عقد API أو الاعتماد أو المسار أو الارتباط؛ سجّل التغيير الزمني في `CHANGELOG.md`، ولا تنشئ فهرساً موازياً.
+
+| القدرة | المالك الحالي | نقاط الارتباط | ما يجب إثباته قبل التوسعة |
+| :--- | :--- | :--- | :--- |
+| تنظيف / تنعيم / Smart UV | `studio_job_runner.py` → `start_mesh_cleanup_smooth_job()` | `/api/jobs/mesh-cleanup`; مخرج مرحلي وموافقة المستخدم | عدم تشويه silhouette أو الخامات، ووضوح نوع المعالجة للمستخدم. |
+| LOD + UCX | `game_asset_prep_worker.py` عبر `start_mesh_optimize_job()` | `model_id=blender_lod_meshopt`; `gpu_guard`; إخراج مرحلي | وجود LODs ومصادمات صحيحة، حفظ الأصل والخامات، واستيراد ناجح في Unity. |
+| ضغط GLB | `gltf-transform optimize --compress meshopt` | `Tools/gltf-pipeline`; مستهلك Unity glTFast | صحة الملف بعد الضغط، دعم المستهلك، وقياس الحجم/الجودة على نسخة اختبارية. |
+| استيراد Unity | `StudioAutoPrefabImporter.cs` | `POST /api/export-unity` → `Assets/StudioImport` → Prefab | تحقق prefab والخامات داخل المشروع؛ وجود GLB لا يعني أن الاستيراد اكتمل. |
+
+> **ملاحظة تاريخية:** الأقسام التالية سجلات مراحل بتاريخها وليست جرداً حياً. الأقسام 1–4 وجدول 2.5 أعلاه هي المرجع الحالي للأدوات؛ الأرقام ونتائج التشغيل القديمة لا تُنقل كتأكيد حديث دون إعادة الاختبار.
+
+## سجل تاريخي — المرحلة 1 (`Phase 1 Controlled Upgrade — 2026-12-05`)
 
 | الملف | الوظيفة | المداخل الرئيسية |
 | :--- | :--- | :--- |
@@ -142,7 +239,7 @@ START_STUDIO_ALL.bat
 
 ---
 
-## 10. إضافات المرحلة 7 والمهام المؤجلة (`Stage 8 .venv_cu130 + Live Visual QA — 2026-12-06`)
+## سجل تاريخي — إضافات المرحلة 7 والمهام المؤجلة (`Stage 8 .venv_cu130 + Live Visual QA — 2026-12-06`)
 
 | المكوّن والمسار | الوظيفة | الحالة المتحققة |
 | :--- | :--- | :--- |
@@ -152,7 +249,7 @@ START_STUDIO_ALL.bat
 
 ---
 
-## 11. المرحلة 8 — المرحلتان 0 و1 (`Infrastructure Verification, Four-Portal & Antigravity Inventory, Gameplay Audit — 2026-12-06`)
+## سجل تاريخي — المرحلة 8 (`Infrastructure Verification, Four-Portal & Antigravity Inventory, Gameplay Audit — 2026-12-06`)
 
 - **البوابات الأربع (جرد حي دون تعديل):**
   - **Blender `5.3.0` (`Python 3.13.13`):** `8` إضافات مفعّلة فعلياً (`bl_pkg`, `cycles`, `io_anim_bvh`, `io_curve_svg`, `io_mesh_uv_layout`, `io_scene_fbx`, `io_scene_gltf2`, `pose_library`) + `7` إضافات على القرص غير مفعّلة افتراضياً (`blenderwright`, `Mat-Baker`, `open_painter`, `stablegen`, `camera_shakify`, `dynamic_parent`, `wiggle_2.py`) + `4` عمال headless.
@@ -161,14 +258,14 @@ START_STUDIO_ALL.bat
 
 ---
 
-## 12. المرحلة 10 — الاستوديو الموحّد للتوليد والترميم وLocalAI (`2026-12-07`)
+## سجل تاريخي — المرحلة 10 (`2026-12-07`)
 
 | المكوّن والمسار | الوظيفة | الحالة المتحققة |
 | :--- | :--- | :--- |
 | **`AutonomousPipeline/studio_dashboard_ui.py`** | الواجهة الرسمية الموحّدة (`http://127.0.0.1:8787/`) — 4 صفحات عربية (`الترميم`، `التوليد والذكاء`، `قوالب ComfyUI التفاعلية`، `الخدمات وMCP`) مع نافذة تنفيذ مدمجة، عدّاد زمني حقيقي، اختيار النموذج وإحصائياته، ومقارنة (قبل / بعد) | **VERIFIED LIVE (`200 OK`)** |
 | **`AutonomousPipeline/tools/studio_job_runner.py`** | محرك تشغيل المهام بالخلفية مع تتبع التقدم الحقيقي (`SDXL Turbo`, `Hunyuan3D-2.1 PBR`, `Blender Cleanup/Smooth/Smart UV`, `Blender LOD+UCX + gltf-transform`, `URP MaskMap`, `Auto-Rigify`, `F3D Preview`, `LocalAI`) | **VERIFIED LIVE** |
 | **`AutonomousPipeline/tools/studio_repair_engine.py`** | الفاحص الهندسي العميق لملفات `GLB` (`_inspect_glb_deep` + توصية LocalAI)، نظام الاعتماد الصريح (`approve_staged_job` / `discard_staged_job` مع `_studio_backup/`), سجل النماذج (`/api/models/catalog`), ومحرّك معاينات قوالب ComfyUI (`274/274` منها `95` تفاعلية) | **VERIFIED LIVE (`exit 0`)** |
-| **`AutonomousPipeline/tools/studio_registry.py`** & **`resource_orchestrator.py`** & **`game_asset_prep_worker.py`** | سجل الخدمات والقدرات، حارس الموارد (VRAM/RAM)، وعامل تجهيز مجسمات الألعاب ودمج `URP MaskMap` | **VERIFIED (`13/13` unit tests OK)** |
+| **`AutonomousPipeline/tools/studio_registry.py`** & **`resource_orchestrator.py`** & **`game_asset_prep_worker.py`** | سجل الخدمات والقدرات، حارس الموارد (VRAM/RAM)، وعامل تجهيز مجسمات الألعاب ودمج `URP MaskMap`، وتصنيف النتائج غير الناجحة جزئياً كـ `job_partial` مع الاحتفاظ بنتيجة العمل وملخص عدّادات الأصول الناجحة والفاشلة في Strict Relink | **VERIFIED (`13/13` unit tests OK at Phase 10)** |
 | **`Tools/LocalAI/local-ai.exe`** (`v5.2.0`, port `8080`) | خادم الاستدلال المحلي على الرام (`windows-llama-cpp` + `qwen2.5-1.5b-instruct-q4_k_m.gguf`) مربوط كمزود أول (`localai_ram`) في `hybrid_gateway.py` (`8788`) | **VERIFIED LIVE (`200 OK` Arabic reply)** |
   - **Visual Studio 2026 (`18.12.12412.261`):** `.NET SDK 11.0.100`, `MSBuild 18.12.3`, `MSVC 14.52.37025`, `39` امتداداً (تشمل `VS Tools for Unity`, `HLSL Tools`, `UnityShaderSupport`, `MCP AI Server`).
 - **جرد Antigravity (قراءة فقط):** `14` خادم MCP (`13` مفعّل، `docker` معطّل)، `16` إضافة (`context7` و`superpowers` مفعّلتان؛ `14` معطّلة أبرزها `unity 0.1.10-beta` و`egm`)، `22` مهارة مستخدم عامة + `16` مهارة مدمجة.
@@ -176,13 +273,44 @@ START_STUDIO_ALL.bat
 
 ---
 
-## 12. التوحيد المعماري والترقية المحكومة (`Unified Studio Consolidation — 2026-12-06`)
+## سجل تاريخي — التوحيد المعماري والترقية المحكومة (`Unified Studio Consolidation — 2026-12-06`)
 
 - **الأداة الإضافية الجديدة:** `AutonomousPipeline/tools/game_asset_prep_worker.py` (`LOD0/LOD1/LOD2` للمجسمات الثابتة، مصادمات `UCX_` محدبة، فحص محاور العجلات والتحويلات، حزم `URP MaskMap` على CPU بدون تبعيات خارجية، تصدير مرحلي `.glb`/`.fbx` تحت `gpu_guard`) مع اختبارات `tests/test_phase8_game_asset_prep_worker.py` (`3/3 OK`).
-- **منسّق الموارد الهجين (`resource_orchestrator.py`):** `AutonomousPipeline/tools/resource_orchestrator.py` مبني فوق `gpu_guard.py` (دون قفل منافس) لفحص VRAM وRAM الحيين وحالات `WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS` و`EXTERNAL_SERVER_ONLY` و`LICENSE_REVIEW_REQUIRED` مع تسجيل قياسات JSONL واختبارات `tests/test_phase9_resource_orchestrator.py` (`4/4 OK`).
+- **منسّق الموارد الهجين (`resource_orchestrator.py`):** `AutonomousPipeline/tools/resource_orchestrator.py` مبني فوق `gpu_guard.py` (دون قفل منافس) لفحص VRAM وRAM الحيين وحالات `WAITING_FOR_USER_APPROVAL_TO_CLOSE_APPS` و`EXTERNAL_SERVER_ONLY` و`LICENSE_REVIEW_REQUIRED` مع تسجيل قياسات JSONL واختبارات `tests/test_phase9_resource_orchestrator.py` (`4/4 OK`). يمكن للـ workload تصنيف نتيجة جزئية لتسجيل `job_partial` وإرجاع تفاصيلها دون الإبلاغ عن نجاح كامل؛ وفي Strict Relink تبقى تحديثات الأصول الناجحة محفوظة ويعيد الملخص عدّادات `passed`/`failed`.
 - **لوحة التحكم الموحدة وسجل الخدمات (`studio_registry.py` + `control_center.py /unified`):** `AutonomousPipeline/tools/studio_registry.py` (فصل `7800` Unity MCP و`7801` Unity CLI و`AI Game Developer Cloud Relay`، جرد حقيقي لعقد وملفات ComfyUI، 12 حالة قياسية للأدوات، وخطة طابور الـ 975 بالقراءة فقط) مدمجة في لوحة التحكم الموحدة على `http://127.0.0.1:8787/unified` بسبعة أقسام (`Overview`, `Asset Library`, `Generation Center`, `Production Pipeline`, `Resource Center`, `Services & Ports`, `System Admin`) مع اختبارات `tests/test_phase10_unified_studio.py` (`5/5 OK`).
-- **عقدة `ComfyUI-GGUF` (Apache 2.0):** مثبّتة في `Tools/ComfyUI/custom_nodes/ComfyUI-GGUF` دون تنزيل أوزان ضخمة، ووثيقة الإغلاق المعماري `docs/architecture/STUDIO_BACKBONE_FINALIZATION.md`.
+- **عقدة `ComfyUI-GGUF` (Apache 2.0):** مثبّتة في `Tools/ComfyUI/custom_nodes/ComfyUI-GGUF` دون تنزيل أوزان ضخمة، ووثيقة الإغلاق المعماري محفوظة في `docs/_archive_docs/architecture/STUDIO_BACKBONE_FINALIZATION.md`.
 - **ترقيات Blender 5.3 المعتمدة:** تفعيل `rigify` و`node_wrangler` وتثبيت الإضافات الرسمية `cell_fracture`, `mio3_uv`, `bool_tool`, `sapling_tree_gen`, `mpfb` (CC0) من `extensions.blender.org` (جميعها متحققة `(True, True)`).
 - **سلسلة ضغط وتحسين GLB المعزولة (`Tools/gltf-pipeline`):** تثبيت `@gltf-transform/cli 4.5.1` + `meshoptimizer` (MIT) مع تحقق حي (`68.9%` ضغط `EXT_meshopt_compression` خلال `7ms` متوافق مع `Unity glTFast 6.10.1`).
-- **الحجر العكسي:** نقل `antigravity_blender_link.py` المتجاوز إلى `AutonomousPipeline/_quarantine_noncompliant/superseded_helpers/` مع نسخة احتياطية كاملة (`docs/architecture/SAFE_CLEANUP_MANIFEST.md`).
-- **الوثائق المعمارية الموحّدة (`G:\Games-dev\docs\architecture\`):** `UNIFIED_CAPABILITY_REGISTRY.md`, `UNIFIED_STUDIO_ARCHITECTURE.md`, `TOOL_CONSOLIDATION_DECISIONS.md`, `GAMEPLAY_ENGINEERING_ROADMAP.md`, `SAFE_CLEANUP_MANIFEST.md`, `COMFYUI_ENVIRONMENT_CUTOVER_PLAN.md`, `GLOBAL_TOOL_SELECTION_REPORT.md`, `ASSET_LIBRARY_AUDIT_AND_STRATEGY.md`.
+- **الحجر العكسي:** نقل `antigravity_blender_link.py` المتجاوز إلى `AutonomousPipeline/_quarantine_noncompliant/superseded_helpers/` مع سجل النسخة الاحتياطية في `docs/_archive_docs/architecture/SAFE_CLEANUP_MANIFEST.md`.
+- **أرشيف القرارات والتقارير التاريخية:** تقارير `UNIFIED_CAPABILITY_REGISTRY.md`, `UNIFIED_STUDIO_ARCHITECTURE.md`, `TOOL_CONSOLIDATION_DECISIONS.md`, `GAMEPLAY_ENGINEERING_ROADMAP.md`, `SAFE_CLEANUP_MANIFEST.md`, `COMFYUI_ENVIRONMENT_CUTOVER_PLAN.md`, `GLOBAL_TOOL_SELECTION_REPORT.md`, `ASSET_LIBRARY_AUDIT_AND_STRATEGY.md` محفوظة في `docs/_archive_docs/architecture/`؛ لا تُستخدم بديلاً عن المراجع المعتمدة أعلاه.
+
+
+### 2026-12-08 - Game asset prep fixture follow-up
+- The worker preserves an original static LOD0 GLB when `generate_lods=False`, resolves UCX reconstruction by the imported source mesh name, and exports rigged meshes with their armatures without decimation.
+- Current verified coverage: Phase 8 `6/6` (including Blender temporary fixtures); Phase 9 `4/4`.
+- Unity importer still has no consumer for `lod_metadata.json` and does not construct `LODGroup`; treat Unity production acceptance as pending.
+
+
+### 2026-12-08 - Unity LOD handoff trace
+
+- Read-only trace: `AutonomousPipeline/tools/studio_job_runner.py::start_mesh_optimize_job` exposes one main GLB plus separate per-LOD GLBs and a `*_lod_metadata.json` file. `Assets/_Pipeline/studio_gallery_server.py::/api/export-unity` follows a separate path and copies a single `*_game_ready.glb` when one exists; otherwise it copies source assets.
+- `UnityAssetLab/Assets/Editor/StudioAutoPrefabImporter.cs` reacts independently to each imported model file, creates a prefab from that model, and never reads the LOD metadata. Current imported folders have no LOD metadata; the existing `magnum 44_obj.prefab` is a plain prefab instance without an added `LODGroup` or `MeshCollider`.
+- These are code/artifact observations, not a live Unity import test. UnityAssetLab remains a read-only nested worktree with no valid `HEAD` and extensive pre-existing staged/untracked files.
+- Next acceptance work: define how the multi-file mesh-prep output is handed to Unity as one asset bundle, then test prefab grouping, LOD thresholds, UCX collision import, scale/material preservation, and visual switching in a clean fixture project before production acceptance.
+
+
+### 2026-12-08 - Isolated Unity LOD importer verification
+
+- Created `Sandbox/LODGroup_UnityAssetLab_Validation` as a separate Unity 6000.6.10f1 project, using the local glTFast 6.14.1 package cache and generated Blender-only fixtures. `UnityAssetLab` was not opened or modified.
+- Unity batchmode imported all 7 GLBs successfully and found the metadata sidecar. The copied current `StudioAutoPrefabImporter` rebuilt 1 prefab for the fixture folder; report: `glbCount=7`, `importedGlbCount=7`, `importedRendererCount=10`, `prefabCount=1`, `prefabRendererCount=1`, `lodGroupCount=0`, `prefabMeshColliderCount=0`, `currentGapReproduced=true`.
+- Evidence: `Sandbox/LODGroup_UnityAssetLab_Validation/Logs/lod_import_verification.json` and `Logs/lod_import_verification.log`; Unity exited `0`. This verifies the integration gap only, not visual LOD switching or production asset quality.
+
+### 2026-12-08 - Unity LODGroup sandbox prototype (runtime pending)
+
+- Added sandbox-only `StudioLODGroupPrototype.cs`: reads the LOD sidecar, groups per-mesh GLBs into shared LOD levels, applies next-level transition thresholds, and creates convex `MeshCollider`s from named UCX meshes in the prep GLB while copying the source transform chain. `LODFixtureVerifier.VerifyLODGroupPrototype` checks the generated prefab structure.
+- Fixture assertions confirm two mesh groups with levels `0/1/2`, thresholds `1.0/0.5/0.25`, six LOD files, and both metadata UCX names in the prep GLB. Unity Roslyn compilation against installed editor assemblies passed (`0`); Unity batchmode exited `198` at license validation before project compilation, so prefab/runtime assertions remain pending.
+- Keep the prototype under `Sandbox/LODGroup_UnityAssetLab_Validation`; do not copy it into UnityAssetLab or treat it as accepted until a licensed Unity run verifies prefab serialization, collider transforms, and visual switching.
+- Static review refinement: collider proxy transforms now preserve each UCX node's local parent chain instead of decomposing a world matrix into TRS, avoiding silent loss of negative/non-uniform scale or parent rotation interactions. This refinement is Roslyn-compiled but still awaits Unity runtime verification.
+- Binary GLB geometry inspection of the pre-fix fixture confirmed exact world-space bounds between each UCX node and its LOD0 mesh, plus decreasing LOD triangles (`Chassis: 320/160/80`, `Wheel_FL: 92/46/23`). It found `UCX_Chassis` had `639` triangles and `UCX_Wheel_FL` `182`; Unity 6000.6 limits convex MeshColliders to `255`. Root-cause inspection found the worker ran `bmesh.ops.convex_hull` over the full source BMesh, retaining source faces alongside hull faces. The worker now builds the hull from a vertex-only point cloud, removes interior points, preserves axis extrema during Decimate reduction to a `220`-triangle target, and reports collider triangle counts. A regression assertion now checks the actual exported default and LOD-disabled GLBs against Unity's `255` cap. Blender fixture execution is pending because a Blender process was already active; do not call the fix verified until test 06 exports and parses the new GLBs.
+- **2026-12-08 (12:15) CPU Hardening & Validator:** Added `validate_prep_bundle()` (pure-CPU GLB/metadata validator with explicit `visual_lod_switching_verified=False`), `geom_unused` + `len(bm.faces)<4` + `0 < candidate_triangles` guards, `removeprefix("UCX_")`, and `bounds_max_delta` reporting in `game_asset_prep_worker.py`, plus `6` CPU regression tests (`test_07`–`test_12`; `11/11` CPU tests passed, `test_06` skipped per no-Blender rule). Read-only validation confirmed Sandbox `fixture_car_prep.glb` is still stale (`UCX_Chassis=639>255`); Unity runtime/visual acceptance remains pending.
+- **2026-12-08 (12:25) Multi-Mesh No-Colliders Fix & Full Edge-Case Coverage:** Fixed `generate_colliders=False` multi-mesh export in `game_asset_prep_worker.py` to combine all `level==0` LOD0 meshes into `{stem}_prep.glb` and fail explicitly on `missing_lod0_files`; expanded `validate_prep_bundle()` for multi-UCX union AABB, non-finite/missing bounds (`unverified_checks`), LOD gaps/mesh consistency, referenced file checks, and explicit `bounds_tolerance_policy`. Verified `17/17` CPU-only Phase 8 tests (`test_01`–`test_05`, `test_07`–`test_18`, `0.081s`, `test_06` skipped — zero Blender/Unity/GPU); Sandbox and `UnityAssetLab` untouched.

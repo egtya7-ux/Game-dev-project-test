@@ -21,10 +21,12 @@ class TestHybridGatewayAndStations(unittest.TestCase):
         ctrl.record_failure(p1["name"])
         self.assertTrue(ctrl.is_circuit_open(p1["name"]))
 
-    def test_hybrid_controller_routes_tool_calls_to_ollama_when_gpu_free(self):
+    def test_hybrid_controller_prefers_localai_and_keeps_ollama_fallback_when_gpu_free(self):
         ctrl = HybridRouteController()
-        picked = ctrl.pick_upstream(has_tools=True, gpu_locked=False)
-        self.assertEqual(picked["kind"], "ollama_local")
+        picked = ctrl.pick_candidates(has_tools=True, gpu_locked=False)
+        self.assertGreaterEqual(len(picked), 2)
+        self.assertEqual(picked[0]["kind"], "localai_ram")
+        self.assertIn("ollama_local", [item["kind"] for item in picked])
 
     def test_four_independent_stations_have_compact_toolsets_and_personas(self):
         expected = {

@@ -40,6 +40,9 @@ _PIPELINE_ROOT = Path(__file__).resolve().parent.parent
 if str(_PIPELINE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_ROOT))
 
+from tools.resource_orchestrator import run_orchestrated_job  # noqa: E402
+from tools.model_registry import extract_model_ids, resolve_model_selection  # noqa: E402
+
 ASSETS_ROOT = Path(r"G:\Games-dev\Assets")
 DB_PATH = ASSETS_ROOT / "_Pipeline" / "knowledge.db"
 COMFY_ROOT = Path(r"G:\Games-dev\Tools\ComfyUI")
@@ -66,6 +69,63 @@ def _tcp_open(port: int, timeout: float = 0.35) -> bool:
             return s.connect_ex(("127.0.0.1", port)) == 0
     except Exception:
         return False
+
+
+def _run_guarded_blender(
+    command: list[str],
+    *,
+    owner: str,
+    timeout_sec: int = 180,
+) -> subprocess.CompletedProcess[str]:
+    """Run Blender with game-asset preflight/telemetry and the existing child-aware GPU guard."""
+    from tools.gpu_guard import gpu_job
+    from tools.resource_orchestrator import run_orchestrated_job
+
+    def _execute_under_existing_gpu_guard() -> subprocess.CompletedProcess[str]:
+        with gpu_job(owner=owner, uses_comfyui=False) as gpu_info:
+            proc = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+            register_child = gpu_info.get("register_child") if isinstance(gpu_info, dict) else None
+            if callable(register_child):
+                register_child(proc.pid)
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout_sec)
+            except subprocess.TimeoutExpired as exc:
+                proc.kill()
+                try:
+                    stdout, stderr = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    stdout, stderr = "", "Blender process did not exit after termination request."
+                raise subprocess.TimeoutExpired(
+                    command,
+                    timeout_sec,
+                    output=stdout or exc.output,
+                    stderr=stderr or exc.stderr,
+                ) from exc
+
+        return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+    orchestration = run_orchestrated_job(
+        "blender_headless_geometry",
+        _execute_under_existing_gpu_guard,
+        manage_gpu_guard=False,
+    )
+    if not orchestration.get("ok"):
+        state = orchestration.get("state", "ORCHESTRATOR_BLOCKED")
+        reason = orchestration.get("reason") or orchestration.get("message") or "No further details."
+        raise RuntimeError(f"Resource Orchestrator blocked Blender workload ({state}): {reason}")
+
+    result = orchestration.get("result")
+    if not isinstance(result, subprocess.CompletedProcess):
+        raise RuntimeError("Resource Orchestrator returned no valid Blender process result.")
+    return result
 
 
 def _save_job(job: dict[str, Any]) -> None:
@@ -437,11 +497,16 @@ def start_mesh_cleanup_smooth_job(asset_id: str) -> dict[str, Any]:
             script_path = out_dir / "cleanup.py"
             script_path.write_text(script, encoding="utf-8")
             _update_job(job_id, progress=45, stage_ar=f"جاري تنظيف وتنعيم «{mesh.name}» في Blender 5.3...")
-            subprocess.run(
+            blender_result = _run_guarded_blender(
                 [str(BLENDER_EXE), "-b", "--python", str(script_path)],
-                capture_output=True, text=True, timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                owner=f"studio_job_runner:mesh_cleanup:{asset_id}",
+                timeout_sec=180,
             )
+            if blender_result.returncode != 0:
+                raise RuntimeError(
+                    "Blender cleanup failed: "
+                    + (blender_result.stderr or blender_result.stdout or "unknown error")[-600:]
+                )
             if not out_glb.is_file() or out_glb.stat().st_size < 100:
                 raise RuntimeError("فشل تصدير المجسم المنظّف من Blender.")
             after_png = out_dir / f"{out_glb.stem}_preview.png"
@@ -523,11 +588,16 @@ def start_auto_rigify_job(asset_id: str) -> dict[str, Any]:
             script_path = out_dir / "rig.py"
             script_path.write_text(script, encoding="utf-8")
             _update_job(job_id, progress=50, stage_ar=f"جاري تركيب الهيكل العظمي (Rigify) على «{mesh.name}»...")
-            subprocess.run(
+            blender_result = _run_guarded_blender(
                 [str(BLENDER_EXE), "-b", "--python", str(script_path)],
-                capture_output=True, text=True, timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                owner=f"studio_job_runner:rigging:{asset_id}",
+                timeout_sec=180,
             )
+            if blender_result.returncode != 0:
+                raise RuntimeError(
+                    "Blender rigging failed: "
+                    + (blender_result.stderr or blender_result.stdout or "unknown error")[-600:]
+                )
             if not out_glb.is_file() or out_glb.stat().st_size < 100:
                 raise RuntimeError("فشل تصدير الشخصية المريّجة من Blender.")
             after_png = out_dir / f"{out_glb.stem}_preview.png"
@@ -882,6 +952,27 @@ def _list_local_checkpoints() -> list[str]:
     )
 
 
+def _run_guarded_comfy_prompt(
+    job_id: str,
+    prompt_graph: dict[str, Any],
+    out_dir: Path,
+    *,
+    owner: str,
+    timeout_sec: int = 900,
+    free_before: bool = False,
+) -> list[dict[str, Any]]:
+    """Queue and await one ComfyUI workload while holding the shared GPU lock."""
+    from tools.gpu_guard import comfy_free, gpu_job
+
+    with gpu_job(owner=owner, uses_comfyui=True):
+        if free_before:
+            cleanup = comfy_free()
+            if not cleanup.get("ok"):
+                raise RuntimeError(f"ComfyUI VRAM cleanup failed before workload: {cleanup}")
+        prompt_id = _comfy_queue_prompt(prompt_graph)
+        return _comfy_poll_until_done(job_id, prompt_id, out_dir, timeout_sec=timeout_sec)
+
+
 # ---------------------------------------------------------------------------
 # 1. Image Generation (Direct ComfyUI API + Save to Library optional)
 # ---------------------------------------------------------------------------
@@ -944,8 +1035,11 @@ def start_image_gen_job(prompt_text: str, negative_text: str = "", width: int = 
                 "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"studio_{job_id}", "images": ["6", 0]}},
             }
             _update_job(job_id, progress=15, stage_ar=f"تم إرسال الطلب إلى ComfyUI ({ckpt})...")
-            pid = _comfy_queue_prompt(graph)
-            outputs = _comfy_poll_until_done(job_id, pid, out_dir, timeout_sec=300)
+            outputs = _run_guarded_comfy_prompt(
+                job_id, graph, out_dir,
+                owner=f"studio_job_runner:image_gen:{job_id}",
+                timeout_sec=300,
+            )
             _update_job(job_id, status="done", progress=100, stage_ar="اكتمل توليد الصورة بنجاح!", outputs=outputs)
         except Exception as exc:
             _update_job(job_id, status="error", progress=100, stage_ar=f"حدث خطأ: {exc}", error=str(exc))
@@ -1030,8 +1124,6 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
             if image_b64:
                 img_path = _decode_b64_file(image_b64, image_name or "ref.png", out_dir)
             elif style_prompt.strip() and _list_local_checkpoints():
-                from tools.gpu_guard import comfy_free
-                comfy_free()
                 _update_job(
                     job_id,
                     progress=15,
@@ -1052,13 +1144,16 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                     "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
                     "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"ref_{job_id}", "images": ["6", 0]}},
                 }
-                sd_pid = _comfy_queue_prompt(sd_graph)
-                sd_outs = _comfy_poll_until_done(job_id, sd_pid, out_dir, timeout_sec=240)
+                sd_outs = _run_guarded_comfy_prompt(
+                    job_id, sd_graph, out_dir,
+                    owner=f"studio_job_runner:pbr_reference:{job_id}",
+                    timeout_sec=240,
+                    free_before=True,
+                )
                 if not sd_outs:
                     raise RuntimeError("فشل توليد الصورة المرجعية قبل الإكساء.")
                 img_path = Path(sd_outs[0]["local_path"])
-                # Free SDXL Turbo from VRAM cleanly before Hunyuan3D-2.1 loads!
-                comfy_free()
+                # The guarded ComfyUI context unloads models before releasing the GPU lock.
                 time.sleep(1.5)
             elif asset_info and asset_info["preview"]:
                 img_path = asset_info["preview"]
@@ -1097,8 +1192,11 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
                 seed=int(time.time()) % 100000,
             )
             _update_job(job_id, progress=30, stage_ar="جاري تنفيذ الإكساء (Hunyuan3D-2.1) داخل ComfyUI...")
-            pid = _comfy_queue_prompt(graph)
-            outputs = _comfy_poll_until_done(job_id, pid, out_dir, timeout_sec=900)
+            outputs = _run_guarded_comfy_prompt(
+                job_id, graph, out_dir,
+                owner=f"studio_job_runner:pbr_paint:{job_id}",
+                timeout_sec=900,
+            )
 
             # Also pick up exported GLB from ComfyUI/output if Hy3D21ExportMesh wrote directly to disk
             if not outputs:
@@ -1180,7 +1278,22 @@ def start_mesh_optimize_job(asset_id: str = "", mesh_b64: str = "", mesh_name: s
                 _update_job(job_id, progress=35, stage_ar=f"جاري توليد LOD ومصادمات UCX لـ {in_path.name} عبر Blender...")
                 from tools.game_asset_prep_worker import run_game_asset_prep
                 prep_dir = out_dir / "prep"
-                res = run_game_asset_prep(str(in_path), str(prep_dir), generate_lods=bool(generate_lods), generate_colliders=True)
+
+                # Wrap in resource_orchestrator for preflight, GPU lock, Unity stop gate, and telemetry
+                def _prep_fn() -> dict[str, Any]:
+                    return run_game_asset_prep(
+                        str(in_path),
+                        str(prep_dir),
+                        generate_lods=bool(generate_lods),
+                        generate_colliders=True,
+                        require_unity_stopped=True,  # Enforce Unity Editor stopped gate
+                    )
+
+                orchestrated = run_orchestrated_job("game_asset_prep", _prep_fn)
+                if not orchestrated.get("ok"):
+                    raise RuntimeError(orchestrated.get("error") or orchestrated.get("reason") or "Resource orchestrator preflight failed")
+                res = orchestrated.get("result", {})
+
                 glb_cand = (res.get("exports") or {}).get("glb")
                 if res.get("ok") and glb_cand and Path(glb_cand).is_file():
                     working_glb = Path(glb_cand)
@@ -1192,16 +1305,43 @@ def start_mesh_optimize_job(asset_id: str = "", mesh_b64: str = "", mesh_name: s
                         "url": f"/api/jobs/output/{job_id}/{urllib.parse.quote(dest_prep.name)}",
                         "local_path": str(dest_prep),
                         "is_image": False,
-                        "note": "LOD0/LOD1/LOD2 + UCX",
+                        "note": "LOD0/LOD1/LOD2 (separate GLBs) + UCX + LODGroup metadata",
                     })
-                elif in_path.suffix.lower() != ".glb":
+                    # Also expose individual LOD files
+                    exports = res.get("exports", {})
+                    for k, v in exports.items():
+                        if k.startswith("glb_lod") and v and Path(v).is_file():
+                            lod_dest = out_dir / Path(v).name
+                            if Path(v) != lod_dest:
+                                shutil.copy2(Path(v), lod_dest)
+                            outputs.append({
+                                "filename": lod_dest.name,
+                                "url": f"/api/jobs/output/{job_id}/{urllib.parse.quote(lod_dest.name)}",
+                                "local_path": str(lod_dest),
+                                "is_image": False,
+                                "note": f"Individual {k}",
+                            })
+                    # Expose LOD metadata
+                    lod_meta = exports.get("lod_metadata")
+                    if lod_meta and Path(lod_meta).is_file():
+                        meta_dest = out_dir / Path(lod_meta).name
+                        if Path(lod_meta) != meta_dest:
+                            shutil.copy2(Path(lod_meta), meta_dest)
+                        outputs.append({
+                            "filename": meta_dest.name,
+                            "url": f"/api/jobs/output/{job_id}/{urllib.parse.quote(meta_dest.name)}",
+                            "local_path": str(meta_dest),
+                            "is_image": False,
+                            "note": "LODGroup metadata for Unity",
+                        })
+                elif generate_lods or in_path.suffix.lower() != ".glb":
                     raise RuntimeError(res.get("error") or "فشل تحويل المجسم عبر Blender.")
 
             if compress_glb and working_glb.suffix.lower() == ".glb" and GLTF_TRANSFORM_CMD.is_file():
                 _update_job(job_id, progress=75, stage_ar="جاري تحسين وتنظيف ملف GLB (متوافق مع Blender وUnity وWindows)...")
                 opt_path = out_dir / f"{in_path.stem}_optimized.glb"
                 proc = subprocess.run(
-                    [str(GLTF_TRANSFORM_CMD), "optimize", str(working_glb), str(opt_path), "--compress", "false"],
+                    _gltf_optimize_command(working_glb, opt_path),
                     capture_output=True, text=True, timeout=120,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
                 )
@@ -1242,6 +1382,26 @@ def start_mesh_optimize_job(asset_id: str = "", mesh_b64: str = "", mesh_name: s
 
     threading.Thread(target=_worker, daemon=True).start()
     return job
+
+
+def start_mesh_operation_job(asset_id: str, model_id: str = "") -> dict[str, Any]:
+    """Dispatch the selected mesh engine instead of trusting the recommendation category."""
+    if model_id == "blender_lod_meshopt":
+        return start_mesh_optimize_job(asset_id=asset_id, generate_lods=True, compress_glb=True)
+    if model_id in ("", "blender_smooth_uv"):
+        return start_mesh_cleanup_smooth_job(asset_id=asset_id)
+    raise ValueError(f"Unsupported mesh operation model: {model_id}")
+
+
+def _gltf_optimize_command(input_path: Path, output_path: Path) -> list[str]:
+    return [
+        str(GLTF_TRANSFORM_CMD),
+        "optimize",
+        str(input_path),
+        str(output_path),
+        "--compress",
+        "meshopt",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1503,21 +1663,87 @@ def start_qa_audit_and_fix_job(asset_id: str = "", max_fix: int = 5, image_b64: 
 # 6. LocalAI Library Integration (Model Apply + Direct Asset Analysis on 32GB RAM)
 # ---------------------------------------------------------------------------
 
+def _discover_openai_models(base_url: str, port: int) -> dict[str, Any]:
+    """Discover model IDs from an OpenAI-compatible provider without inventing fallbacks."""
+    running = _tcp_open(port)
+    if not running:
+        return {"running": False, "models": [], "error": None}
+
+    try:
+        endpoint = f"{base_url.rstrip('/')}/v1/models"
+        with urllib.request.urlopen(endpoint, timeout=4) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        models = extract_model_ids(payload)
+        return {"running": True, "models": models, "error": None}
+    except Exception as exc:
+        return {"running": True, "models": [], "error": str(exc)}
+
+
+def get_runtime_llm_model_sources() -> dict[str, dict[str, Any]]:
+    """Return live model discovery from LocalAI and Ollama; IDs are provider-scoped."""
+    return {
+        "localai": _discover_openai_models(LOCALAI_URL, 8080),
+        "ollama": _discover_openai_models(OLLAMA_URL, 11434),
+    }
+
+
+def _chat_completion_with_selected_model(provider: str, model_name: str, prompt: str) -> str:
+    """Call the exact discovered model through its owning provider; never silently switch."""
+    endpoints = {
+        "localai": LOCALAI_URL,
+        "ollama": OLLAMA_URL,
+    }
+    base_url = endpoints.get(provider)
+    if not base_url:
+        raise ValueError(f"Unsupported model provider: {provider}")
+
+    payload = json.dumps({
+        "model": model_name,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.4,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/v1/chat/completions",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=90) as response:
+        result = json.loads(response.read().decode("utf-8"))
+
+    choices = result.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError(f"{provider} returned no chat completion choices for '{model_name}'.")
+
+    message = choices[0].get("message") or {}
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    if isinstance(content, list):
+        text_parts = [
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ]
+        joined = "".join(text_parts).strip()
+        if joined:
+            return joined
+    raise RuntimeError(f"{provider} returned an empty chat completion for '{model_name}'.")
+
+
 def get_localai_status_and_models() -> dict[str, Any]:
-    running = _tcp_open(8080)
-    models: list[str] = []
-    if running:
-        try:
-            with urllib.request.urlopen(f"{LOCALAI_URL}/v1/models", timeout=4) as r:
-                d = json.loads(r.read().decode("utf-8"))
-                models = [m.get("id", "") for m in (d.get("data") or []) if isinstance(m, dict)]
-        except Exception:
-            pass
-    return {"running": running, "url": LOCALAI_URL, "models": models, "model_count": len(models)}
+    source = _discover_openai_models(LOCALAI_URL, 8080)
+    return {
+        "running": source["running"],
+        "url": LOCALAI_URL,
+        "models": source["models"],
+        "model_count": len(source["models"]),
+        "error": source["error"],
+    }
 
 
 def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_id: str = "localai_qwen") -> dict[str, Any]:
-    """Run the user-selected LLM model (LocalAI RAM / Ollama / OpenRouter Cloud / NVIDIA Cloud)."""
+    """Run the exact model selected from the live LocalAI/Ollama catalogue."""
     job_id = f"lai_{uuid.uuid4().hex[:8]}"
     out_dir = JOBS_DIR / job_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1529,7 +1755,7 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
         "title_ar": f"تشغيل الذكاء اللغوي ({model_id})",
         "status": "running",
         "progress": 10,
-        "stage_ar": f"جاري الاتصال بالنموذج المختار ({model_id})...",
+        "stage_ar": f"جاري التحقق من النموذج المختار ({model_id})...",
         "outputs": [],
         "report": None,
         "error": None,
@@ -1540,9 +1766,13 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
 
     def _worker() -> None:
         try:
-            if not _tcp_open(8080):
+            requested_provider = model_id.split("::", 1)[0] if "::" in model_id else (
+                "localai" if model_id == "localai_qwen" else None
+            )
+            if requested_provider == "localai" and not _tcp_open(8080):
                 from start_all_services import start_localai_managed
-                _update_job(job_id, progress=15, stage_ar="جاري تشغيل LocalAI تلقائياً على الرام...")
+
+                _update_job(job_id, progress=15, stage_ar="جاري تشغيل LocalAI لاستخدام النموذج المحدد...")
                 start_localai_managed()
                 for _ in range(15):
                     if _tcp_open(8080):
@@ -1564,53 +1794,40 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
             else:
                 full_prompt = user_q or "اقترح 3 خطوات سريعة لتحسين أصول الألعاب ثلاثية الأبعاد لمحرك Unity URP."
 
-            status = get_localai_status_and_models()
-            reply = ""
-            used_engine = "LocalAI (8080)"
+            sources = get_runtime_llm_model_sources()
+            if requested_provider in sources:
+                requested_state = sources[requested_provider]
+                if not requested_state["running"]:
+                    raise RuntimeError(
+                        f"المزود المحدد {requested_provider} غير متاح حالياً؛ لم يتم تحويل الطلب إلى مزود آخر."
+                    )
+                if requested_state["error"]:
+                    raise RuntimeError(
+                        f"تعذر قراءة قائمة نماذج {requested_provider}: {requested_state['error']}"
+                    )
 
-            if status["running"] and status["models"]:
-                _update_job(job_id, progress=50, stage_ar=f"جاري التشغيل عبر LocalAI ({status['models'][0]})...")
-                payload = json.dumps({
-                    "model": status["models"][0],
-                    "messages": [{"role": "user", "content": full_prompt}],
-                    "temperature": 0.4,
-                }).encode("utf-8")
-                req = urllib.request.Request(f"{LOCALAI_URL}/v1/chat/completions", data=payload, headers={"Content-Type": "application/json"}, method="POST")
-                with urllib.request.urlopen(req, timeout=90) as r:
-                    d = json.loads(r.read().decode("utf-8"))
-                    reply = d["choices"][0]["message"]["content"]
-            else:
-                # Try Hybrid Gateway /v1/route if available; otherwise return real structured local asset audit
-                used_engine = "LocalAI / محلل المكتبة المحلي"
-                if _tcp_open(8788):
-                    try:
-                        _update_job(job_id, progress=45, stage_ar="جاري التوجيه عبر بوابة الذكاء الموحّدة (8788)...")
-                        payload = json.dumps({
-                            "messages": [{"role": "user", "content": full_prompt}],
-                            "max_tokens": 350,
-                        }).encode("utf-8")
-                        req = urllib.request.Request(f"{GATEWAY_URL}/v1/route", data=payload, headers={"Content-Type": "application/json"}, method="POST")
-                        with urllib.request.urlopen(req, timeout=30) as r:
-                            d = json.loads(r.read().decode("utf-8"))
-                            reply = d.get("choices", [{}])[0].get("message", {}).get("content") or d.get("content") or ""
-                    except Exception:
-                        reply = ""
-                if not reply:
-                    if asset_info:
-                        mesh_txt = asset_info["primary_mesh"].name if asset_info["primary_mesh"] else "لا يوجد مجسم 3D (أرشيف أو 2D)"
-                        pbr_txt = ", ".join(asset_info["pbr"].keys()) if asset_info["pbr"] else "لا توجد خرائط PBR مفصولة"
-                        reply = (
-                            f"تحليل الأصل: {asset_info['name']}\n"
-                            f"• التصنيف: {asset_info['track']}\n"
-                            f"• المجسم الأساسي: {mesh_txt}\n"
-                            f"• خرائط PBR المكتشفة: {pbr_txt}\n"
-                            f"• عدد الصور: {len(asset_info['images'])}\n"
-                            f"• التوصية لـ Unity URP: "
-                            + ("جاهز لتشغيل «تحسين المجسمات (LOD+ضغط)» و«إكساء PBR» مباشرة." if asset_info["primary_mesh"] else "فك الأرشيف أو اختر أصلاً ثلاثي الأبعاد يحتوي على GLB/OBJ/FBX.")
-                            + "\n\n(ملاحظة: LocalAI يعمل على 8080 — اضغط «تثبيت نموذج سريع Qwen2.5-3B» لإضافة التوليد اللغوي الكامل على الرام)."
-                        )
-                    else:
-                        reply = "LocalAI يعمل الآن على المنفذ 8080. اختر أصلاً من المكتبة لتحليله أو اضغط «تثبيت نموذج سريع (Qwen2.5-3B)» لتحميل نموذج لغوي محلي على الرام."
+            selected = resolve_model_selection(
+                model_id,
+                sources["localai"]["models"],
+                sources["ollama"]["models"],
+            )
+            provider = selected["provider"]
+            provider_state = sources[provider]
+            if not provider_state["running"]:
+                raise RuntimeError(f"المزود المحدد {provider} غير متاح حالياً؛ لم يتم تحويل الطلب إلى مزود آخر.")
+            if provider_state["error"]:
+                raise RuntimeError(
+                    f"تعذر قراءة قائمة نماذج {provider}: {provider_state['error']}"
+                )
+
+            actual_model_id = selected["model"]
+            used_engine = f"{provider.upper()} · {actual_model_id}"
+            _update_job(
+                job_id,
+                progress=50,
+                stage_ar=f"جاري التنفيذ عبر {used_engine} — دون تحويل صامت لمزود آخر...",
+            )
+            reply = _chat_completion_with_selected_model(provider, actual_model_id, full_prompt)
 
             out_txt = out_dir / "localai_result.txt"
             out_txt.write_text(reply, encoding="utf-8")
@@ -1618,12 +1835,25 @@ def start_localai_library_job(asset_id: str = "", prompt_text: str = "", model_i
                 job_id,
                 status="done",
                 progress=100,
-                stage_ar=f"تمت المعالجة بنجاح عبر {used_engine}",
+                stage_ar=f"تمت المعالجة عبر النموذج المحدد: {used_engine}",
                 outputs=[{"filename": out_txt.name, "url": f"/api/jobs/output/{job_id}/{out_txt.name}", "is_image": False, "note": used_engine}],
-                report={"verdict_ar": used_engine, "resolution": asset_info["name"] if asset_info else "أمر مباشر", "size_kb": round(len(reply)/1024, 2), "ai_vision_ar": reply},
+                report={
+                    "verdict_ar": used_engine,
+                    "provider": provider,
+                    "model_id": actual_model_id,
+                    "resolution": asset_info["name"] if asset_info else "أمر مباشر",
+                    "size_kb": round(len(reply)/1024, 2),
+                    "ai_vision_ar": reply,
+                },
             )
         except Exception as exc:
-            _update_job(job_id, status="error", progress=100, stage_ar=f"تعذر التشغيل: {exc}", error=str(exc))
+            _update_job(
+                job_id,
+                status="error",
+                progress=100,
+                stage_ar=f"تعذر تشغيل النموذج المحدد: {exc}",
+                error=str(exc),
+            )
 
     threading.Thread(target=_worker, daemon=True).start()
     return job

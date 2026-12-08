@@ -22,6 +22,11 @@ class TestComplianceGate(unittest.TestCase):
             f"Admission Gate failed! Violations: {report['violations']}",
         )
 
+    def test_compliance_gate_enforces_role_scoped_mcp_policy(self):
+        gate_src = (PROJECT_ROOT / "tools" / "compliance_gate.py").read_text(encoding="utf-8")
+        self.assertIn("from tools.mcp_access_policy import audit_mcp_access_policy", gate_src)
+        self.assertIn("violations.extend(audit_mcp_access_policy(cfg))", gate_src)
+
     def test_supervisor_and_subagents_embed_verbatim_iron_law(self):
         sup_src = (PROJECT_ROOT / "supervisor.py").read_text(encoding="utf-8")
         sub_src = (PROJECT_ROOT / "agents" / "subagents.py").read_text(encoding="utf-8")

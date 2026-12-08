@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from tools.mcp_access_policy import audit_mcp_access_policy
+
 IRON_LAW_TEXT = "NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE"
 
 GATE_FUNCTION_TEXT = """NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
@@ -42,6 +44,9 @@ def audit_all_agents_and_quarantine(project_root: Path) -> dict[str, Any]:
     violations: list[str] = []
     cfg_path = project_root / "config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+
+    # 0. Role-scoped MCP admission (default deny; validate before agents are built)
+    violations.extend(audit_mcp_access_policy(cfg))
 
     # 1. Supervisor check
     sup_src = (project_root / "supervisor.py").read_text(encoding="utf-8")

@@ -5,9 +5,10 @@ verification-before-completion
 NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
 
 Single OpenAI-compatible /v1 + /v1/route entry point unifying:
-- Local Ollama (11434)
+- LocalAI (8080) and Ollama (11434)
 - Cloud providers (OpenRouter, NVIDIA NIM, plus Hermes CloudProviderPool from ai_router.py)
-- Automatic provider failover with bounded timeout & retry
+- Automatic provider failover for unqualified models
+- Exact LocalAI/Ollama affinity for provider-qualified models (no cross-provider fallback)
 - Per-provider cooldown (>= 15s for cloud providers) and 10-min circuit breaker
 - Request deduplication cache (prevents redundant identical LLM calls)
 - gpu.lock awareness and structured JSONL routing audit
@@ -28,6 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from tools.agent_model_runtime import parse_model_reference
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 PIPE_DIR = Path(r"G:\Games-dev\Assets\_Pipeline")
@@ -83,6 +86,7 @@ class HybridRouteController:
                 "base_url": "http://127.0.0.1:8080/v1",
                 "api_key": "localai",
                 "supports_tools": True,
+                "resource_class": os.getenv("LOCALAI_RESOURCE_CLASS", "gpu").strip().lower(),
                 "cooldown": 0.0,
             },
             {
@@ -91,6 +95,7 @@ class HybridRouteController:
                 "base_url": "http://127.0.0.1:11434/v1",
                 "api_key": "ollama",
                 "supports_tools": True,
+                "resource_class": os.getenv("OLLAMA_RESOURCE_CLASS", "gpu").strip().lower(),
                 "cooldown": 0.0,
             },
             {
@@ -99,6 +104,7 @@ class HybridRouteController:
                 "base_url": os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
                 "api_key": or_key,
                 "supports_tools": True,
+                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
             {
@@ -107,6 +113,7 @@ class HybridRouteController:
                 "base_url": os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
                 "api_key": nv_key,
                 "supports_tools": True,
+                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
             {
@@ -115,6 +122,7 @@ class HybridRouteController:
                 "base_url": os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
                 "api_key": ms_key,
                 "supports_tools": True,
+                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
         ]
@@ -137,37 +145,53 @@ class HybridRouteController:
             if cnt >= 2:
                 self._circuit_open_until[name] = time.time() + self.circuit_breaker_seconds
 
-    def pick_upstream(self, has_tools: bool = False, gpu_locked: bool | None = None) -> dict[str, Any]:
+    def pick_upstream(self, has_tools: bool = False, gpu_locked: bool | None = None) -> dict[str, Any] | None:
+        """Return the first eligible upstream, or None when every route is blocked."""
         cands = self.pick_candidates(has_tools=has_tools, gpu_locked=gpu_locked)
-        return cands[0] if cands else self.upstreams[0]
+        return cands[0] if cands else None
 
     def pick_candidates(self, has_tools: bool = False, gpu_locked: bool | None = None) -> list[dict[str, Any]]:
-        """Return ordered list of healthy candidate upstreams for automatic failover."""
+        """Return only eligible providers; never bypass GPU or tool-capability constraints."""
         if gpu_locked is None:
             gpu_locked = GPU_LOCK.exists()
         now = time.time()
-        ordered: list[dict[str, Any]] = []
+        local: list[dict[str, Any]] = []
+        remote: list[dict[str, Any]] = []
+
         with self._lock:
-            local = self.upstreams[0]
-            local_ok = not gpu_locked and now >= self._circuit_open_until.get(local["name"], 0.0)
-            if local_ok:
-                ordered.append(local)
+            for upstream in self.upstreams:
+                name = upstream["name"]
+                kind = str(upstream.get("kind", "local")).lower()
+                is_remote = kind in {"cloud", "remote"} or upstream.get("resource_class") == "remote"
 
-            clouds = [
-                u for u in self.upstreams[1:]
-                if u.get("api_key")
-                and now >= self._circuit_open_until.get(u["name"], 0.0)
-                and (now - self._last_used.get(u["name"], 0.0)) >= u.get("cooldown", self.cooldown_seconds)
-            ]
-            if clouds:
-                start = self._rr_index % len(clouds)
-                rotated = clouds[start:] + clouds[:start]
+                if not upstream.get("api_key"):
+                    continue
+                if has_tools and not upstream.get("supports_tools", False):
+                    continue
+                if now < self._circuit_open_until.get(name, 0.0):
+                    continue
+
+                if is_remote:
+                    if (now - self._last_used.get(name, 0.0)) < upstream.get("cooldown", self.cooldown_seconds):
+                        continue
+                    remote.append(upstream)
+                    continue
+
+                # Unknown/local providers are GPU-bound by default. A provider may
+                # opt into GPU-lock concurrency only when explicitly configured CPU-only.
+                resource_class = str(upstream.get("resource_class", "gpu")).strip().lower()
+                if gpu_locked and resource_class != "cpu":
+                    continue
+                local.append(upstream)
+
+            if remote:
+                start = self._rr_index % len(remote)
+                remote = remote[start:] + remote[:start]
                 self._rr_index += 1
-                ordered.extend(rotated)
 
-            if not ordered:
-                ordered.append(local)
-        return ordered
+        # Prefer local providers when their resource requirements are safe;
+        # retain cloud providers as fallback/parallel capacity.
+        return local + remote
 
     def make_dedup_key(self, payload: dict[str, Any]) -> str:
         """Deterministic key for deduplicating identical non-streaming chat requests."""
@@ -215,8 +239,51 @@ class HybridRouteController:
         dedup_key: str,
         request_fn: Any,
     ) -> tuple[int, bytes, str]:
-        raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
+        requested_model = str(payload.get("model", "") or "")
+        try:
+            pinned = parse_model_reference(requested_model)
+        except ValueError as exc:
+            error = {"error": "INVALID_MODEL_ROUTE", "detail": str(exc)}
+            return 400, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
+
+        forwarded_payload = payload
+        if pinned:
+            # Provider-qualified requests are pinned to one exact upstream. The
+            # prefix is gateway metadata and must not be sent to LocalAI/Ollama.
+            forwarded_payload = dict(payload)
+            forwarded_payload["model"] = pinned["model_id"]
+            required_upstream = {
+                "localai": "localai_ram",
+                "ollama": "ollama_local",
+            }[pinned["provider"]]
+            eligible = self.pick_candidates(has_tools=bool(payload.get("tools")))
+            candidates = [
+                upstream for upstream in eligible
+                if upstream.get("name") == required_upstream
+            ]
+            if not candidates:
+                error = {
+                    "error": "PINNED_PROVIDER_UNAVAILABLE",
+                    "provider": pinned["provider"],
+                    "model": pinned["model_id"],
+                    "detail": (
+                        "The selected provider is unavailable, in cooldown, or blocked "
+                        "by the GPU resource lock. No cross-provider fallback was attempted."
+                    ),
+                }
+                return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
+            candidates = candidates[:1]
+        else:
+            candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
+
+        raw_body = json.dumps(forwarded_payload, ensure_ascii=False).encode("utf-8")
+        if not candidates:
+            error = {
+                "error": "NO_ELIGIBLE_UPSTREAM",
+                "detail": "All providers are unavailable or blocked by resource/tool constraints.",
+            }
+            return 503, json.dumps(error).encode("utf-8"), "none"
+
         last_code = 502
         last_body = json.dumps({"error": "ALL_UPSTREAMS_FAILED"}).encode("utf-8")
         last_name = "none"
@@ -236,30 +303,30 @@ class HybridRouteController:
             t0 = time.time()
             try:
                 if request_fn is not None:
-                    code, resp_bytes = request_fn(upstream, payload, timeout_sec)
+                    code, resp_bytes = request_fn(upstream, forwarded_payload, timeout_sec)
                 else:
                     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                         resp_bytes = resp.read()
                         code = resp.status
                 if 200 <= code < 300:
                     self.record_success(upstream["name"])
-                    _log_route(upstream["name"], str(payload.get("model", "")), code, int((time.time() - t0) * 1000))
+                    _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
                     if dedup_key:
                         self.store_cached_response(dedup_key, code, resp_bytes, upstream["name"])
                     return code, resp_bytes, upstream["name"]
                 self.record_failure(upstream["name"])
-                _log_route(upstream["name"], str(payload.get("model", "")), code, int((time.time() - t0) * 1000))
+                _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
                 last_code, last_body = code, resp_bytes
             except urllib.error.HTTPError as err:
                 err_body = err.read()
                 self.record_failure(upstream["name"])
-                _log_route(upstream["name"], str(payload.get("model", "")), err.code, int((time.time() - t0) * 1000))
+                _log_route(upstream["name"], requested_model, err.code, int((time.time() - t0) * 1000))
                 last_code, last_body = err.code, err_body
                 if 400 <= err.code < 500 and err.code != 429:
                     break  # client error; do not retry across providers
             except Exception as exc:
                 self.record_failure(upstream["name"])
-                _log_route(upstream["name"], str(payload.get("model", "")), 502, int((time.time() - t0) * 1000))
+                _log_route(upstream["name"], requested_model, 502, int((time.time() - t0) * 1000))
                 last_code = 502
                 last_body = json.dumps({"error": f"{upstream['name']}: {exc}"}).encode("utf-8")
 

@@ -10,6 +10,7 @@ import struct
 import subprocess
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -225,7 +226,25 @@ def _select_smart_pbr_with_llm(asset_ctx: dict[str, Any], catalog: list[dict[str
     if not catalog:
         return None
     cfg = _load_cfg()
-    model = cfg.get("models", {}).get("supervisor_model", "ministral-8b-16k:latest")
+    models_cfg = cfg.get("models") or {}
+    model = str(models_cfg.get("supervisor_model", "ministral-8b-16k:latest") or "").strip()
+    configured_provider = str(models_cfg.get("supervisor_provider") or "").strip().lower()
+    if "::" in model:
+        model_provider, configured_model_id = model.split("::", 1)
+        model_provider = model_provider.strip().lower()
+        if configured_provider and configured_provider != model_provider:
+            return None
+        configured_provider = model_provider
+        # This planner currently calls Ollama's native /api/generate endpoint.
+        # A provider-qualified LocalAI/other reference must not be sent to Ollama
+        # as a model name; fall back to deterministic catalogue matching instead.
+        if model_provider != "ollama" or not configured_model_id.strip():
+            return None
+        model = configured_model_id.strip()
+    elif configured_provider and configured_provider != "ollama":
+        return None
+    if not model:
+        return None
     cat_lines = "\n".join(f"{i}: {c['name']} ({c['sub_cat']})" for i, c in enumerate(catalog))
     prompt = (
         "You are a Senior 3D Game Art Director assigning realistic PBR materials to an untextured 3D model.\n"
@@ -443,8 +462,148 @@ def record_subagent_memory(subagent_name: str, summary: str, status: str = "OK")
     return {"logged": "true", "path": str(target), "timestamp": ts}
 
 
+def _resolve_vision_model_route(team_3d_settings: dict[str, Any]) -> dict[str, str]:
+    """Resolve the independent Vision QA model to one exact local provider."""
+    configured_model = str(
+        team_3d_settings.get("vision_qa_model", "qwen35-08b-vision:latest") or ""
+    ).strip()
+    configured_provider = str(team_3d_settings.get("vision_qa_provider", "") or "").strip().lower()
+
+    if "::" in configured_model:
+        embedded_provider, model_id = configured_model.split("::", 1)
+        embedded_provider = embedded_provider.strip().lower()
+        if configured_provider and configured_provider != embedded_provider:
+            raise ValueError(
+                "VISION_PROVIDER_CONFLICT: vision_qa_provider conflicts with vision_qa_model prefix."
+            )
+        provider = embedded_provider
+    else:
+        provider = configured_provider or "ollama"
+        model_id = configured_model
+
+    if provider not in {"localai", "ollama"}:
+        raise ValueError(f"VISION_PROVIDER_UNSUPPORTED: {provider or '(empty)'}")
+    if not model_id.strip():
+        raise ValueError("VISION_MODEL_EMPTY")
+
+    return {
+        "provider": provider,
+        "model_id": model_id.strip(),
+        "qualified_model": f"{provider}::{model_id.strip()}",
+    }
+
+
+def _assert_vision_model_capable(
+    provider: str,
+    model_id: str,
+    opener: Any = None,
+) -> None:
+    """Fail closed unless the selected provider explicitly reports image input support."""
+    open_url = opener or urllib.request.urlopen
+    if provider == "ollama":
+        request = urllib.request.Request(
+            "http://127.0.0.1:11434/api/show",
+            data=json.dumps({"model": model_id}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with open_url(request, timeout=10) as response:
+            metadata = json.loads(response.read().decode("utf-8", errors="replace"))
+        capabilities = metadata.get("capabilities", [])
+        if not isinstance(capabilities, list) or "vision" not in capabilities:
+            raise ValueError(f"VISION_CAPABILITY_MISSING: Ollama model '{model_id}' does not declare vision.")
+        return
+
+    if provider == "localai":
+        request = urllib.request.Request(
+            "http://127.0.0.1:8080/v1/models/capabilities",
+            headers={"Accept": "application/json"},
+            method="GET",
+        )
+        with open_url(request, timeout=10) as response:
+            catalogue = json.loads(response.read().decode("utf-8", errors="replace"))
+        entries = catalogue.get("data", []) if isinstance(catalogue, dict) else []
+        selected = next(
+            (item for item in entries if str(item.get("id", "")) == model_id),
+            None,
+        )
+        if not selected:
+            raise ValueError(f"VISION_MODEL_NOT_FOUND: LocalAI model '{model_id}' is not in its live catalogue.")
+        capabilities = selected.get("capabilities", [])
+        modalities = selected.get("input_modalities", [])
+        if not (
+            isinstance(capabilities, list) and "vision" in capabilities
+            or isinstance(modalities, list) and "image" in modalities
+        ):
+            raise ValueError(f"VISION_CAPABILITY_MISSING: LocalAI model '{model_id}' does not declare image input.")
+        return
+
+    raise ValueError(f"VISION_PROVIDER_UNSUPPORTED: {provider}")
+
+
+def _build_vision_chat_payload(
+    qualified_model: str,
+    prompt: str,
+    image_base64: str,
+) -> dict[str, Any]:
+    """Build an OpenAI-compatible multimodal request for the Hybrid Gateway."""
+    return {
+        "model": qualified_model,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{image_base64}"},
+                    },
+                ],
+            }
+        ],
+        "temperature": 0.1,
+        "max_tokens": 160,
+        "response_format": {"type": "json_object"},
+        "stream": False,
+    }
+
+
+def _extract_vision_response_text(body: dict[str, Any]) -> str:
+    choices = body.get("choices", [])
+    if not isinstance(choices, list) or not choices:
+        raise ValueError("VISION_EMPTY_RESPONSE: Gateway returned no completion choices.")
+    message = choices[0].get("message", {})
+    content = message.get("content", "")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        return "\n".join(
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict) and part.get("type") in {"text", "output_text"}
+        ).strip()
+    raise ValueError("VISION_INVALID_RESPONSE: completion content has an unsupported shape.")
+
+
+def _parse_vision_verdict(raw: str) -> tuple[str, str]:
+    """Accept only an explicit PASS/REJECT verdict; malformed output fails closed."""
+    try:
+        first = raw.find("{")
+        last = raw.rfind("}")
+        if first < 0 or last <= first:
+            raise ValueError("missing JSON object")
+        parsed = json.loads(raw[first : last + 1])
+        verdict = str(parsed.get("verdict", "")).strip().upper()
+        if verdict not in {"PASS", "REJECT"}:
+            raise ValueError("missing explicit PASS/REJECT verdict")
+        reason = str(parsed.get("reason", "") or raw)[:240]
+        return verdict, reason
+    except Exception as exc:
+        return "REJECT", f"INVALID_VISION_QA_RESPONSE:{exc}"
+
+
 def inspect_render_with_vision_model(image_path: str, asset_name: str) -> dict[str, Any]:
-    """Inspect a rendered 3D preview PNG using local Ollama vision model (qwen35-08b-vision)."""
+    """Inspect a rendered preview through the provider-pinned, GPU-lock-aware Gateway."""
     p = Path(image_path)
     if not p.is_file():
         return {"ok": False, "verdict": "REJECT", "reason": f"IMAGE_NOT_FOUND:{image_path}"}
@@ -460,58 +619,46 @@ def inspect_render_with_vision_model(image_path: str, asset_name: str) -> dict[s
             "size_kb": size_kb,
         }
 
-    cfg = _load_cfg()
-    t3d = cfg.get("team_3d_settings", {})
-    vision_model = t3d.get("vision_qa_model", "qwen35-08b-vision:latest")
-    b64 = base64.b64encode(p.read_bytes()).decode("ascii")
-    prompt = (
-        f"You are a strict 3D Game Asset Visual QA Lead inspecting '{asset_name}'. "
-        "Check: (1) model is clearly framed and fills most of the view (not tiny/distant), "
-        "(2) real PBR materials/textures are visible (not flat untextured grey/white clay or purple normal map), "
-        "(3) lighting is crisp without blown-out white-wash or pitch-black shadows. "
-        "Reply ONLY as compact JSON: {\"verdict\":\"PASS\" or \"REJECT\", \"reason\":\"short factual reason\"}."
-    )
-    payload = json.dumps({
-        "model": vision_model,
-        "prompt": prompt,
-        "images": [b64],
-        "stream": False,
-        "think": False,
-        "format": "json",
-        "options": {"temperature": 0.1, "num_predict": 160},
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        "http://127.0.0.1:11434/api/generate",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    vision_model = ""
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            body = json.loads(resp.read().decode("utf-8", errors="replace"))
-        raw = str(body.get("response", "")).strip()
-        verdict = "PASS" if ("\"PASS\"" in raw or "verdict\": \"PASS" in raw or raw.upper().startswith("PASS")) else "REJECT"
-        reason = raw[:240]
-        try:
-            s_idx = raw.find("{")
-            e_idx = raw.rfind("}")
-            if s_idx != -1 and e_idx > s_idx:
-                parsed = json.loads(raw[s_idx : e_idx + 1])
-                v = str(parsed.get("verdict", "")).upper()
-                if v in ("PASS", "REJECT"):
-                    verdict = v
-                if parsed.get("reason"):
-                    reason = str(parsed["reason"])[:240]
-        except Exception:
-            pass
+        cfg = _load_cfg()
+        route = _resolve_vision_model_route(cfg.get("team_3d_settings", {}))
+        vision_model = route["qualified_model"]
+        _assert_vision_model_capable(route["provider"], route["model_id"])
+
+        prompt = (
+            f"You are a strict 3D Game Asset Visual QA Lead inspecting '{asset_name}'. "
+            "Check: (1) model is clearly framed and fills most of the view (not tiny/distant), "
+            "(2) real PBR materials/textures are visible (not flat untextured grey/white clay or purple normal map), "
+            "(3) lighting is crisp without blown-out white-wash or pitch-black shadows. "
+            "Reply ONLY as compact JSON: {\"verdict\":\"PASS\" or \"REJECT\", \"reason\":\"short factual reason\"}."
+        )
+        payload = json.dumps(
+            _build_vision_chat_payload(
+                vision_model,
+                prompt,
+                base64.b64encode(p.read_bytes()).decode("ascii"),
+            )
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:8788/v1/chat/completions",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=120) as response:
+            body = json.loads(response.read().decode("utf-8", errors="replace"))
+        raw = _extract_vision_response_text(body)
+        verdict, reason = _parse_vision_verdict(raw)
         return {
-            "ok": True,
+            "ok": verdict in {"PASS", "REJECT"} and not reason.startswith("INVALID_VISION_QA_RESPONSE:"),
             "verdict": verdict,
             "reason": reason,
             "width": w,
             "height": h,
             "size_kb": size_kb,
             "model": vision_model,
+            "provider": route["provider"],
         }
     except Exception as exc:
         return {
@@ -521,9 +668,8 @@ def inspect_render_with_vision_model(image_path: str, asset_name: str) -> dict[s
             "width": w,
             "height": h,
             "size_kb": size_kb,
-            "model": vision_model,
+            "model": vision_model or None,
         }
-
 
 def commit_3d_asset_result(
     asset_id: str,
@@ -532,7 +678,13 @@ def commit_3d_asset_result(
     notes: str = "",
     rebuild_gallery: bool = True,
 ) -> dict[str, Any]:
-    """Verify rendered preview on disk, update knowledge.db, and optionally rebuild GALLERY.html."""
+    """Commit a fresh, uniquely named preview only if the asset is still unlocked.
+
+    The new preview is staged at a unique path first. An IMMEDIATE transaction
+    rechecks the manual lock, updates the DB pointer, and commits. Only after
+    that commit may the old thumbnail be deleted. A locked/missing asset never
+    overwrites its existing thumbnail.
+    """
     cfg = _load_cfg()
     assets_root = Path(cfg["paths"]["assets_root"])
     thumbs_dir = assets_root / "_Thumbnails"
@@ -547,12 +699,24 @@ def commit_3d_asset_result(
     if size_kb < 8.0 or (w > 0 and (w < 640 or h < 480)):
         return {"ok": False, "error": f"INVALID_PREVIEW({w}x{h}, {size_kb}KB)"}
 
-    thumbs_dir.mkdir(parents=True, exist_ok=True)
     safe_id = "".join(ch for ch in asset_id[:12] if ch.isalnum() or ch in ("_", "-"))
-    dst = thumbs_dir / f"bw_{safe_id}.png"
-    if src.resolve() != dst.resolve():
-        shutil.copy2(src, dst)
+    if not safe_id:
+        return {"ok": False, "error": "INVALID_ASSET_ID"}
+
+    thumbs_dir.mkdir(parents=True, exist_ok=True)
+    dst = thumbs_dir / f"bw_{safe_id}_{uuid.uuid4().hex[:12]}.png"
     preview_rel = f"_Thumbnails/{dst.name}"
+    try:
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src, dst)
+        if not dst.is_file() or dst.stat().st_size < 8000:
+            raise OSError("Staged preview is missing or incomplete.")
+    except Exception as exc:
+        try:
+            dst.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"ok": False, "error": f"PREVIEW_STAGE_FAILED:{type(exc).__name__}:{exc}"}
 
     verdict_up = vision_verdict.strip().upper()
     is_pass = verdict_up == "PASS"
@@ -563,64 +727,124 @@ def commit_3d_asset_result(
         _sys.path.insert(0, str(pipe_dir))
     import studio_core  # approved write connection (WAL + busy_timeout)
 
-    conn = studio_core.get_db_connection(db)
+    old_preview_rel = ""
+    cursor_rowcount = 0
     try:
-        if is_pass:
-            conn.execute(
+        conn = studio_core.get_db_connection(db)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
                 """
-                UPDATE assets
-                SET preview_rel = ?,
-                    has_preview = 1,
-                    relink_status = 'RELINKED_PASS',
-                    vision_qa_status = 'PASS',
-                    qa_verified = 1,
-                    score = 5,
-                    user_flagged = 0
-                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                SELECT preview_rel, COALESCE(manual_user_locked, 0)
+                FROM assets
+                WHERE asset_id = ?
                 """,
-                (preview_rel, asset_id),
-            )
-        else:
-            conn.execute(
-                """
-                UPDATE assets
-                SET preview_rel = ?,
-                    has_preview = 1,
-                    relink_status = 'RELINK_FAILED',
-                    vision_qa_status = ?
-                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
-                """,
-                (preview_rel, f"REJECT:{notes[:120] or 'VISUAL_QA_FAILED'}", asset_id),
-            )
-        conn.commit()
-        updated = conn.total_changes
+                (asset_id,),
+            ).fetchone()
+            if existing is None:
+                conn.rollback()
+                dst.unlink(missing_ok=True)
+                return {"ok": False, "error": "ASSET_NOT_FOUND"}
+            if int(existing[1] or 0) == 1:
+                conn.rollback()
+                dst.unlink(missing_ok=True)
+                return {"ok": False, "error": "ASSET_MANUALLY_LOCKED"}
+
+            old_preview_rel = str(existing[0] or "")
+            if is_pass:
+                cursor = conn.execute(
+                    """
+                    UPDATE assets
+                    SET preview_rel = ?,
+                        has_preview = 1,
+                        relink_status = 'RELINKED_PASS',
+                        vision_qa_status = 'PASS',
+                        qa_verified = 1,
+                        score = 5,
+                        user_flagged = 0
+                    WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                    """,
+                    (preview_rel, asset_id),
+                )
+            else:
+                cursor = conn.execute(
+                    """
+                    UPDATE assets
+                    SET preview_rel = ?,
+                        has_preview = 1,
+                        relink_status = 'RELINK_FAILED',
+                        vision_qa_status = ?
+                    WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+                    """,
+                    (preview_rel, f"REJECT:{notes[:120] or 'VISUAL_QA_FAILED'}", asset_id),
+                )
+            cursor_rowcount = int(cursor.rowcount)
+            if cursor_rowcount != 1:
+                conn.rollback()
+                dst.unlink(missing_ok=True)
+                return {"ok": False, "error": "ASSET_LOCKED_OR_MISSING"}
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
     except Exception:
-        conn.rollback()
+        try:
+            dst.unlink(missing_ok=True)
+        except OSError:
+            pass
         raise
-    finally:
-        conn.close()
+
+    # The DB now points to the new immutable name. Only now may the old
+    # thumbnail be removed, and only when it resolves directly inside _Thumbnails.
+    superseded_preview_deleted = False
+    superseded_preview_warning = None
+    if old_preview_rel and old_preview_rel.startswith("_Thumbnails/") and old_preview_rel != preview_rel:
+        try:
+            old_path = (assets_root / old_preview_rel).resolve()
+            thumbs_root = thumbs_dir.resolve()
+            if (
+                old_path.parent == thumbs_root
+                and old_path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
+                and old_path.is_file()
+                and old_path != dst.resolve()
+            ):
+                old_path.unlink()
+                superseded_preview_deleted = True
+        except (OSError, RuntimeError) as exc:
+            superseded_preview_warning = f"{type(exc).__name__}: {exc}"[:500]
 
     gallery_rebuilt = False
+    gallery_error = None
     if rebuild_gallery:
         sys_py = Path(r"C:\Users\mrfad\AppData\Local\Programs\Python\Python311\python.exe")
         builder = pipe_dir / "layer3_build_studio_gallery.py"
         if sys_py.is_file() and builder.is_file():
-            proc = subprocess.run(
-                [str(sys_py), str(builder), "--force"],
-                cwd=str(pipe_dir),
-                capture_output=True,
-                text=True,
-                timeout=60,
-                creationflags=_NO_WINDOW,
-            )
-            gallery_rebuilt = proc.returncode == 0
+            try:
+                proc = subprocess.run(
+                    [str(sys_py), str(builder), "--force"],
+                    cwd=str(pipe_dir),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    creationflags=_NO_WINDOW,
+                )
+                gallery_rebuilt = proc.returncode == 0
+                if not gallery_rebuilt:
+                    gallery_error = (proc.stderr or proc.stdout or "gallery rebuild failed")[-1000:]
+            except Exception as exc:
+                gallery_error = f"{type(exc).__name__}: {exc}"[:500]
 
     return {
-        "ok": updated > 0,
+        "ok": cursor_rowcount == 1,
         "asset_id": asset_id,
         "verdict": "PASS" if is_pass else "REJECT",
         "preview_rel": preview_rel,
         "resolution": f"{w}x{h}",
         "size_kb": size_kb,
+        "superseded_preview_deleted": superseded_preview_deleted,
+        "superseded_preview_warning": superseded_preview_warning,
         "gallery_rebuilt": gallery_rebuilt,
+        "gallery_error": gallery_error,
     }

@@ -4,6 +4,34 @@
 
 ---
 
+
+## 2026-12-08 - LOD/UCX fixture verification
+
+### Changed
+- `game_asset_prep_worker.py` now exports original static LOD0 meshes when reduced LOD generation is disabled, matches reconstructed UCX colliders against imported source mesh names, and exports rigged meshes with their armatures while skipping decimation.
+- Phase 8 tests now inspect GLB JSON nodes for the default, LOD-disabled, and rigged temporary fixtures.
+
+### Verification
+- Phase 8 test module: 6/6 passed, including Blender 5.3 headless temporary fixtures.
+- Phase 9 resource orchestrator tests: 4/4 passed.
+- Python compilation and `git diff --check` passed for the changed worker and Phase 8 test.
+- No library assets or UnityAssetLab files were changed. This does not establish Unity `LODGroup` integration or visual acceptance.
+
+## [2026-12-07 — Documentation Consolidation] — توحيد مراجع الأدوات ومنظومة البرامج وأرشفة تقارير المعمارية
+
+### Changed
+- تحديث `SYSTEM_TOOLS_INDEX.md` ليكون خريطة الاستخدام والارتباطات الحالية، مع الفصل بين وجود الأداة وإعدادها ودمجها والتحقق التشغيلي وقبول الجودة. يوضح مسار `blender_lod_meshopt` وضغط `meshopt`، ولا يعتبر نسبة الضغط أو نجاح التصدير قبولاً نوعياً.
+- توسيع `ARCHITECTURE_AND_GOVERNANCE.md` بجرد مؤرخ للبرامج، وإضافات Blender وعقد ComfyUI وحزم Unity وMCPs وإضافات/مهارات المستخدم، مع توثيق مواضع الخلافات وحدود الأدلة.
+- تحديث `README.md` و`ROADMAP_AND_TEMPLATES.md` لتمييز الأرقام التاريخية عن الحالة الحية، وتسجيل تعارض Cinemachine وخطوات بدء مراجعة `UnityAssetLab` دون تعديل مستودعه.
+- نقل تقارير `docs/architecture/` التسعة بعد دمج المراجع الأساسية إلى `docs/_archive_docs/architecture/` المحلي المستبعد من Git. النقل أرشفة قابلة للاسترجاع؛ لم تُحذف تقارير المصدر.
+- إزالة مخرجات Archify المؤقتة الثلاثة المتفق عليها فقط مع الإبقاء على `candidate.json`.
+
+### Verification
+- `git diff --check` returned exit `0`; no code tests were run for this documentation-only change.
+- فُحصت manifest وlock وإصدار Unity ومجلدات الإضافات ومصادر MCP بالقراءة فقط؛ لا يعني ذلك تشغيل Unity أو Blender أو MCP.
+- تأكد أن مستودع `UnityAssetLab` بقي دون تعديل من هذه المهمة؛ خط الأساس فيه تغييرات سابقة staged/unstaged/untracked، لذلك تُؤجل أي كتابة إليه.
+- لم تُشغّل اختبارات الإنتاج أو GPU ضمن تنظيف التوثيق؛ انظر أدلة الفحوص الفعلية في سجل المهمة قبل اعتماد أي ادعاء تشغيلي.
+
 ## [2026-12-07 — Phase 10 / Unified Action Studio] — لوحة التوليد والترميم الموحّدة، ربط LocalAI v5.2.0، الفحص الهندسي العميق، ومعرض القوالب التفاعلي
 
 ### Added & Verified

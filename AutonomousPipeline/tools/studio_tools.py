@@ -14,6 +14,8 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_ROOT / "config.json"
 
+from tools.inbox_policy import INBOX_MUTATING_SCRIPTS, inbox_auto_processing_enabled
+
 
 def _load_config() -> dict[str, Any]:
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -71,8 +73,16 @@ def scan_inbox_status() -> dict[str, Any]:
     """Scan 00_Inbox_Downloads for ready items while ignoring partial downloads."""
     cfg = _load_config()
     inbox_dir = Path(cfg["paths"]["inbox_dir"])
+    auto_enabled = inbox_auto_processing_enabled(cfg)
+    automation_mode = "automatic" if auto_enabled else "monitor_only"
     if not inbox_dir.exists():
-        return {"exists": False, "ready_items": [], "count": 0}
+        return {
+            "exists": False,
+            "ready_items": [],
+            "count": 0,
+            "auto_processing_enabled": auto_enabled,
+            "automation_mode": automation_mode,
+        }
 
     ignore_names = {"README_INBOX.txt", "report.md", "selection.json", "Site-background-dark"}
     valid_suffixes = {".zip", ".rar", ".7z", ".gma", ".iso", ".exr", ".hdr", ".fbx", ".blend"}
@@ -88,12 +98,23 @@ def scan_inbox_status() -> dict[str, Any]:
         "exists": True,
         "ready_items": sorted(ready_items)[:50],
         "count": len(ready_items),
+        "auto_processing_enabled": auto_enabled,
+        "automation_mode": automation_mode,
     }
 
 
 def run_legacy_pipeline_step(script_name: str, extra_args: list[str] | None = None) -> dict[str, Any]:
     """Run an allowlisted legacy script in Assets/_Pipeline and capture output."""
     cfg = _load_config()
+    if script_name in INBOX_MUTATING_SCRIPTS and not inbox_auto_processing_enabled(cfg):
+        return {
+            "status": "BLOCKED_MANUAL_REVIEW_REQUIRED",
+            "reason": (
+                "Automatic inbox processing is disabled. Review inbox items and enable "
+                "workflows.auto_run_inbox_on_new_items explicitly before running this script."
+            ),
+        }
+
     allowed = set(cfg.get("workflows", {}).get("allowed_legacy_scripts", []))
     if script_name not in allowed:
         return {

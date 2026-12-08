@@ -7,6 +7,10 @@ from typing import Any
 from google.antigravity import types
 
 from tools.compliance_gate import GATE_FUNCTION_TEXT
+from tools.agent_model_runtime import (
+    resolve_configured_agent_routing,
+    resolve_3d_team_routing,
+)
 from tools.pbr_tools import (
     find_matching_pbr_materials,
     get_next_relink_or_qa_batch,
@@ -42,7 +46,8 @@ TOOL_REGISTRY_3D = {
 
 
 def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
-    """Convert enabled core subagent definitions in config.json into compliant SubagentConfig objects."""
+    """Build enabled core subagents with the resolved provider-pinned model when configured."""
+    routing = resolve_configured_agent_routing(config)
     subagents: list[types.SubagentConfig] = []
     for item in config.get("subagents", []):
         if not item.get("enabled", True):
@@ -50,12 +55,13 @@ def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
         name = item["name"]
         base_instr = item.get("system_instructions") or ""
         full_instr = f"{MANDATORY_SUBAGENT_HEADER}\nSubagent Role ({name}):\n{base_instr}".strip()
+        selected_model = routing["subagent_models"].get(name)
         subagents.append(
             types.SubagentConfig(
                 name=name,
                 description=item["description"],
                 system_instructions=full_instr,
-                model=item.get("model"),
+                model=selected_model,
                 tools=TOOL_REGISTRY.get(name, [get_studio_health]),
             )
         )
@@ -63,7 +69,8 @@ def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
 
 
 def build_3d_team_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
-    """Convert enabled 3D Asset Factory subagents in config.json with explicit skills_paths."""
+    """Build the four 3D station subagents with shared provider-aware model resolution."""
+    routing = resolve_3d_team_routing(config)
     subagents: list[types.SubagentConfig] = []
     for item in config.get("team_3d_subagents", []):
         if not item.get("enabled", True):
@@ -82,7 +89,7 @@ def build_3d_team_subagents(config: dict[str, Any]) -> list[types.SubagentConfig
                 name=name,
                 description=item["description"],
                 system_instructions=full_instr,
-                model=item.get("model"),
+                model=routing["station_models"][name],
                 tools=TOOL_REGISTRY_3D.get(name, [record_subagent_memory]),
                 skills_config=skills_cfg,
             )

@@ -35,13 +35,23 @@ for _p in (str(PROJECT_ROOT), str(PIPE_DIR)):
         sys.path.insert(0, _p)
 
 import studio_core  # noqa: E402
-from run_3d_team import _artifact_targets_for_item, _load_config, run_blender_factory_worker  # noqa: E402
+from run_3d_team import (
+    _artifact_targets_for_item,
+    _clear_fresh_preview_before_worker,
+    _cleanup_fresh_preview,
+    _load_config,
+    _validate_3d_model_runtime,
+    run_blender_factory_worker,
+)  # noqa: E402
 from tools.gpu_guard import gpu_job  # noqa: E402
 from tools.legacy_audit import run_audit as run_legacy_audit  # noqa: E402
+from tools.agent_model_runtime import build_3d_execution_context  # noqa: E402
+from tools.resource_orchestrator import run_orchestrated_job  # noqa: E402
 from tools.pbr_tools import (  # noqa: E402
     commit_3d_asset_result,
     inspect_asset_and_plan_materials,
     inspect_render_with_vision_model,
+    _resolve_vision_model_route,
 )
 
 DB_PATH = studio_core.DB_PATH
@@ -115,7 +125,7 @@ def _process_3d_asset(item: dict[str, Any], cfg: dict[str, Any], t3d: dict[str, 
         _mark_corrupt_in_db(asset_id, "MISSING_SOURCE_PATH")
         return {"asset_id": asset_id, "name": name, "status": "CORRUPT", "reason": "MISSING_SOURCE_PATH"}
 
-    targets = _artifact_targets_for_item(item, cfg)
+    targets = _artifact_targets_for_item(item, cfg, fresh_preview=True)
     plan = inspect_asset_and_plan_materials(path, name)
     if not plan.get("model_file") or not Path(str(plan.get("model_file"))).is_file():
         reason = "NO_IMPORTABLE_3D_MESH_FOUND"
@@ -130,8 +140,10 @@ def _process_3d_asset(item: dict[str, Any], cfg: dict[str, Any], t3d: dict[str, 
         return {"asset_id": asset_id, "name": name, "status": "CORRUPT", "reason": reason}
 
     try:
+        _clear_fresh_preview_before_worker(item, targets, cfg)
         wres = run_blender_factory_worker(plan, targets, t3d, camera_angle="hero")
     except Exception as exc:
+        _cleanup_fresh_preview(item, targets, cfg)
         reason = f"BLENDER_EXCEPTION:{exc}"
         corrupt_audit["items"][asset_id] = {
             "name": name,
@@ -144,7 +156,13 @@ def _process_3d_asset(item: dict[str, Any], cfg: dict[str, Any], t3d: dict[str, 
         _mark_corrupt_in_db(asset_id, reason)
         return {"asset_id": asset_id, "name": name, "status": "CORRUPT", "reason": reason}
 
-    if not wres.get("ok") or not wres.get("rendered") or not Path(targets["preview_png"]).is_file():
+    if (
+        not wres.get("ok")
+        or not wres.get("rendered")
+        or not wres.get("glb_exported")
+        or not Path(targets["preview_png"]).is_file()
+    ):
+        _cleanup_fresh_preview(item, targets, cfg)
         reason = str(wres.get("error") or f"BLENDER_FAILED_RC_{wres.get('returncode')}")[:260]
         corrupt_audit["items"][asset_id] = {
             "name": name,
@@ -159,19 +177,31 @@ def _process_3d_asset(item: dict[str, Any], cfg: dict[str, Any], t3d: dict[str, 
         return {"asset_id": asset_id, "name": name, "status": "CORRUPT", "reason": reason}
 
     qa = inspect_render_with_vision_model(targets["preview_png"], name)
-    verdict = str(qa.get("verdict", "REJECT"))
+    verdict = str(qa.get("verdict", "REJECT")).upper()
     reason = str(qa.get("reason", ""))
 
     if verdict != "PASS":
+        retry_targets = _artifact_targets_for_item(item, cfg, fresh_preview=True)
         try:
-            wres2 = run_blender_factory_worker(plan, targets, t3d, camera_angle="closeup")
-            if wres2.get("ok") and wres2.get("rendered"):
-                qa2 = inspect_render_with_vision_model(targets["preview_png"], name)
-                verdict = str(qa2.get("verdict", "REJECT"))
-                reason = str(qa2.get("reason", ""))
+            _clear_fresh_preview_before_worker(item, retry_targets, cfg)
+            wres2 = run_blender_factory_worker(plan, retry_targets, t3d, camera_angle="closeup")
+            if (
+                wres2.get("ok")
+                and wres2.get("rendered")
+                and wres2.get("glb_exported")
+                and Path(retry_targets["preview_png"]).is_file()
+            ):
+                qa2 = inspect_render_with_vision_model(retry_targets["preview_png"], name)
+                _cleanup_fresh_preview(item, targets, cfg)
+                targets = retry_targets
                 wres = wres2
+                qa = qa2
+                verdict = str(qa2.get("verdict", "REJECT")).upper()
+                reason = str(qa2.get("reason", ""))
+            else:
+                _cleanup_fresh_preview(item, retry_targets, cfg)
         except Exception:
-            pass
+            _cleanup_fresh_preview(item, retry_targets, cfg)
 
     commit = commit_3d_asset_result(
         asset_id=asset_id,
@@ -180,14 +210,18 @@ def _process_3d_asset(item: dict[str, Any], cfg: dict[str, Any], t3d: dict[str, 
         notes=reason,
         rebuild_gallery=False,
     )
+    if commit.get("ok"):
+        _cleanup_fresh_preview(item, targets, cfg)
+
     return {
         "asset_id": asset_id,
         "name": name,
-        "status": verdict,
+        "status": verdict if commit.get("ok") else "COMMIT_FAILED",
         "glb_exported": bool(wres.get("glb_exported")),
         "slots_wired": int(wres.get("slots_wired", 0) or 0),
         "reason": reason[:140],
         "commit_ok": bool(commit.get("ok")),
+        "commit_error": commit.get("error"),
     }
 
 
@@ -288,10 +322,108 @@ def run_mode_unify5(limit: int) -> dict[str, Any]:
     return _run_batch_loop("unify5", rows, cfg, t3d, corrupt_audit)
 
 
+def _commit_prepared_preview_without_vision(
+    item: dict[str, Any],
+    targets: dict[str, str],
+    cfg: dict[str, Any],
+    *,
+    has_rig: bool,
+    needs_ai_paint: bool,
+) -> dict[str, Any]:
+    """Point the DB at a fresh render without falsely certifying Vision QA.
+
+    The manual lock is rechecked inside an IMMEDIATE transaction. The previous
+    thumbnail is deleted only after the new pointer commits.
+    """
+    assets_root = Path(cfg["paths"]["assets_root"]).resolve()
+    thumbs_root = (assets_root / "_Thumbnails").resolve()
+    safe_id = "".join(ch for ch in str(item["asset_id"])[:12] if ch.isalnum() or ch in ("_", "-"))
+    preview = Path(str(targets.get("preview_png") or ""))
+    if (
+        not preview.is_absolute()
+        or preview.parent.resolve() != thumbs_root
+        or not preview.name.startswith(f"bw_{safe_id}_")
+        or preview.suffix.lower() != ".png"
+        or not preview.is_file()
+    ):
+        return {"ok": False, "error": "INVALID_OR_MISSING_FRESH_PREVIEW"}
+
+    preview_rel = preview.resolve().relative_to(assets_root).as_posix()
+    old_preview_rel = ""
+    conn = studio_core.get_db_connection(DB_PATH)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            """
+            SELECT preview_rel, COALESCE(manual_user_locked, 0)
+            FROM assets
+            WHERE asset_id = ?
+            """,
+            (item["asset_id"],),
+        ).fetchone()
+        if existing is None:
+            conn.rollback()
+            return {"ok": False, "error": "ASSET_NOT_FOUND"}
+        if int(existing[1] or 0) == 1:
+            conn.rollback()
+            return {"ok": False, "error": "ASSET_MANUALLY_LOCKED"}
+        old_preview_rel = str(existing[0] or "")
+        cursor = conn.execute(
+            """
+            UPDATE assets
+            SET preview_rel = ?,
+                has_preview = 1,
+                rigged = CASE WHEN ? = 1 THEN 1 ELSE rigged END,
+                relink_status = CASE WHEN ? = 1 THEN 'NEEDS_HY3D_PAINT' ELSE 'RELINK_PENDING' END,
+                vision_qa_status = 'NEEDS_REAL_PREVIEW',
+                qa_verified = 0,
+                score = CASE WHEN COALESCE(score, 0) > 4 THEN 4 ELSE COALESCE(score, 0) END
+            WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
+            """,
+            (
+                preview_rel,
+                1 if has_rig else 0,
+                1 if needs_ai_paint else 0,
+                item["asset_id"],
+            ),
+        )
+        if int(cursor.rowcount) != 1:
+            conn.rollback()
+            return {"ok": False, "error": "ASSET_LOCKED_OR_MISSING"}
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    superseded_deleted = False
+    cleanup_warning = None
+    if old_preview_rel.startswith("_Thumbnails/") and old_preview_rel != preview_rel:
+        try:
+            old_path = (assets_root / old_preview_rel).resolve()
+            if (
+                old_path.parent == thumbs_root
+                and old_path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
+                and old_path.is_file()
+                and old_path != preview.resolve()
+            ):
+                old_path.unlink()
+                superseded_deleted = True
+        except (OSError, RuntimeError) as exc:
+            cleanup_warning = f"{type(exc).__name__}: {exc}"[:500]
+
+    return {
+        "ok": True,
+        "preview_rel": preview_rel,
+        "superseded_preview_deleted": superseded_deleted,
+        "cleanup_warning": cleanup_warning,
+        "vision_status": "NEEDS_REAL_PREVIEW",
+    }
+
+
 def run_mode_repair_all(limit: int) -> dict[str, Any]:
-    """Re-run ALL active Blender-compatible 3D assets with the fixed material-preserving
-    & auto-rigging Blender 5.3 worker, updating rigged=1 and logging untextured models
-    into AutonomousPipeline/logs/needs_hunyuan_paint_queue.json."""
+    """Prepare fresh previews/rigs, but never mark Vision QA PASS without actual Vision QA."""
     cfg = _load_config()
     t3d = cfg.get("team_3d_settings", {})
     corrupt_audit = _load_corrupt_audit()
@@ -315,85 +447,105 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
         (limit,),
     )
     t0 = time.time()
-    ok_cnt = 0
+    prepared_cnt = 0
     preserved_cnt = 0
     rigged_cnt = 0
     glb_cnt = 0
     failed_cnt = 0
     total = len(rows)
-    print(f"[FACTORY:repair-all] Starting clean repair+rigging pass over {total} 3D assets...", flush=True)
-
-    conn = studio_core.get_db_connection(DB_PATH)
+    print(
+        f"[FACTORY:repair-all] Preparing {total} active 3D assets; "
+        "Vision QA remains pending until a separate visual verification pass.",
+        flush=True,
+    )
 
     for idx, item in enumerate(rows, 1):
         aid = item["asset_id"]
-        targets = _artifact_targets_for_item(item, cfg)
+        targets = _artifact_targets_for_item(item, cfg, fresh_preview=True)
         plan = inspect_asset_and_plan_materials(item["path"], item["name"])
         if not plan.get("model_file") or not Path(str(plan.get("model_file"))).is_file():
             failed_cnt += 1
+            _cleanup_fresh_preview(item, targets, cfg)
             continue
         if item["track"] == "3D_CHARACTER" and not item.get("rigged"):
             plan["auto_rig_character"] = True
+
         try:
+            _clear_fresh_preview_before_worker(item, targets, cfg)
             wres = run_blender_factory_worker(plan, targets, t3d, camera_angle="hero")
-        except Exception:
+        except Exception as exc:
             failed_cnt += 1
+            _cleanup_fresh_preview(item, targets, cfg)
+            print(
+                f"[FACTORY:repair-all] Blender failed for {aid}: {type(exc).__name__}: {exc}",
+                flush=True,
+            )
             continue
 
-        if wres.get("ok") and wres.get("rendered"):
-            ok_cnt += 1
-            if int(wres.get("slots_preserved", 0) or 0) > 0:
-                preserved_cnt += 1
-            if wres.get("glb_exported"):
-                glb_cnt += 1
-            has_rig = bool(wres.get("has_armature") or wres.get("auto_rigged"))
-            if has_rig:
-                rigged_cnt += 1
-            if wres.get("needs_ai_paint"):
-                paint_queue.append({
-                    "asset_id": aid,
-                    "name": item["name"],
-                    "track": item["track"],
-                    "path": item["path"],
-                    "model_file": plan.get("model_file"),
-                    "preview_png": targets["preview_png"],
-                    "glb": targets["out_glb"],
-                })
-            rel_prev = str(Path(targets["preview_png"]).relative_to(Path(r"G:\Games-dev\Assets"))).replace("\\", "/")
-            conn.execute(
-                """
-                UPDATE assets
-                SET preview_rel = ?,
-                    has_preview = 1,
-                    rigged = CASE WHEN ? = 1 THEN 1 ELSE rigged END,
-                    relink_status = CASE WHEN ? = 1 THEN 'NEEDS_HY3D_PAINT' ELSE 'RELINKED_PASS' END,
-                    vision_qa_status = 'PASS',
-                    qa_verified = 1,
-                    score = 5
-                WHERE asset_id = ? AND COALESCE(manual_user_locked, 0) = 0
-                """,
-                (rel_prev, 1 if has_rig else 0, 1 if wres.get("needs_ai_paint") else 0, aid),
-            )
-            conn.commit()
-        else:
+        if not wres.get("ok") or not wres.get("rendered") or not wres.get("glb_exported"):
             failed_cnt += 1
+            _cleanup_fresh_preview(item, targets, cfg)
+            continue
+
+        has_rig = bool(wres.get("has_armature") or wres.get("auto_rigged"))
+        needs_ai_paint = bool(wres.get("needs_ai_paint"))
+        commit = _commit_prepared_preview_without_vision(
+            item,
+            targets,
+            cfg,
+            has_rig=has_rig,
+            needs_ai_paint=needs_ai_paint,
+        )
+        if not commit.get("ok"):
+            failed_cnt += 1
+            # Keep the fresh preview when a concurrent manual lock blocks the commit;
+            # it is an uncommitted artifact for manual inspection, not the library preview.
+            if commit.get("error") not in {"ASSET_MANUALLY_LOCKED", "ASSET_LOCKED_OR_MISSING"}:
+                _cleanup_fresh_preview(item, targets, cfg)
+            continue
+
+        prepared_cnt += 1
+        if int(wres.get("slots_preserved", 0) or 0) > 0:
+            preserved_cnt += 1
+        if has_rig:
+            rigged_cnt += 1
+        if wres.get("glb_exported"):
+            glb_cnt += 1
+        if needs_ai_paint:
+            paint_queue.append({
+                "asset_id": aid,
+                "name": item["name"],
+                "track": item["track"],
+                "path": item["path"],
+                "model_file": plan.get("model_file"),
+                "preview_png": targets["preview_png"],
+                "preview_rel": commit["preview_rel"],
+                "glb": targets["out_glb"],
+            })
 
         if idx % 20 == 0 or idx == total:
             elapsed = round(time.time() - t0, 1)
             print(
-                f"[FACTORY:repair-all] {idx}/{total} ({elapsed}s) | OK={ok_cnt} PRESERVED={preserved_cnt} RIGGED={rigged_cnt} GLB={glb_cnt} AI_PAINT_Q={len(paint_queue)} FAIL={failed_cnt}",
+                f"[FACTORY:repair-all] {idx}/{total} ({elapsed}s) | "
+                f"PREPARED={prepared_cnt} PRESERVED={preserved_cnt} RIGGED={rigged_cnt} "
+                f"GLB={glb_cnt} AI_PAINT_Q={len(paint_queue)} FAIL={failed_cnt}",
                 flush=True,
             )
 
-    conn.close()
+    paint_queue_path.parent.mkdir(parents=True, exist_ok=True)
     paint_queue_path.write_text(
-        json.dumps({"updated_at": datetime.now(timezone.utc).isoformat(), "count": len(paint_queue), "items": paint_queue}, indent=2, ensure_ascii=False),
+        json.dumps({
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "count": len(paint_queue),
+            "items": paint_queue,
+        }, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
     summary = {
         "mode": "repair-all",
         "processed": total,
-        "ok": ok_cnt,
+        "prepared": prepared_cnt,
+        "awaiting_vision_qa": prepared_cnt,
         "preserved_artist_materials": preserved_cnt,
         "rigged_confirmed_or_added": rigged_cnt,
         "glb_exported": glb_cnt,
@@ -401,6 +553,7 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
         "paint_queue_file": str(paint_queue_path),
         "failed": failed_cnt,
         "elapsed_sec": round(time.time() - t0, 1),
+        "vision_qa_policy": "NOT_RUN_BY_REPAIR_ALL",
     }
     print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
     return summary
@@ -547,36 +700,119 @@ def _run_batch_loop(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Batch Studio Factory Runner (Tasks 2 & 3)")
-    parser.add_argument("--mode", choices=["defects", "near4", "unify5", "rescued", "repair-all", "legacy-audit", "triage-low"], required=True)
+    parser.add_argument(
+        "--mode",
+        choices=["defects", "near4", "unify5", "rescued", "repair-all", "legacy-audit", "triage-low"],
+        required=True,
+    )
     parser.add_argument("--limit", type=int, default=500, help="Max assets to process in this run")
     parser.add_argument("--no-upgrade", action="store_true", help="For triage-low: audit only without running Blender")
     parser.add_argument("--apply", action="store_true", help="For legacy-audit: persist findings & queue")
+    parser.add_argument(
+        "--allow-non-commercial",
+        action="store_true",
+        help="Explicitly allow configured local models for non-commercial R&D only.",
+    )
     args = parser.parse_args()
 
+    # These modes do not launch Blender or invoke the configured Vision model.
+    # Keep their read/audit behavior outside the GPU workload profile.
     if args.mode == "legacy-audit":
-        res = run_legacy_audit(apply=args.apply, limit=args.limit if args.limit and args.limit < 5000 else None)
-        print(json.dumps(res, indent=2, ensure_ascii=False, default=str), flush=True)
-        return 0
-    if args.mode == "triage-low" and args.no_upgrade:
-        res = run_mode_triage_low(args.limit, upgrade_3d=False)
-        print(json.dumps(res, indent=2, ensure_ascii=False), flush=True)
+        result = run_legacy_audit(
+            apply=args.apply,
+            limit=args.limit if args.limit and args.limit < 5000 else None,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False, default=str), flush=True)
         return 0
 
-    with gpu_job(owner=f"batch_studio_factory:{args.mode}", uses_comfyui=False):
-        if args.mode == "defects":
-            run_mode_defects(args.limit)
-        elif args.mode == "near4":
-            run_mode_near4(args.limit)
-        elif args.mode == "unify5":
-            run_mode_unify5(args.limit)
-        elif args.mode == "rescued":
-            run_mode_rescued(args.limit)
-        elif args.mode == "repair-all":
-            run_mode_repair_all(args.limit)
-        elif args.mode == "triage-low":
-            res = run_mode_triage_low(args.limit, upgrade_3d=True)
-            print(json.dumps(res, indent=2, ensure_ascii=False), flush=True)
+    if args.mode == "triage-low" and args.no_upgrade:
+        result = run_mode_triage_low(args.limit, upgrade_3d=False)
+        print(json.dumps(result, indent=2, ensure_ascii=False), flush=True)
+        return 0
+
+    cfg = _load_config()
+    vision_active = args.mode != "repair-all"
+    vision_route = (
+        _resolve_vision_model_route(cfg.get("team_3d_settings", {}))
+        if vision_active
+        else None
+    )
+    execution_context = build_3d_execution_context(
+        cfg,
+        vision_route=vision_route,
+        vision_active=vision_active,
+    )
+    execution_context.update({
+        "workload": "batch_studio_factory",
+        "mode": args.mode,
+        "limit": args.limit,
+        "vision_qa_active": vision_active,
+        "repair_all_policy": (
+            "PREPARE_ONLY_NEEDS_REAL_PREVIEW" if args.mode == "repair-all" else None
+        ),
+        "non_commercial_opt_in": args.allow_non_commercial,
+    })
+
+    def _execute_batch() -> dict[str, Any]:
+        # Resource Orchestrator has already completed admission. This workload
+        # owns the one shared GPU guard for its complete serial batch; the
+        # per-worker helper registers each Blender child in its own nested,
+        # re-entrant scope.
+        with gpu_job(owner=f"batch_studio_factory:{args.mode}", uses_comfyui=False):
+            model_validation = _validate_3d_model_runtime(
+                cfg,
+                station=None,
+                execution_context=execution_context,
+            )
+            if args.mode == "defects":
+                result = run_mode_defects(args.limit)
+            elif args.mode == "near4":
+                result = run_mode_near4(args.limit)
+            elif args.mode == "unify5":
+                result = run_mode_unify5(args.limit)
+            elif args.mode == "rescued":
+                result = run_mode_rescued(args.limit)
+            elif args.mode == "repair-all":
+                result = run_mode_repair_all(args.limit)
+            elif args.mode == "triage-low":
+                result = run_mode_triage_low(args.limit, upgrade_3d=True)
+            else:
+                raise ValueError(f"Unsupported Blender factory mode: {args.mode}")
+
+        return {
+            "mode": args.mode,
+            "summary": result,
+            "model_validation": model_validation,
+        }
+
+    try:
+        orchestrated = run_orchestrated_job(
+            "blender_studio_factory",
+            _execute_batch,
+            allow_non_commercial=args.allow_non_commercial,
+            manage_gpu_guard=False,
+            execution_context=execution_context,
+        )
+    except Exception as exc:
+        print(
+            json.dumps({
+                "ok": False,
+                "state": "JOB_FAILED",
+                "mode": args.mode,
+                "error": f"{type(exc).__name__}: {exc}",
+            }, ensure_ascii=False),
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+
+    if not orchestrated.get("ok"):
+        print(json.dumps(orchestrated, indent=2, ensure_ascii=False), flush=True)
+        return 2
+
+    print(json.dumps(orchestrated.get("result"), indent=2, ensure_ascii=False), flush=True)
     return 0
+
 
 
 if __name__ == "__main__":
