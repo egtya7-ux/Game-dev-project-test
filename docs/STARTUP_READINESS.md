@@ -42,7 +42,5 @@ approval change (PR #2).
 
 ## Verification status
 
-Regression tests are in
-\`AutonomousPipeline/tests/test_startup_readiness.py\`. They are committed but
-have not been executed in the target Windows environment. HTTP readiness,
-service startup, and actual process visibility still require local verification.
+Regression tests in
+`AutonomousPipeline/tests/test_startup_readiness.py` passed in the unified Windows test run on 2026-12-08. Live HTTP readiness, service startup, and actual process visibility still require a separate run with Gallery, Control Center, Gateway, and txtai services started.

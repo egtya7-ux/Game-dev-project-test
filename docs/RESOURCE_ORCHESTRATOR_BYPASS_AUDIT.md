@@ -17,9 +17,9 @@ Having the first does not imply the other two are present.
 
 The orchestrator is called with `manage_gpu_guard=False` only because the callable itself enters the existing shared GPU guard. This avoids acquiring a second guard while retaining preflight and telemetry.
 
-## Remaining Control Center dispatch tracks
+## Control Center dispatch tracks and remaining follow-up
 
-The Control Center's `_GPU_TRACKS` and `cmd_map` currently expose the following paths. They have varying degrees of guarding, but are not yet run through Resource Orchestrator.
+The Control Center's `_GPU_TRACKS` and `cmd_map` expose the following paths. The entries below distinguish completed Resource Orchestrator integration from remaining workload-specific follow-up.
 
 | Dispatch track | Target / operation | Existing guard evidence | Why it needs a dedicated profile or follow-up |
 |---|---|---|---|
@@ -29,8 +29,8 @@ The Control Center's `_GPU_TRACKS` and `cmd_map` currently expose the following 
 
 | `siglip2_batch` | `semantic_classifier.py --batch-3d` | Batch function has its own `gpu_job` | Uses the configurable SigLIP 2 model ID and may be used through local inference or a Gateway fallback in other entry points. Profile and fallback telemetry need to reflect the actual execution path. |
 | `clap_batch` | `semantic_classifier.py --batch-audio` | Batch function has its own `gpu_job` | Uses the configurable CLAP model ID; resource and model policy should be explicit rather than inherited from an unrelated profile. |
-| `studio_factory_defects`, `studio_factory_unify5` | `batch_studio_factory.py` — Blender factory plus visual QA | GPU modes enter `gpu_job` | Visual QA model/provider is resolved from `team_3d_settings` and checked against live provider capabilities. A correct profile must reflect that configured route as well as Blender. |
-| `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action GPU protection is now delegated to Resource Orchestrator, which owns the guard by default | Partially integrated per action: Blender factory actions use `blender_studio_factory`; `hunyuan_paint` uses `hunyuan3d_paint`. Both have fail-closed license requirements. CPU-only actions and any future queue action need an explicit profile before being added to the GPU set. |
+| `studio_factory_defects`, `studio_factory_unify5`, `near4`, `rescued`, `repair-all`, `triage-low` | `batch_studio_factory.py` - serial Blender factory batch with optional PBR planning and Vision QA | `main()` wraps each GPU mode in `run_orchestrated_job("blender_studio_factory")`, passes provider/model execution context, and holds one shared GPU guard for the serial batch | Integrated at the orchestration boundary. `repair-all` is tested to remain prepare-only and not claim Vision QA. Add mode-specific tests for exact PBR/Vision provider context and telemetry; no live production batch is claimed. |
+| `reprocess_worker` | `reprocess_queue_worker.py` — heterogeneous per-asset pipeline stages | Per-action GPU protection is now delegated to Resource Orchestrator, which owns the guard by default | Integrated per action: Blender factory actions use `blender_studio_factory`; `hunyuan_paint` uses `hunyuan3d_paint`. Both have fail-closed license requirements. CPU-only actions and any future queue action need an explicit profile before being added to the GPU set. |
 
 For GPU dispatch tracks that are not yet integrated, the Control Center
 still supplies only the shared GPU guard and inherited-lock environment; that
@@ -64,20 +64,13 @@ Blender children in the active guard.
 
 ## Recommended order for future integrations
 
-1. Integrate `batch_studio_factory.py` through Resource Orchestrator with its
-   exact optional PBR planner and Visual QA routes, and retain explicit
-   non-commercial opt-in until the configured Ollama supervisor model is cleared.
-2. Add explicit SigLIP 2 and CLAP profiles and record local-versus-Gateway
-   fallback outcomes.
-3. Review and pin the exact local vision-model manifests used by strict relinking
-   before changing its fail-closed commercial license status.
+1. Complete mode-specific tests for the already-integrated `batch_studio_factory.py`: exact optional PBR and Vision QA provider/model context, fail-closed license behavior, and completion/failure telemetry. Keep non-commercial opt-in explicit.
+2. Add explicit SigLIP 2 and CLAP Resource Orchestrator profiles; distinguish true media inference from filename-only Gateway/deterministic fallback, and record per-item errors rather than silently counting them as completed.
+3. Review and pin the exact local vision-model manifests used by strict relinking before changing its fail-closed commercial license status.
 
 ## Validation status
 
-This is a source-level path inventory. It does not assert that these workers
-were executed or that their external services are currently available. The
-integration tests added in the related pull requests have not been run in a
-live Windows/Blender/ComfyUI/GPU environment.
+Windows validation on 2026-12-08: the unified filtered suite passed 293 tests, including Resource Orchestrator telemetry, batch factory safety, provider routing, startup-readiness, and Blender fixture tests. Three service-dependent E2E tests were excluded because Gallery/Control Center were not running. This does not claim a live production batch, six-worker run, or paid-cloud inference.
 
 ## Reprocess guard implementation detail
 

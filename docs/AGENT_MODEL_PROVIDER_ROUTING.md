@@ -106,8 +106,7 @@ LocalAI. The separate deterministic Blender worker and its GPU lock remain
 unchanged.
 
 Regression tests are included under
-`AutonomousPipeline/tests/test_agent_model_runtime.py`. They have been added to the
-review branch but have **not** been executed in the user's Windows environment.
+`AutonomousPipeline/tests/test_agent_model_runtime.py`. They passed in the unified Windows test run on 2026-12-08 (293-test filtered suite). This validates the tested code paths, not live inference against every configured provider.
 
 ## Independent Vision QA model routing
 
@@ -132,4 +131,4 @@ The actual image request is sent to `http://127.0.0.1:8788/v1/chat/completions` 
 
 The provider setting is independent of the `visual_qa_judge` station's `model`/`provider` settings. This is intentional and allows the visual agent and the image-understanding model to use different providers when configured.
 
-Regression coverage is in `AutonomousPipeline/tests/test_vision_qa_provider_routing.py`. The tests have been added but have not been executed in the user's local Windows environment.
+Regression coverage is in `AutonomousPipeline/tests/test_vision_qa_provider_routing.py`. It passed in the unified Windows test run on 2026-12-08. Live provider inference and license clearance remain separate checks.

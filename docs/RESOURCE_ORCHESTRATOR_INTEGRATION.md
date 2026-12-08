@@ -29,7 +29,7 @@ They should be connected only after each operation has an accurate profile for i
 
 ## Validation status
 
-Regression tests were added for profile gates, guard reuse without nesting, child registration, timeout behavior, and preflight blocking. They have not been executed in this environment. No Windows process, Blender, ComfyUI, GPU, or live service test was performed.
+Windows regression validation on 2026-12-08: the unified filtered suite passed 293 tests, including Resource Orchestrator profile/telemetry, guard reuse, child registration, timeout, preflight, batch-factory safety, and Blender fixture coverage. Three service-dependent E2E tests were excluded because Gallery/Control Center were not running. No live production batch or six-worker QA run is claimed.
 
 ## Per-action reprocess queue
 
