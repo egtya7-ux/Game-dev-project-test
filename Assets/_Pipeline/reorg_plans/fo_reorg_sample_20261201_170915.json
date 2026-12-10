@@ -1,0 +1,158 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-01T17:09:15.736284+00:00",
+  "source": "G:\\Games-dev\\Assets\\00_Inbox_Downloads",
+  "dest_root": "G:\\Games-dev\\Assets",
+  "operations": [
+    {
+      "id": "op_0001_b77114",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\981130_1358.bin",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\981130_1358.bin",
+      "category": "_Review",
+      "confidence": 0,
+      "reason": "[low_confidence_review/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0002_e6e7d0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Action Adventure Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Action Adventure Pack.zip",
+      "category": "_Review",
+      "confidence": 62,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Action Adventure Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0003_f64dc7",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Basic Locomotion Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\Motion Graphics\\General\\Basic Locomotion Pack.zip",
+      "category": "Motion Graphics/General",
+      "confidence": 72,
+      "reason": "[fo_classified/keyword] keyword:\"Basic Locomotion Pack\"→Motion Graphics",
+      "enabled": true
+    },
+    {
+      "id": "op_0004_4cf4be",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Basic Shooter Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Basic Shooter Pack.zip",
+      "category": "_Review",
+      "confidence": 40,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Basic Shooter Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0005_f0bdf4",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Breakdance Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Breakdance Pack.zip",
+      "category": "_Review",
+      "confidence": 60,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Breakdance Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0006_ae1e9e",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Capoeira Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Capoeira Pack.zip",
+      "category": "_Review",
+      "confidence": 40,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Capoeira Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0007_243b2a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Creature Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Creature Pack.zip",
+      "category": "_Review",
+      "confidence": 40,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Creature Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0008_b0ec91",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\F3D-4.0.1-Windows-x86_64.exe",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\F3D-4.0.1-Windows-x86_64.exe",
+      "category": "_Review",
+      "confidence": 0,
+      "reason": "[low_confidence_review/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0009_1afce5",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Farming Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Farming Pack.zip",
+      "category": "_Review",
+      "confidence": 64,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Farming Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0010_0243b5",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Female Basic Locomotion Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\Motion Graphics\\General\\Female Basic Locomotion Pack.zip",
+      "category": "Motion Graphics/General",
+      "confidence": 72,
+      "reason": "[fo_classified/keyword] keyword:\"Female Basic Locomotion Pack\"→Motion Graphics",
+      "enabled": true
+    },
+    {
+      "id": "op_0011_a9c835",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Female Locomotion Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\Motion Graphics\\General\\Female Locomotion Pack.zip",
+      "category": "Motion Graphics/General",
+      "confidence": 72,
+      "reason": "[fo_classified/keyword] keyword:\"Female Locomotion Pack\"→Motion Graphics",
+      "enabled": true
+    },
+    {
+      "id": "op_0012_1566d7",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Free Test Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Free Test Pack.zip",
+      "category": "_Review",
+      "confidence": 40,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Free Test Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0013_54ad3a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Lite Longbow Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Lite Longbow Pack.zip",
+      "category": "_Review",
+      "confidence": 40,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Lite Longbow Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0014_770bde",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Lite Sword and Shield Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\Lite Sword and Shield Pack.zip",
+      "category": "_Review",
+      "confidence": 40,
+      "reason": "[low_confidence_review/keyword_low] keyword_low:\"Lite Sword and Shield Pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0015_1ad6fd",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\Locomotion Pack.zip",
+      "dest_path": "G:\\Games-dev\\Assets\\Motion Graphics\\General\\Locomotion Pack.zip",
+      "category": "Motion Graphics/General",
+      "confidence": 72,
+      "reason": "[fo_classified/keyword] keyword:\"Locomotion Pack\"→Motion Graphics",
+      "enabled": true
+    }
+  ]
+}

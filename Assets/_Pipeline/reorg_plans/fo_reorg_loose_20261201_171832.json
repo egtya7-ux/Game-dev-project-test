@@ -1,0 +1,588 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-01T17:18:32.680216+00:00",
+  "source": "loose_category_models",
+  "dest_root": "G:\\Games-dev\\Assets",
+  "operations": [
+    {
+      "id": "op_0001_5f3a50",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ladder.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ladder\\ladder.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0002_b26ae4",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\steampunk_revolver.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\steampunk_revolver\\steampunk_revolver.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0003_5a4390",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\stg44.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\stg44\\stg44.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0004_f37903",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\stylise-trashcan.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\stylise-trashcan\\stylise-trashcan.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0005_316cd5",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\stylise-trashcan_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\stylise-trashcan_OrigRelinked\\stylise-trashcan_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0006_93a68f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\super_low_polly.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\super_low_polly\\super_low_polly.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"super_low_polly\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0007_5fde1c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\super_low_polly_04 (1).blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\super_low_polly_04 (1)\\super_low_polly_04 (1).blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"super_low_polly_04 (1)\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0008_751538",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\super_low_polly_04.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\super_low_polly_04\\super_low_polly_04.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"super_low_polly_04\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0009_388e46",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\tac-helmet.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\tac-helmet\\tac-helmet.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0010_811c5b",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\tac-helmet_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\tac-helmet_OrigRelinked\\tac-helmet_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0011_959641",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\toolSet01.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\toolSet01\\toolSet01.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0012_cddf7f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\toolSet01_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\toolSet01_OrigRelinked\\toolSet01_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0013_ae9457",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\v2.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\v2\\v2.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0014_593f2c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\well.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\well\\well.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"well\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0015_3c8cbe",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\wilk.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\wilk\\wilk.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0016_b14cef",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\willow_basket_handle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\willow_basket_handle\\willow_basket_handle.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0017_763bda",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Wooden_Box.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Wooden_Box\\Wooden_Box.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Wooden_Box\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0018_a212c5",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Wooden_Box_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Wooden_Box_OrigRelinked\\Wooden_Box_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Wooden_Box_OrigRelinked\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0019_4762dd",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\WOZ.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\WOZ\\WOZ.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0020_253924",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\12_gauge.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\12_gauge\\12_gauge.obj",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0021_8c8238",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\12_gauge_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\12_gauge_OrigRelinked\\12_gauge_OrigRelinked.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0022_2f9195",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\a-104_rifle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\a-104_rifle\\a-104_rifle.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0023_5b8868",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\a-104_rifle_v2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\a-104_rifle_v2\\a-104_rifle_v2.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0024_5637f0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\akm.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\akm\\akm.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0025_0b4217",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\akm54.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\akm54\\akm54.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0026_bd1fe2",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\AsVal.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\AsVal\\AsVal.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0027_dbbfab",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\Bullpup sniper.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\Bullpup sniper\\Bullpup sniper.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0028_053c61",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\highpoly_ak47.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\highpoly_ak47\\highpoly_ak47.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0029_5a79e6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\pistol.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\pistol\\pistol.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0030_be16a0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\Remington 870.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\Remington 870\\Remington 870.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0031_96a28f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\sniper rifle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\sniper rifle\\sniper rifle.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0032_a236d6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\steampunk_shotgun.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\steampunk_shotgun\\steampunk_shotgun.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0033_d861fa",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\Weapon Set.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\Weapon Set\\Weapon Set.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Weapon Set\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0034_ed66cd",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\WeaponsPack.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\01_Firearms_Modern_Tactical\\WeaponsPack\\WeaponsPack.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0035_bc2046",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\hammer19.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\hammer19\\hammer19.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0036_3e35f6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\Katana1.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\Katana1\\Katana1.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0037_4f57a8",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\longsword1.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\longsword1\\longsword1.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0038_62c08d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\longsword1_v2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\longsword1_v2\\longsword1_v2.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0039_67d5c6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\naraphim_sword1.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\naraphim_sword1\\naraphim_sword1.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0040_f82857",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\Power_Hammer.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\Power_Hammer\\Power_Hammer.obj",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Power_Hammer\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0041_3bfb9c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\seraphimsword.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\seraphimsword\\seraphimsword.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0042_b6e15b",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\spikedclub.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\spikedclub\\spikedclub.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0043_4f5b62",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\sword.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\sword\\sword.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0044_715fa4",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\SWORD2.BLEND",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\SWORD2\\SWORD2.BLEND",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0045_f2999a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\warhammer.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\02_Melee_Medieval_Shields\\warhammer\\warhammer.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0046_ee9d13",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\03_SciFi_Heavy_Attachments\\futuristicmarineweapons.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\03_SciFi_Heavy_Attachments\\futuristicmarineweapons\\futuristicmarineweapons.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"futuristicmarineweapons\"→Futuristic & Sci-Fi",
+      "enabled": true
+    },
+    {
+      "id": "op_0047_f9b044",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\03_SciFi_Heavy_Attachments\\Grenade.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\03_SciFi_Heavy_Attachments\\Grenade\\Grenade.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0048_38c067",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\03_SciFi_Heavy_Attachments\\scope.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\03_Weapons_Combat\\03_SciFi_Heavy_Attachments\\scope\\scope.blend",
+      "category": "02_3D_Assets/03_Weapons_Combat",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"scope\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0049_4986c8",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\01_Land_Civilian\\cart.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\01_Land_Civilian\\cart\\cart.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"cart\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0050_87abac",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\02_Military_Heavy\\Futuristic light tank.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\02_Military_Heavy\\Futuristic light tank\\Futuristic light tank.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"Futuristic light tank\"→Futuristic & Sci-Fi",
+      "enabled": true
+    },
+    {
+      "id": "op_0051_29b936",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\02_Military_Heavy\\new_jeep_dl.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\02_Military_Heavy\\new_jeep_dl\\new_jeep_dl.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"new_jeep_dl\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0052_0eda81",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\02_Military_Heavy\\tank_distribution.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\02_Military_Heavy\\tank_distribution\\tank_distribution.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0053_68436c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\bf109.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\bf109\\bf109.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0054_7c81ac",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\GalleonOGA.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\GalleonOGA\\GalleonOGA.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0055_832670",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\small boat.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\small boat\\small boat.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"small boat\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0056_ebf36d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\spitfire.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\spitfire\\spitfire.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0057_23f120",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\woodBoat.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\03_Air_Sea_Space\\woodBoat\\woodBoat.blend",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0058_6ba289",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\E-75_-_Cut_105mm_L-100\\Complete Model.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\04_Vehicles_Transport\\E-75_-_Cut_105mm_L-100\\Complete Model\\Complete Model.obj",
+      "category": "02_3D_Assets/04_Vehicles_Transport",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Complete Model\"",
+      "enabled": true
+    }
+  ]
+}

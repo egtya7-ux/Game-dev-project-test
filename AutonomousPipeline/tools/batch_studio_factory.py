@@ -428,11 +428,24 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
     t3d = cfg.get("team_3d_settings", {})
     corrupt_audit = _load_corrupt_audit()
     paint_queue_path = PROJECT_ROOT / "logs" / "needs_hunyuan_paint_queue.json"
-    paint_queue: list[dict[str, Any]] = []
+    # Keep previously queued work until a downstream paint worker explicitly
+    # acknowledges it. A new repair-all run must never erase pending items.
+    previous_queue: dict[str, dict[str, Any]] = {}
+    queue_read_error = None
+    if paint_queue_path.is_file():
+        try:
+            payload = json.loads(paint_queue_path.read_text(encoding="utf-8"))
+            for queued in payload.get("items", []):
+                if isinstance(queued, dict) and queued.get("asset_id"):
+                    previous_queue[str(queued["asset_id"])] = queued
+        except (OSError, ValueError, TypeError) as exc:
+            # Never replace an unreadable existing queue with an empty one.
+            queue_read_error = f"{type(exc).__name__}: {exc}"[:500]
+    paint_queue: dict[str, dict[str, Any]] = dict(previous_queue)
 
     rows = _query_assets(
         """
-        SELECT asset_id, name, path, track, score, rigged, relink_status, vision_qa_status
+        SELECT asset_id, name, path, track, score, rigged, relink_status, vision_qa_status, preview_rel
         FROM assets
         WHERE track IN ('3D_ASSET', '3D_CHARACTER')
           AND COALESCE(manual_user_locked, 0) = 0
@@ -512,7 +525,7 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
         if wres.get("glb_exported"):
             glb_cnt += 1
         if needs_ai_paint:
-            paint_queue.append({
+            paint_queue[aid] = {
                 "asset_id": aid,
                 "name": item["name"],
                 "track": item["track"],
@@ -521,7 +534,9 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
                 "preview_png": targets["preview_png"],
                 "preview_rel": commit["preview_rel"],
                 "glb": targets["out_glb"],
-            })
+                "queue_state": "pending",
+                "queued_at": datetime.now(timezone.utc).isoformat(),
+            }
 
         if idx % 20 == 0 or idx == total:
             elapsed = round(time.time() - t0, 1)
@@ -532,15 +547,23 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
                 flush=True,
             )
 
-    paint_queue_path.parent.mkdir(parents=True, exist_ok=True)
-    paint_queue_path.write_text(
-        json.dumps({
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "count": len(paint_queue),
-            "items": paint_queue,
-        }, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    queue_write_error = queue_read_error
+    try:
+        if queue_read_error:
+            raise OSError("Existing paint queue could not be read; preserved original file")
+        paint_queue_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_queue = paint_queue_path.with_suffix(paint_queue_path.suffix + ".tmp")
+        tmp_queue.write_text(
+            json.dumps({
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "count": len(paint_queue),
+                "items": list(paint_queue.values()),
+            }, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        tmp_queue.replace(paint_queue_path)
+    except OSError as exc:
+        queue_write_error = f"{type(exc).__name__}: {exc}"[:500]
     summary = {
         "mode": "repair-all",
         "processed": total,
@@ -549,8 +572,10 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
         "preserved_artist_materials": preserved_cnt,
         "rigged_confirmed_or_added": rigged_cnt,
         "glb_exported": glb_cnt,
-        "needs_hunyuan_paint": len(paint_queue),
+        "needs_hunyuan_paint": sum(1 for x in paint_queue.values() if x.get("queue_state", "pending") == "pending"),
+        "new_paint_queue_items": len(paint_queue) - len(previous_queue),
         "paint_queue_file": str(paint_queue_path),
+        "paint_queue_write_error": queue_write_error,
         "failed": failed_cnt,
         "elapsed_sec": round(time.time() - t0, 1),
         "vision_qa_policy": "NOT_RUN_BY_REPAIR_ALL",
@@ -663,17 +688,33 @@ def _run_batch_loop(
     passed = 0
     rejected = 0
     corrupt = 0
+    failed = 0
+    errors: list[dict[str, str]] = []
     glb_count = 0
     total = len(rows)
     print(f"[FACTORY:{mode_name}] Starting batch of {total} assets...", flush=True)
 
     for idx, item in enumerate(rows, 1):
-        res = _process_3d_asset(item, cfg, t3d, corrupt_audit)
+        try:
+            res = _process_3d_asset(item, cfg, t3d, corrupt_audit)
+        except Exception as exc:
+            failed += 1
+            st = "JOB_ERROR"
+            errors.append({
+                "asset_id": str(item.get("asset_id") or ""),
+                "name": str(item.get("name") or ""),
+                "error": f"{type(exc).__name__}: {exc}"[:500],
+            })
+            res = {"status": st}
         st = res.get("status", "")
         if st == "PASS":
             passed += 1
         elif st == "CORRUPT" or st == "SKIPPED_KNOWN_CORRUPT":
             corrupt += 1
+        elif st in {"JOB_ERROR", "COMMIT_FAILED"}:
+            if st == "COMMIT_FAILED":
+                failed += 1
+                errors.append({"asset_id": str(item.get("asset_id") or ""), "name": str(item.get("name") or ""), "error": str(res.get("commit_error") or "COMMIT_FAILED")[:500]})
         else:
             rejected += 1
         if res.get("glb_exported"):
@@ -691,11 +732,28 @@ def _run_batch_loop(
         "passed": passed,
         "rejected": rejected,
         "corrupt": corrupt,
+        "failed": failed,
+        "errors": errors[:100],
         "glb_exported": glb_count,
         "elapsed_sec": round(time.time() - t0, 1),
     }
     print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
     return summary
+
+
+def _batch_result_is_success(result: Any) -> bool:
+    """Only report a completed batch when its structured summary has no failures."""
+    if not isinstance(result, dict):
+        return False
+    summary = result.get("summary", result)
+    if not isinstance(summary, dict):
+        return False
+    if summary.get("paint_queue_write_error"):
+        return False
+    try:
+        return int(summary.get("failed", 0) or 0) == 0
+    except (TypeError, ValueError):
+        return False
 
 
 def main() -> int:
@@ -705,7 +763,7 @@ def main() -> int:
         choices=["defects", "near4", "unify5", "rescued", "repair-all", "legacy-audit", "triage-low"],
         required=True,
     )
-    parser.add_argument("--limit", type=int, default=500, help="Max assets to process in this run")
+    parser.add_argument("--limit", type=int, default=500, help="Max assets to process in this run (1..5000)")
     parser.add_argument("--no-upgrade", action="store_true", help="For triage-low: audit only without running Blender")
     parser.add_argument("--apply", action="store_true", help="For legacy-audit: persist findings & queue")
     parser.add_argument(
@@ -714,6 +772,8 @@ def main() -> int:
         help="Explicitly allow configured local models for non-commercial R&D only.",
     )
     args = parser.parse_args()
+    if args.limit < 1 or args.limit > 5000:
+        parser.error("--limit must be between 1 and 5000")
 
     # These modes do not launch Blender or invoke the configured Vision model.
     # Keep their read/audit behavior outside the GPU workload profile.
@@ -792,6 +852,7 @@ def main() -> int:
             allow_non_commercial=args.allow_non_commercial,
             manage_gpu_guard=False,
             execution_context=execution_context,
+            result_is_success=_batch_result_is_success,
         )
     except Exception as exc:
         print(

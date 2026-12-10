@@ -1,0 +1,108 @@
+{
+  "generated_at": "2026-12-10T18:50:25.952212+00:00",
+  "main": {
+    "exists": true,
+    "branch": "main",
+    "head": "361f72a",
+    "dirty_entries": 122,
+    "status_preview": [
+      "M Assets/_Pipeline/ai_router.py",
+      " M Assets/_Pipeline/layer3_build_studio_gallery.py",
+      " M Assets/_Pipeline/studio_core.py",
+      " M Assets/_Pipeline/studio_gallery_server.py",
+      " M Assets/_Pipeline/studio_image_agent.py",
+      " M AutonomousPipeline/control_center.py",
+      " M AutonomousPipeline/hybrid_gateway.py",
+      " M AutonomousPipeline/requirements.txt",
+      " M AutonomousPipeline/start_all_services.py",
+      " M AutonomousPipeline/studio_dashboard_ui.py",
+      " M AutonomousPipeline/tests/test_batch_studio_factory_safety.py",
+      " M AutonomousPipeline/tests/test_hybrid_gateway.py",
+      " M AutonomousPipeline/tests/test_startup_readiness.py",
+      " M AutonomousPipeline/tools/batch_studio_factory.py",
+      " M AutonomousPipeline/tools/mesh_optimizer.py",
+      " M AutonomousPipeline/tools/resource_orchestrator.py",
+      " M AutonomousPipeline/tools/semantic_classifier.py",
+      " M AutonomousPipeline/tools/studio_job_runner.py",
+      " M README.md",
+      " M SYSTEM_TOOLS_INDEX.md"
+    ]
+  },
+  "shared_hosts": {
+    "kilo_server_present": true,
+    "hermes_gateway_present": true
+  },
+  "agents": {
+    "A": {
+      "status_file_exists": true,
+      "status_mtime": "2026-12-10T16:32:09.641165+00:00",
+      "status_excerpt": "# STATUS — ROUTING-A-001 (Agent A, aquamarine-creek)\n\nUpdated: 2026-12-10T16:31Z (complete)\nAssigned worktree: `G:\\Games-dev\\.kilo\\worktrees\\aquamarine-creek` (branch `aquamarine-creek` @ 1372466, clean at start)\nSource (READ-ONLY): `G:\\Games-dev-work-routing-hardening` (branch `work/routing-hardening-20261208` @ 1372466, **uncommitted** changes)\nMain (READ-ONLY): `G:\\Games-dev` (branch `main` @ 361f72a, ahead 2 of origin, **heavily dirty** — see review)\nBase: `1372466`  Main target: `361f72a`\n\n## Constraints honored\n- No modification to main worktree, routing worktree, knowledge.db, assets, previews, control_center.py, ComfyUI.\n- No commit/push/reset/clean/stash. No whole-file overwrite of router/gateway in main.\n- All deliverables produced only in assigned worktree.\n\n## Progress\n- [x] Verified worktrees/branches/commits (git worktree list, branch -vv, log, status)\n- [x] Function-level diff: routing-wt vs base, vs main HEAD 361f72a, vs main dirty tree\n- [x] Overlap/duplication/regression/dependency analysis (see ROUTING_INTEGRATION_REVIEW.md §2/§5)\n- [x] ROUTING_INTEGRATION_REVIEW.md\n- [x] Minimal patch package + exact application guide (patch/ dir, 10 patches; review §7)\n- [x] Routing tests run with project venv, evidence recorded (review §8: merged 39/39 OK EXIT=0)\n\n## Initial facts (evidence 2026-12-10)\n- Routing wt vs its HEAD 1372466: `M Assets/_Pipeline/ai_router.py`, `M AutonomousPipeline/hybrid_gateway.py` (690 ins /146 del), `?? AutonomousPipeline/tools/routing_policy.py`, `?? AutonomousPipeline/tools/cloud_catalog_updater.py`, `?? AutonomousPipeline/tests/test_ph",
+      "worktree": {
+        "exists": true,
+        "branch": "aquamarine-creek",
+        "head": "1372466",
+        "dirty_entries": 17,
+        "status_preview": [
+          "M Assets/_Pipeline/ai_router.py",
+          " M AutonomousPipeline/hybrid_gateway.py",
+          " M AutonomousPipeline/tests/test_hybrid_gateway.py",
+          "?? AutonomousPipeline/tests/test_agent_model_runtime.py",
+          "?? AutonomousPipeline/tests/test_ai_router_http_policy.py",
+          "?? AutonomousPipeline/tests/test_ai_router_route_policy.py",
+          "?? AutonomousPipeline/tests/test_phase11_routing_hardening.py",
+          "?? AutonomousPipeline/tools/agent_model_runtime.py",
+          "?? AutonomousPipeline/tools/cloud_catalog_updater.py",
+          "?? AutonomousPipeline/tools/routing_policy.py",
+          "?? ROUTING_INTEGRATION_REVIEW.md",
+          "?? STATUS.md",
+          "?? main361_hybrid_vs_base.patch",
+          "?? main_dirty_vs_361.patch",
+          "?? patch/",
+          "?? routing_ai_router_vs_base.patch",
+          "?? routing_hybrid_vs_base.patch"
+        ]
+      }
+    },
+    "B": {
+      "status_file_exists": true,
+      "status_mtime": "2026-12-10T18:16:38.762025+00:00",
+      "status_excerpt": "# STATUS — COMFYUI-B-001\n\n- Status: COMPLETED (adapter + mocked tests)\n- Worktree: .kilo/worktrees/graceful-principle\n- Adapter: Assets/_Pipeline/comfyui_audio_adapter.py\n- Tests: Assets/_Pipeline/comfyui_audio_adapter_test.py (3 pass)\n- Live ComfyUI not required; mocked endpoints.\n- No GPU execution or model downloads performed.\n",
+      "worktree": {
+        "exists": true,
+        "branch": "graceful-principle",
+        "head": "1372466",
+        "dirty_entries": 4,
+        "status_preview": [
+          "?? Assets/_Pipeline/comfyui_audio_adapter.py",
+          "?? Assets/_Pipeline/comfyui_audio_adapter_test.py",
+          "?? COMFYUI_INTEGRATION_REVIEW.md",
+          "?? STATUS.md"
+        ]
+      }
+    },
+    "C": {
+      "status_file_exists": true,
+      "status_mtime": "2026-12-10T16:09:52.801774+00:00",
+      "status_excerpt": "# STATUS — PUBLISH-C-001\n\n- Status: COMPLETED (adapter + tests)\n- Worktree: .kilo/worktrees/warm-fontina\n- Prototype source (read-only): _parallel_research/publish_gate_prototype\n- Adapter: Assets/_Pipeline/publish_gate_adapter.py\n- Tests: Assets/_Pipeline/publish_gate_adapter_test.py (5 pass); prototype tests (7 pass)\n- No promotion/publish executed; human approval required and recorded but never executes promotion.\n",
+      "worktree": {
+        "exists": true,
+        "branch": "warm-fontina",
+        "head": "1372466",
+        "dirty_entries": 6,
+        "status_preview": [
+          "?? Assets/_Pipeline/publish_gate_adapter.py",
+          "?? Assets/_Pipeline/publish_gate_adapter_cli.py",
+          "?? Assets/_Pipeline/publish_gate_adapter_test.py",
+          "?? Assets/_Pipeline/publish_gate_approval_service.py",
+          "?? PUBLISH_GATE_INTEGRATION_REVIEW.md",
+          "?? STATUS.md"
+        ]
+      }
+    }
+  },
+  "safety": {
+    "read_only": true,
+    "git_mutations": false,
+    "prompts_sent": false
+  }
+}

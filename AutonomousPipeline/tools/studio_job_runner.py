@@ -41,6 +41,7 @@ if str(_PIPELINE_ROOT) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_ROOT))
 
 from tools.resource_orchestrator import run_orchestrated_job  # noqa: E402
+from tools.studio_contracts import normalize_job_record  # noqa: E402
 from tools.model_registry import extract_model_ids, resolve_model_selection  # noqa: E402
 
 ASSETS_ROOT = Path(r"G:\Games-dev\Assets")
@@ -129,12 +130,13 @@ def _run_guarded_blender(
 
 
 def _save_job(job: dict[str, Any]) -> None:
+    normalized = normalize_job_record(job)
     with _JOBS_LOCK:
-        _JOBS[job["id"]] = job
+        _JOBS[normalized["job_id"]] = normalized
     try:
-        jdir = JOBS_DIR / job["id"]
+        jdir = JOBS_DIR / normalized["job_id"]
         jdir.mkdir(parents=True, exist_ok=True)
-        (jdir / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
+        (jdir / "job.json").write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
 
@@ -152,11 +154,11 @@ def _update_job(job_id: str, **kwargs: Any) -> dict[str, Any]:
 def get_job(job_id: str) -> dict[str, Any] | None:
     with _JOBS_LOCK:
         if job_id in _JOBS:
-            return dict(_JOBS[job_id])
+            return normalize_job_record(_JOBS[job_id])
     jf = JOBS_DIR / job_id / "job.json"
     if jf.is_file():
         try:
-            return json.loads(jf.read_text(encoding="utf-8"))
+            return normalize_job_record(json.loads(jf.read_text(encoding="utf-8")))
         except Exception:
             pass
     return None
@@ -164,7 +166,7 @@ def get_job(job_id: str) -> dict[str, Any] | None:
 
 def list_recent_jobs(limit: int = 15) -> list[dict[str, Any]]:
     with _JOBS_LOCK:
-        jobs = list(_JOBS.values())
+        jobs = [normalize_job_record(job) for job in _JOBS.values()]
     jobs.sort(key=lambda x: x.get("created_at", 0), reverse=True)
     return jobs[:limit]
 
@@ -455,6 +457,7 @@ def start_mesh_cleanup_smooth_job(asset_id: str) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     job = {
         "id": job_id,
+        "asset_id": asset_id,
         "task_type": "mesh_cleanup",
         "title_ar": "تنظيف وتنعيم المجسم وتوليد UV",
         "status": "running",
@@ -547,6 +550,7 @@ def start_auto_rigify_job(asset_id: str) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     job = {
         "id": job_id,
+        "asset_id": asset_id,
         "task_type": "auto_rigify",
         "title_ar": "إضافة هيكل تلقائي (Rigify)",
         "status": "running",
@@ -654,6 +658,8 @@ def start_batch_queue_job(bucket_id: str, batch_size: int = 3) -> dict[str, Any]
     out_dir.mkdir(parents=True, exist_ok=True)
     job = {
         "id": job_id,
+        "asset_ids": asset_ids,
+        "asset_id": asset_ids[0] if len(asset_ids) == 1 else None,
         "task_type": f"batch_{bucket_id}",
         "title_ar": spec["title_ar"],
         "status": "running",
@@ -1248,6 +1254,7 @@ def start_mesh_optimize_job(asset_id: str = "", mesh_b64: str = "", mesh_name: s
     out_dir.mkdir(parents=True, exist_ok=True)
     job = {
         "id": job_id,
+        "asset_id": asset_id,
         "task_type": "mesh_optimize",
         "title_ar": "تحسين المجسمات",
         "status": "running",
@@ -1537,6 +1544,7 @@ def start_qa_audit_and_fix_job(asset_id: str = "", max_fix: int = 5, image_b64: 
     out_dir.mkdir(parents=True, exist_ok=True)
     job = {
         "id": job_id,
+        "asset_id": asset_id,
         "task_type": "qa_audit_fix",
         "title_ar": "فحص وإصلاح صور المكتبة",
         "status": "running",

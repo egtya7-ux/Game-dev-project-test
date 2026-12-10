@@ -1,0 +1,108 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-01T17:01:32.325078+00:00",
+  "source": "knowledge.db",
+  "dest_root": "G:\\Games-dev\\Assets",
+  "operations": [
+    {
+      "id": "op_0001_f0de3e",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\04_Combat_Weapons\\cannon_hit_ship_short.ogg",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\cannon_hit_ship_short.ogg",
+      "category": "Premiere Pro - Sound Design/General",
+      "confidence": 20,
+      "reason": "[keyword_low] keyword_low:\"cannon_hit_ship_short\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0002_251466",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\02_Ambience_Environments\\amb_waterdrip_1.flac",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\amb_waterdrip_1.flac",
+      "category": "unknown/General",
+      "confidence": 0,
+      "reason": "[]",
+      "enabled": true
+    },
+    {
+      "id": "op_0003_62a310",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\01_2D_Assets\\03_Items_Icons\\Consumables_Loot\\Currency_Loot_Vector_Icons",
+      "dest_path": "G:\\Games-dev\\Assets\\Vectors & SVG\\General\\Currency_Loot_Vector_Icons",
+      "category": "Vectors & SVG/General",
+      "confidence": 65,
+      "reason": "[composition] composition:49 vectors (33%)",
+      "enabled": true
+    },
+    {
+      "id": "op_0004_4b3388",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\02_Ambience_Environments\\horror ambient.wav",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\horror ambient.wav",
+      "category": "Halloween/General",
+      "confidence": 62,
+      "reason": "[keyword_low] keyword_low:\"horror ambient\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0005_22525d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\99_General_SFX_Packs\\fire.wav",
+      "dest_path": "G:\\Games-dev\\Assets\\Fire & Fireworks\\General\\fire\\fire.wav",
+      "category": "Fire & Fireworks/General",
+      "confidence": 100,
+      "reason": "[keyword] keyword:\"fire\"→Fire & Fireworks",
+      "enabled": true
+    },
+    {
+      "id": "op_0006_870875",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\99_General_SFX_Packs\\lose sound 2 - 1_0.wav",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\lose sound 2 - 1_0.wav",
+      "category": "Music/General",
+      "confidence": 60,
+      "reason": "[keyword_low] keyword_low:\"lose sound 2 - 1_0\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0007_e6f83c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Fantasy_Ruins_Pack",
+      "dest_path": "G:\\Games-dev\\Assets\\Stock Photos - General\\General\\Fantasy_Ruins_Pack",
+      "category": "Stock Photos - General/General",
+      "confidence": 65,
+      "reason": "[composition] composition:12 images (92%)",
+      "enabled": true
+    },
+    {
+      "id": "op_0008_e0914b",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\willow_basket_handle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\_Review\\willow_basket_handle.blend",
+      "category": "unknown/General",
+      "confidence": 0,
+      "reason": "[]",
+      "enabled": true
+    },
+    {
+      "id": "op_0009_b9072b",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\mossy_rock_env_pack",
+      "dest_path": "G:\\Games-dev\\Assets\\Stock Photos - General\\General\\mossy_rock_env_pack",
+      "category": "Stock Photos - General/General",
+      "confidence": 65,
+      "reason": "[composition] composition:27 images (96%)",
+      "enabled": true
+    },
+    {
+      "id": "op_0010_1650d6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\05_Magic_SciFi_SFX\\Music_And_Sounds_For_Cyberpunk_Game_Pack_1",
+      "dest_path": "G:\\Games-dev\\Assets\\Futuristic & Sci-Fi\\General\\Music_And_Sounds_For_Cyberpunk_Game_Pack_1",
+      "category": "Futuristic & Sci-Fi/General",
+      "confidence": 68,
+      "reason": "[keyword] keyword:\"Music_And_Sounds_For_Cyberpunk_Game_Pack_1\"→Futuristic & Sci-Fi",
+      "enabled": true
+    }
+  ]
+}

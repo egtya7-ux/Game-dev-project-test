@@ -138,7 +138,7 @@ def _pid_alive(pid: int) -> bool:
 def _proc_running(match: str) -> bool:
     ps = (
         "Get-CimInstance Win32_Process | "
-        f"Where-Object {{ $_.CommandLine -like '*{match}*' }} | "
+        f"Where-Object {{ $_.Name -notin @('powershell.exe','pwsh.exe') -and $_.CommandLine -like '*{match}*' }} | "
         "Select-Object -First 1 -ExpandProperty ProcessId"
     )
     try:
@@ -227,7 +227,8 @@ def ensure_txtai_search_service() -> dict[str, object]:
     pid = _spawn_silent([py_txtai, str(PROJECT_ROOT / "tools" / "txtai_search_service.py")], PROJECT_ROOT, env=env)
     _record_owned_pid("txtai_search", pid)
     _log(f"Started Persistent CPU txtai Search Service (8789) PID={pid}")
-    ready = _wait_ready("http://127.0.0.1:8789/health", timeout_sec=20.0)
+    # CPU model cold-start on this machine can take about 25 seconds.
+    ready = _wait_ready("http://127.0.0.1:8789/health", timeout_sec=35.0)
     _log(f"Persistent txtai Search Service readiness: {ready}")
     return {"started": True, "already_running": False, "pid": pid, "ready": ready, "device": "cpu"}
 

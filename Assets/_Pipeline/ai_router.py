@@ -29,6 +29,11 @@ if str(PIPE) not in sys.path:
 import studio_core
 from studio_ai_cache import StudioAICache
 
+_AUTO_ROOT = PIPE.parents[1] / "AutonomousPipeline"
+if str(_AUTO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_AUTO_ROOT))
+from tools.routing_policy import classify_http_error, parse_retry_after, redact_secrets
+
 OLLAMA_BASE = "http://127.0.0.1:11434"
 CLOUD_CATALOG_PATH = PIPE / "hermes_cloud_catalog.json"
 GEMINI_KEY_FILE = PIPE / ".gemini_key"
@@ -219,6 +224,7 @@ class CloudProviderPool:
         self.catalog = json.loads(CLOUD_CATALOG_PATH.read_text(encoding="utf-8")) if CLOUD_CATALOG_PATH.exists() else {"providers": {}}
         self.keys = load_hermes_env_keys()
         self.last_used: dict[str, float] = {}
+        self.cooldown_until: dict[str, float] = {}
         self.cursor = 0
 
     def available_providers(self) -> list[dict]:
@@ -298,6 +304,8 @@ class CloudProviderPool:
                 cand = avail[(self.cursor + offset) % len(avail)]
                 if cand["name"] in tried:
                     continue
+                if self.cooldown_until.get(cand["name"], 0.0) > now:
+                    continue
                 if preferred_provider and cand["name"] == preferred_provider:
                     chosen = cand
                     break
@@ -306,7 +314,7 @@ class CloudProviderPool:
                     self.cursor = (self.cursor + offset + 1) % len(avail)
                     break
             if chosen is None:
-                rem = [c for c in avail if c["name"] not in tried]
+                rem = [c for c in avail if c["name"] not in tried and self.cooldown_until.get(c["name"], 0.0) <= now]
                 if not rem:
                     break
                 chosen = rem[0]
@@ -346,7 +354,17 @@ class CloudProviderPool:
                 txt = res["choices"][0]["message"]["content"]
                 return {"ok": True, "provider": chosen["name"], "model": model_id, "content": txt, "parsed_json": extract_json_payload(txt) if json_mode else None}
             except Exception as e:
-                errors.append(f"{chosen['name']}({model_id}):{e}")
+                status_code = getattr(e, "code", None)
+                headers = getattr(e, "headers", None)
+                policy = classify_http_error(status_code, headers=headers, exc=e, default_cooldown=CLOUD_COOLDOWN_SEC)
+                error_text = redact_secrets(str(e), max_len=240)
+                errors.append(f"{chosen['name']}({model_id})[{policy['error_class']}]:{error_text}")
+                if policy.get("retry_after") is not None:
+                    self.cooldown_until[chosen["name"]] = time.time() + float(policy["retry_after"])
+                elif policy.get("trip_circuit_immediately"):
+                    self.cooldown_until[chosen["name"]] = time.time() + 600.0
+                if not policy.get("allow_fallback", False):
+                    break
                 continue
 
         return {"ok": False, "provider": "exhausted", "model": "none", "error": " | ".join(errors)}
@@ -401,18 +419,19 @@ class HybridAIRouter:
         if force_route == "cloud":
             use_local = False
             route_reason = "forced_cloud"
-        elif force_route == "local":
-            use_local = True
-            route_reason = "forced_local"
-        elif gpu_busy:
-            use_local = False
-            route_reason = f"gpu_busy:{gpu_msg}"
-        elif free_ram < MIN_FREE_RAM_GB:
-            use_local = False
-            route_reason = f"low_ram:{free_ram}GB"
-        elif not ollama_up:
-            use_local = False
-            route_reason = "ollama_offline"
+        else:
+            # Explicit local affinity must never bypass shared GPU/RAM/service gates.
+            if gpu_busy:
+                use_local = False
+                route_reason = f"gpu_busy:{gpu_msg}"
+            elif free_ram < MIN_FREE_RAM_GB:
+                use_local = False
+                route_reason = f"low_ram:{free_ram}GB"
+            elif not ollama_up:
+                use_local = False
+                route_reason = "ollama_offline"
+            elif force_route == "local":
+                route_reason = "forced_local"
 
         # 3. Execute Local Ollama (only if model is actually registered in ollama list)
         if use_local:
@@ -466,6 +485,24 @@ class HybridAIRouter:
                 return res_obj
             except Exception as e:
                 route_reason = f"local_error:{e}"
+
+        # An explicit local route is an affinity constraint, not a preference.
+        # Never send the request to a cloud provider when local execution is unavailable.
+        if force_route == "local":
+            error = "FORCED_LOCAL_MODEL_UNAVAILABLE" if "local_model_not_registered" in route_reason else "FORCED_LOCAL_ROUTE_FAILED"
+            studio_core.record_audit_event(
+                "ai_router", started_at, "FAILED", f"route=local, reason={route_reason}", False,
+                {"latency_sec": round(time.perf_counter() - t0, 3)},
+            )
+            return {
+                "ok": False,
+                "route_used": "local",
+                "route_reason": route_reason,
+                "provider": "ollama",
+                "model": LOCAL_TASK_MODELS.get(task, LOCAL_TASK_MODELS["general_chat"]),
+                "error": error,
+                "latency_sec": round(time.perf_counter() - t0, 3),
+            }
 
         # 4. Execute Cloud Fallback
         cloud_res = self.cloud.call_cloud(prompt, task=task, images=images, json_mode=bool(json_mode or json_schema), timeout_sec=timeout_sec)

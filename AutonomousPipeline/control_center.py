@@ -219,7 +219,7 @@ DISPATCH_JOBS: dict[str, dict[str, Any]] = {
         "updated_at": None,
     },
     "siglip2_batch": {
-        "label": "تصنيف 3D بالرؤية الذكية (SigLIP 2 CUDA)",
+        "label": "تصنيف أصول 3D بالرؤية الذكية (SigLIP 2)",
         "agent": "semantic_classifier",
         "status": "idle",
         "total": 100,
@@ -231,7 +231,7 @@ DISPATCH_JOBS: dict[str, dict[str, Any]] = {
         "updated_at": None,
     },
     "clap_batch": {
-        "label": "تصنيف الصوتيات بالمعنى (CLAP CUDA)",
+        "label": "تصنيف الصوتيات بالمعنى (LAION CLAP)",
         "agent": "semantic_classifier",
         "status": "idle",
         "total": 50,
@@ -360,6 +360,35 @@ def _find_pids(substring: str) -> list[int]:
         return [int(x.strip()) for x in out.splitlines() if x.strip().isdigit()]
     except Exception:
         return []
+
+
+def _find_service_pids_snapshot() -> dict[str, list[int]]:
+    """Enumerate Windows processes once, then match every service in memory."""
+    result = {key: [] for key in SERVICES}
+    ps_cmd = "Get-CimInstance Win32_Process | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"
+    try:
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps_cmd], text=True,
+            timeout=4, creationflags=_NO_WINDOW,
+        )
+        rows = json.loads(out) if out.strip() else []
+        if isinstance(rows, dict):
+            rows = [rows]
+        for key, svc in SERVICES.items():
+            if not svc.get("controllable"):
+                continue
+            pattern = str(svc.get("match") or "").casefold()
+            if not pattern:
+                continue
+            result[key] = [
+                int(row["ProcessId"]) for row in rows
+                if row.get("ProcessId") is not None
+                and (pattern in str(row.get("CommandLine") or "").casefold()
+                     or pattern in str(row.get("Name") or "").casefold())
+            ]
+    except Exception:
+        return result
+    return result
 
 
 def _load_control_center_ownership() -> dict[str, dict[str, Any]]:
@@ -1865,6 +1894,43 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _send_job_json(self, result: dict[str, Any], body: dict[str, Any], operation: str) -> None:
+        """Persist caller/asset correlation on the existing job record immediately after dispatch."""
+        if isinstance(result, dict) and result.get("id"):
+            try:
+                import uuid
+                from tools.studio_job_runner import _update_job
+                supplied = body.get("asset_context") if isinstance(body.get("asset_context"), dict) else {}
+                asset_id = str(body.get("asset_id") or supplied.get("asset_id") or result.get("asset_id") or "").strip()
+                asset_ids = body.get("asset_ids") or result.get("asset_ids") or []
+                source_page = str(body.get("source_page") or supplied.get("source_page") or "command_center")
+                correlation_id = str(body.get("correlation_id") or supplied.get("correlation_id") or uuid.uuid4().hex)
+                dry_run = bool(body.get("dry_run", supplied.get("dry_run", False)))
+                approval_state = str(body.get("approval_state") or supplied.get("approval_state") or (
+                    "pending" if asset_id and result.get("status") in {"awaiting_approval", "staged"} else "not_required"
+                ))
+                context = {
+                    "asset_id": asset_id or None,
+                    "asset_ids": asset_ids if isinstance(asset_ids, list) else [],
+                    "source_page": source_page,
+                    "operation": str(body.get("operation") or operation),
+                    "correlation_id": correlation_id,
+                    "dry_run": dry_run,
+                    "approval_state": approval_state,
+                }
+                if asset_id:
+                    from tools.studio_contracts import build_asset_context
+                    context["asset_context"] = build_asset_context(
+                        asset_id, name=str(supplied.get("asset_name") or body.get("asset_name") or ""),
+                        source_page=source_page, operation=context["operation"],
+                        correlation_id=correlation_id, dry_run=dry_run, approval_state=approval_state,
+                    )
+                _update_job(str(result["id"]), **context)
+                result.update(context)
+            except Exception as exc:
+                result["context_persist_warning"] = str(exc)
+        self._send_json(result)
+
     def _get_services_live(self) -> dict[str, Any]:
         import socket
         from tools.resource_orchestrator import sample_live_resources
@@ -1924,13 +1990,40 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif path == "/api/studio/services-live":
             self._send_json(self._get_services_live())
+        elif path == "/api/intake/manifests":
+            from tools.asset_intake_workflow import list_manifests
+            intake_root = PIPE_DIR / "asset_intake_workflow" / "manifests"
+            decisions = PIPE_DIR / "asset_intake_workflow" / "review_decisions.jsonl"
+            self._send_json(list_manifests(intake_root, decisions))
+        elif path == "/api/intake/review":
+            from tools.asset_intake_workflow import get_review_queue, IntakeWorkflowError
+            intake_root = PIPE_DIR / "asset_intake_workflow" / "manifests"
+            decisions = PIPE_DIR / "asset_intake_workflow" / "review_decisions.jsonl"
+            try:
+                self._send_json(get_review_queue(
+                    qs.get("manifest", [""])[0], intake_root, decisions,
+                    limit=int(qs.get("limit", ["500"])[0]),
+                    status=qs.get("status", ["all"])[0],
+                ))
+            except (IntakeWorkflowError, ValueError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
         elif path == "/api/models/catalog":
             from tools.studio_repair_engine import get_model_catalog
             self._send_json(get_model_catalog())
         elif path == "/api/repair/inspect":
             from tools.studio_repair_engine import smart_inspect_asset
+            from tools.studio_contracts import build_asset_context
             aid = qs.get("asset_id", [""])[0]
-            self._send_json(smart_inspect_asset(aid))
+            result = smart_inspect_asset(aid)
+            if result.get("ok") and aid:
+                result["asset_context"] = build_asset_context(
+                    aid, name=result.get("name", ""),
+                    source_page=qs.get("source_page", ["command_center"])[0],
+                    operation="smart_inspect",
+                    correlation_id=qs.get("correlation_id", [None])[0],
+                    dry_run=True,
+                )
+            self._send_json(result)
         elif path == "/api/repair/inventory":
             from tools.studio_job_runner import get_repair_inventory
             q = qs.get("q", [""])[0]
@@ -2056,7 +2149,59 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
-        if path.startswith("/api/svc/start/"):
+        if path == "/api/intake/scan":
+            from asset_intake.cli import run_intake
+            import uuid
+            body = self._read_json_body()
+            source_raw = str(body.get("source_dir") or "").strip()
+            if not source_raw:
+                self._send_json({"ok": False, "error": "source_dir is required"}, 400)
+                return
+            source = Path(source_raw).expanduser().resolve()
+            if not source.is_dir():
+                self._send_json({"ok": False, "error": "source_dir must be an existing directory"}, 400)
+                return
+            intake_root = PIPE_DIR / "asset_intake_workflow" / "manifests"
+            intake_root.mkdir(parents=True, exist_ok=True)
+            output = intake_root / ("intake_" + uuid.uuid4().hex + ".json")
+            try:
+                max_files = int(body.get("max_files") or 50000)
+                if max_files < 1 or max_files > 50000:
+                    raise ValueError("max_files must be between 1 and 50000")
+                manifest = run_intake(
+                    source_dir=source, output_path=output,
+                    knowledge_db=KNOWLEDGE_DB if KNOWLEDGE_DB.is_file() else None,
+                    max_files=max_files, follow_symlinks=False, verbose=False,
+                )
+                self._send_json({"ok": True, "manifest": output.name,
+                    "source_root": str(source), "summary": manifest.to_dict().get("summary", {}),
+                    "cross_library_check": manifest.cross_library_check,
+                    "read_only_sources": True, "database_writes": False})
+            except (ValueError, OSError) as exc:
+                output.unlink(missing_ok=True)
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path == "/api/intake/review/decision":
+            from tools.asset_intake_workflow import record_review_decision, IntakeWorkflowError
+            body = self._read_json_body()
+            intake_root = PIPE_DIR / "asset_intake_workflow" / "manifests"
+            decisions = PIPE_DIR / "asset_intake_workflow" / "review_decisions.jsonl"
+            try:
+                self._send_json(record_review_decision(
+                    str(body.get("manifest") or ""), str(body.get("asset_key") or ""),
+                    str(body.get("decision") or ""), intake_root, decisions,
+                    reason=str(body.get("reason") or ""), reviewer="local_operator"))
+            except (IntakeWorkflowError, ValueError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path == "/api/intake/review/fileorganizer-dry-run":
+            from tools.asset_intake_workflow import build_fileorganizer_dry_run, IntakeWorkflowError
+            body = self._read_json_body()
+            intake_root = PIPE_DIR / "asset_intake_workflow" / "manifests"
+            decisions = PIPE_DIR / "asset_intake_workflow" / "review_decisions.jsonl"
+            try:
+                self._send_json(build_fileorganizer_dry_run(str(body.get("manifest") or ""), intake_root, decisions))
+            except (IntakeWorkflowError, ValueError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path.startswith("/api/svc/start/"):
             from start_all_services import start_service_by_id
             sid = path.split("/api/svc/start/", 1)[1]
             self._send_json(start_service_by_id(sid))
@@ -2075,21 +2220,21 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/jobs/mesh-cleanup":
             from tools.studio_job_runner import start_mesh_operation_job
             body = self._read_json_body()
-            self._send_json(start_mesh_operation_job(
+            self._send_job_json(start_mesh_operation_job(
                 asset_id=str(body.get("asset_id") or ""),
                 model_id=str(body.get("model_id") or ""),
-            ))
+            ), body, "mesh_cleanup")
         elif path == "/api/jobs/auto-rigify":
             from tools.studio_job_runner import start_auto_rigify_job
             body = self._read_json_body()
-            self._send_json(start_auto_rigify_job(asset_id=str(body.get("asset_id") or "")))
+            self._send_job_json(start_auto_rigify_job(asset_id=str(body.get("asset_id") or "")), body, "auto_rigify")
         elif path == "/api/jobs/run-queue-batch":
             from tools.studio_job_runner import start_batch_queue_job
             body = self._read_json_body()
-            self._send_json(start_batch_queue_job(
+            self._send_job_json(start_batch_queue_job(
                 bucket_id=str(body.get("bucket_id") or ""),
                 batch_size=int(body.get("batch_size") or 3),
-            ))
+            ), body, "batch_queue")
         elif path == "/api/jobs/image-gen":
             from tools.studio_job_runner import start_image_gen_job
             body = self._read_json_body()

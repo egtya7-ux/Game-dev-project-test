@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ec523c6c-50fb-4020-ba0a-a9e7fbabc618",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "G:\\Games-dev\\.archify\\architecture-gamesdev-studio-20261203\\candidate.json",
+  "output": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+  "specification": {
+    "sha256": "490323eb6f584c7e89f2c31d23f830b412fcc6723e1b504e0285fecd345b0773",
+    "bytes": 5817
+  },
+  "artifact": {
+    "sha256": "e002a55f3c330af7df3b0b1ae3c5fdec8cbf82f5a5d10e0c7ad13dd4fcf987f4",
+    "bytes": 958514
+  }
+}

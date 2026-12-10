@@ -1,0 +1,1008 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-01T17:17:40.015011+00:00",
+  "source": "loose_category_models",
+  "dest_root": "G:\\Games-dev\\Assets",
+  "operations": [
+    {
+      "id": "op_0001_cbb518",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\01_2D_Assets\\05_UI_GUI\\Lowpoly_Apocalyptic_Buildings_By_Majadroid\\Apocalyptic Scene.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\_Review_Unsorted\\Apocalyptic Scene\\Apocalyptic Scene.blend",
+      "category": "02_3D_Assets/_Review_Unsorted",
+      "confidence": 40,
+      "reason": "[track_corrected_by_extension/keyword_low] keyword_low:\"Apocalyptic Scene\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0002_b9d1db",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\01_2D_Assets\\06_VFX_Particles\\goldbullets.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\_Review_Unsorted\\goldbullets\\goldbullets.blend",
+      "category": "02_3D_Assets/_Review_Unsorted",
+      "confidence": 0,
+      "reason": "[track_corrected_by_extension/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0003_9fb030",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\buildings_pack2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\buildings_pack2\\buildings_pack2.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"buildings_pack2\"→Architecture & Construction",
+      "enabled": true
+    },
+    {
+      "id": "op_0004_712960",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi2..blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi2\\Medi2..blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0005_b0e0ff",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi3..blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi3\\Medi3..blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0006_3f1a64",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi4..blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi4\\Medi4..blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0007_b7a4a6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\medievalshackwood.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\medievalshackwood\\medievalshackwood.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0008_16b562",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\grass.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\grass\\grass.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"grass\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0009_2fe104",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\LowPolyNatureProject - EA04 Tiny Forest_free.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\LowPolyNatureProject - EA04 Tiny Forest_free\\LowPolyNatureProject - EA04 Tiny Forest_free.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"LowPolyNatureProject - EA04 Tiny Forest_free\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0010_45a6fa",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Astec Cup.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Astec Cup\\Astec Cup.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0011_09447c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Bedroom.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Bedroom\\Bedroom.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0012_994067",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Table_and_Bench.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Table_and_Bench\\Table_and_Bench.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Table_and_Bench\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0013_16aa7f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\table_medieval_trestle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\table_medieval_trestle\\table_medieval_trestle.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"table_medieval_trestle\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0014_0cb5d0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alchemy.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alchemy\\alchemy.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0015_c8d41f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alex.2.5.2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alex.2.5.2\\alex.2.5.2.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0016_f550d1",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\anchor.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\anchor\\anchor.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0017_8629e5",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\anchor_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\anchor_OrigRelinked\\anchor_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0018_27cf16",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\anvil.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\anvil\\anvil.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0019_578b09",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\archer_version_3.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\archer_version_3\\archer_version_3.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0020_802947",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Bancroft.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Bancroft\\Bancroft.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0021_d697bb",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\beast.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\beast\\beast.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0022_8b3e95",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\bench2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\bench2\\bench2.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0023_6c427f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\bertex01.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\bertex01\\bertex01.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0024_517047",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\billiards_0.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\billiards_0\\billiards_0.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"billiards_0\"→Billiards & Pool",
+      "enabled": true
+    },
+    {
+      "id": "op_0025_05a538",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\cat_news.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\cat_news\\cat_news.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"cat_news\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0026_c354d8",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\cementery_gate.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\cementery_gate\\cementery_gate.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0027_175ccd",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\colt_1849.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\colt_1849\\colt_1849.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0028_a17249",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\colt_1911.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\colt_1911\\colt_1911.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0029_c9afb9",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\colt_1911_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\colt_1911_OrigRelinked\\colt_1911_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0030_621d0f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\construction Barrier.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\construction Barrier\\construction Barrier.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"construction Barrier\"→Architecture & Construction",
+      "enabled": true
+    },
+    {
+      "id": "op_0031_3d40cb",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\cow_up.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\cow_up\\cow_up.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0032_35058f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\crate.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\crate\\crate.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0033_c61fb4",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\deer1.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\deer1\\deer1.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0034_1fbdd3",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\demon_statue3.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\demon_statue3\\demon_statue3.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0035_dd3870",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\detectivespecial46.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\detectivespecial46\\detectivespecial46.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0036_dc8cd7",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Diving_Helmet.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Diving_Helmet\\Diving_Helmet.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Diving_Helmet\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0037_ca2c58",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Diving_Helmet_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Diving_Helmet_OrigRelinked\\Diving_Helmet_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Diving_Helmet_OrigRelinked\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0038_d174c1",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\doe.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\doe\\doe.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0039_253ba1",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\dog_up.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\dog_up\\dog_up.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"dog_up\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0040_eeba7c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\dog_up_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\dog_up_OrigRelinked\\dog_up_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"dog_up_OrigRelinked\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0041_763e0e",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\drumkit.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\drumkit\\drumkit.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0042_f03be2",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\drumkit_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\drumkit_OrigRelinked\\drumkit_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0043_663462",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\emaceart_lowpoly_meadow_pack.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\emaceart_lowpoly_meadow_pack\\emaceart_lowpoly_meadow_pack.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"emaceart_lowpoly_meadow_pack\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0044_977ed6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\facade_maison3_0.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\facade_maison3_0\\facade_maison3_0.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0045_c736ec",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face04_277.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face04_277\\face04_277.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0046_1d09d9",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face04_277_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face04_277_OrigRelinked\\face04_277_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0047_bdd7a6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face_update.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face_update\\face_update.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0048_c56023",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face_update_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\face_update_OrigRelinked\\face_update_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0049_8090ba",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\female_body_sculpting_04d.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\female_body_sculpting_04d\\female_body_sculpting_04d.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"female_body_sculpting_04d\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0050_72b9ee",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\fence1.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\fence1\\fence1.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0051_407093",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\fencemetal.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\fencemetal\\fencemetal.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0052_f1a502",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\figura_humana.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\figura_humana\\figura_humana.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0053_a5771d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\free_epicmobile_woxelworld_scene_279.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\free_epicmobile_woxelworld_scene_279\\free_epicmobile_woxelworld_scene_279.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"free_epicmobile_woxelworld_scene_279\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0054_4f5e7c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\free_epicmobile_woxelworld_scene_292.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\free_epicmobile_woxelworld_scene_292\\free_epicmobile_woxelworld_scene_292.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"free_epicmobile_woxelworld_scene_292\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0055_4c5650",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\homen_base.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\homen_base\\homen_base.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0056_22dfda",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\homen_base_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\homen_base_OrigRelinked\\homen_base_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0057_cba83a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\horse.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\horse\\horse.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"horse\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0058_4da33f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\human_1.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\human_1\\human_1.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0059_558e3d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\hydrant.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\hydrant\\hydrant.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0060_9bf338",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\hydrant_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\hydrant_OrigRelinked\\hydrant_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0061_20fe0a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\items.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\items\\items.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0062_b056b5",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\items_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\items_OrigRelinked\\items_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0063_c90d1f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\kar98k.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\kar98k\\kar98k.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0064_ee58c1",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\karambit.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\karambit\\karambit.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0065_bba090",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\knight_statue_lying.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\knight_statue_lying\\knight_statue_lying.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0066_121b3d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ladder.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ladder\\ladder.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0067_ba0ac1",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\level.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\level\\level.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0068_77819d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\level_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\level_OrigRelinked\\level_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0069_167b99",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\locker.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\locker\\locker.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0070_228152",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\loot_chest_ani.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\loot_chest_ani\\loot_chest_ani.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0071_84ee8d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\low_poly_update_01.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\low_poly_update_01\\low_poly_update_01.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0072_e9d9e8",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\low_poly_update_02.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\low_poly_update_02\\low_poly_update_02.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0073_a90ef0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\m16.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\m16\\m16.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0074_c44ab6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\magnum_44.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\magnum_44\\magnum_44.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0075_46e926",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\magnum_44_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\magnum_44_OrigRelinked\\magnum_44_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0076_d523ff",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mailboxusps2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mailboxusps2\\mailboxusps2.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0077_33d23d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mailboxusps2_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mailboxusps2_OrigRelinked\\mailboxusps2_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0078_428d94",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mauser_c96.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mauser_c96\\mauser_c96.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0079_11ced0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mode.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mode\\mode.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"mode\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0080_8e18b0",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mode2.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mode2\\mode2.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0081_3ab892",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\modules_all.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\modules_all\\modules_all.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"modules_all\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0082_8119c6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mudeater.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mudeater\\mudeater.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0083_d66db4",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mulher_update3.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\mulher_update3\\mulher_update3.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0084_62ebfe",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\picketfence_0.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\picketfence_0\\picketfence_0.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0085_60f9f2",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Prichal.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Prichal\\Prichal.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0086_d8767d",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\rabbit.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\rabbit\\rabbit.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0087_c68797",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\riesenrad.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\riesenrad\\riesenrad.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0088_8cd671",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\rpg7.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\rpg7\\rpg7.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0089_961716",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Rudy.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Rudy\\Rudy.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0090_3fb348",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Rudy_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\Rudy_OrigRelinked\\Rudy_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0091_79a0f6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ruins entrance.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ruins entrance\\ruins entrance.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"ruins entrance\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0092_34059a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ruins entrance_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\ruins entrance_OrigRelinked\\ruins entrance_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"ruins entrance_OrigRelinked\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0093_16fbc3",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\sapato4.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\sapato4\\sapato4.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0094_d6ef4f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\screwdrivers19.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\screwdrivers19\\screwdrivers19.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0095_83ea7c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\simetria_face4_paint.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\simetria_face4_paint\\simetria_face4_paint.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"simetria_face4_paint\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0096_2b5c29",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\skeleton_knight.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\skeleton_knight\\skeleton_knight.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0097_080e81",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\sleigh bells 3d.obj",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\sleigh bells 3d\\sleigh bells 3d.obj",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"sleigh bells 3d\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0098_27f0df",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\sleigh bells 3d_OrigRelinked.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\sleigh bells 3d_OrigRelinked\\sleigh bells 3d_OrigRelinked.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"sleigh bells 3d_OrigRelinked\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0099_dcd193",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\source_code.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\source_code\\source_code.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0100_371d81",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\starforearmoga.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\starforearmoga\\starforearmoga.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    }
+  ]
+}

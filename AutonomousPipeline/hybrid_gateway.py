@@ -31,6 +31,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from tools.agent_model_runtime import parse_model_reference
+from tools.routing_policy import classify_http_error, BudgetGuard
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 PIPE_DIR = Path(r"G:\Games-dev\Assets\_Pipeline")
@@ -73,6 +74,9 @@ class HybridRouteController:
         self._dedup_cache: dict[str, tuple[float, int, bytes, str]] = {}
         self._inflight: dict[str, dict[str, Any]] = {}
         self._rr_index = 0
+        self._model_circuit_open_until: dict[tuple[str, str], float] = {}
+        self._model_consec_failures: dict[tuple[str, str], int] = {}
+        self.budget = BudgetGuard()
 
         keys = _load_extra_cloud_keys()
         or_key = os.getenv("OPENROUTER_API_KEY") or keys.get("OPENROUTER_API_KEY", "")
@@ -144,6 +148,28 @@ class HybridRouteController:
             self._consec_failures[name] = cnt
             if cnt >= 2:
                 self._circuit_open_until[name] = time.time() + self.circuit_breaker_seconds
+
+    def is_model_circuit_open(self, upstream_name: str, model: str) -> bool:
+        with self._lock:
+            return time.time() < self._model_circuit_open_until.get((upstream_name, model), 0.0)
+
+    def record_model_success(self, upstream_name: str, model: str) -> None:
+        with self._lock:
+            self._model_consec_failures[(upstream_name, model)] = 0
+            self._model_circuit_open_until.pop((upstream_name, model), None)
+
+    def record_model_failure(self, upstream_name: str, model: str, policy: dict[str, Any]) -> None:
+        with self._lock:
+            key = (upstream_name, model)
+            if policy.get("trip_circuit_immediately"):
+                self._model_circuit_open_until[key] = time.time() + self.circuit_breaker_seconds
+            elif policy.get("retry_after") is not None:
+                self._model_circuit_open_until[key] = time.time() + float(policy["retry_after"])
+            else:
+                cnt = self._model_consec_failures.get(key, 0) + 1
+                self._model_consec_failures[key] = cnt
+                if cnt >= 2:
+                    self._model_circuit_open_until[key] = time.time() + self.circuit_breaker_seconds
 
     def pick_upstream(self, has_tools: bool = False, gpu_locked: bool | None = None) -> dict[str, Any] | None:
         """Return the first eligible upstream, or None when every route is blocked."""
@@ -273,8 +299,21 @@ class HybridRouteController:
                 }
                 return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
             candidates = candidates[:1]
+            candidate_model = pinned["model_id"]
         else:
             candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
+            candidate_model = requested_model
+
+        # Budget gate: refuse cloud calls when the spending ceiling is reached so
+        # local-only routing remains available instead of silently failing open.
+        ok_budget, budget_snap = self.budget.check_budget()
+        if not ok_budget:
+            error = {
+                "error": "BUDGET_EXCEEDED",
+                "detail": "Cloud request/token ceiling reached; local-only routing remains available.",
+                "budget": budget_snap,
+            }
+            return 429, json.dumps(error, ensure_ascii=False).encode("utf-8"), "budget"
 
         raw_body = json.dumps(forwarded_payload, ensure_ascii=False).encode("utf-8")
         if not candidates:
@@ -287,9 +326,14 @@ class HybridRouteController:
         last_code = 502
         last_body = json.dumps({"error": "ALL_UPSTREAMS_FAILED"}).encode("utf-8")
         last_name = "none"
+        any_attempted = False
 
         for upstream in candidates:
             last_name = upstream["name"]
+            if self.is_model_circuit_open(upstream["name"], candidate_model):
+                # Per-model circuit open: skip this upstream without consuming it.
+                continue
+            any_attempted = True
             target_url = upstream["base_url"].rstrip("/") + "/chat/completions"
             req = urllib.request.Request(
                 target_url,
@@ -301,6 +345,9 @@ class HybridRouteController:
                 },
             )
             t0 = time.time()
+            status_code: int | None = None
+            headers: Any = None
+            exc: BaseException | None = None
             try:
                 if request_fn is not None:
                     code, resp_bytes = request_fn(upstream, forwarded_payload, timeout_sec)
@@ -310,25 +357,43 @@ class HybridRouteController:
                         code = resp.status
                 if 200 <= code < 300:
                     self.record_success(upstream["name"])
+                    self.record_model_success(upstream["name"], candidate_model)
+                    self.budget.record_usage()
                     _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
                     if dedup_key:
                         self.store_cached_response(dedup_key, code, resp_bytes, upstream["name"])
                     return code, resp_bytes, upstream["name"]
+                status_code = code
                 self.record_failure(upstream["name"])
                 _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
                 last_code, last_body = code, resp_bytes
             except urllib.error.HTTPError as err:
+                status_code = err.code
+                headers = err.headers
+                exc = err
                 err_body = err.read()
                 self.record_failure(upstream["name"])
                 _log_route(upstream["name"], requested_model, err.code, int((time.time() - t0) * 1000))
                 last_code, last_body = err.code, err_body
-                if 400 <= err.code < 500 and err.code != 429:
-                    break  # client error; do not retry across providers
-            except Exception as exc:
+            except Exception as exc_outer:
+                exc = exc_outer
                 self.record_failure(upstream["name"])
                 _log_route(upstream["name"], requested_model, 502, int((time.time() - t0) * 1000))
                 last_code = 502
                 last_body = json.dumps({"error": f"{upstream['name']}: {exc}"}).encode("utf-8")
+
+            # Classify the outcome and apply the per-model circuit policy.
+            policy = classify_http_error(status_code, headers=headers, exc=exc, default_cooldown=self.cooldown_seconds)
+            self.record_model_failure(upstream["name"], candidate_model, policy)
+            if not policy.get("allow_fallback", False):
+                break
+
+        if not any_attempted:
+            error = {
+                "error": "ALL_MODEL_CIRCUITS_OPEN",
+                "detail": "Every eligible upstream is per-model circuit-open for this model.",
+            }
+            return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
 
         return last_code, last_body, last_name
 
@@ -442,6 +507,7 @@ class HybridRouteController:
                 "circuit_breaker_seconds": self.circuit_breaker_seconds,
                 "dedup_cache_size": len(self._dedup_cache),
                 "inflight_count": len(self._inflight),
+                "budget": self.budget.snapshot(),
                 "upstreams": upstreams_out,
             }
 

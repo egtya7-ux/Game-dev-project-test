@@ -31,6 +31,117 @@ from studio_core import (
     GALLERY_STATE_FILE,
 )
 
+# Preview filtering is deliberately applied while building the actual gallery,
+# not only inside the per-asset editor. This prevents stale DB pointers and
+# promo artwork from leaking into the cards users see every day.
+from PIL import Image, ImageFile
+import warnings
+import re
+from qa_contracts import PROMO_AD_PAT, _RAW_TEXTURE_PAT
+
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}
+_PROMO_CONTEXT_PAT = re.compile(
+    r"(unity[_ -]?asset[_ -]?store|unreal[_ -]?marketplace|free[_ -]?download|"
+    r"buy[_ -]?now|limited[_ -]?time|watermark|advertisement|marketing[_ -]?banner|"
+    r"coupon|sponsor|promo|discount|sale[_ -]?banner)", re.I
+)
+_RAW_MAP_PAT = re.compile(
+    r"(^|[_ .-])(normal|nrm|roughness|rough|metallic|metalness|specular|spec|"
+    r"height|displacement|bump|ambient[_ -]?occlusion|ao|opacity|alpha|mask|"
+    r"orm|mra|rma|uv)([_ .-]|$)", re.I
+)
+_PREVIEW_CACHE = {}
+
+def _gallery_preview_check(rel_path: str, track: str, full_check: bool = True) -> tuple[bool, str]:
+    """Validate a stored preview before embedding it in the user-facing gallery."""
+    rel = (rel_path or "").replace("\\", "/").strip()
+    if not rel:
+        return False, "\u0644\u0627 \u062a\u0648\u062c\u062f \u0635\u0648\u0631\u0629 \u0645\u0639\u0627\u064a\u0646\u0629 \u0645\u0633\u062c\u0644\u0629"
+    key = (rel, track or "", full_check)
+    if key in _PREVIEW_CACHE:
+        return _PREVIEW_CACHE[key]
+    root = Path(ROOT).resolve()
+    try:
+        candidate = (root / rel).resolve(strict=True)
+        candidate.relative_to(root)
+        if candidate.is_symlink() or not candidate.is_file():
+            raise ValueError("\u0644\u064a\u0633 \u0645\u0644\u0641 \u0635\u0648\u0631\u0629 \u0639\u0627\u062f\u064a\u064b\u0627 \u062f\u0627\u062e\u0644 \u0627\u0644\u0645\u0643\u062a\u0628\u0629")
+        if candidate.suffix.lower() not in _IMAGE_EXTS:
+            raise ValueError("\u0635\u064a\u063a\u0629 \u0627\u0644\u0635\u0648\u0631\u0629 \u063a\u064a\u0631 \u0645\u062f\u0639\u0648\u0645\u0629")
+        if PROMO_AD_PAT.search(candidate.name) or _PROMO_CONTEXT_PAT.search(str(candidate)):
+            raise ValueError("\u062a\u0645 \u0631\u0641\u0636 \u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0629: \u064a\u0628\u062f\u0648 \u0623\u0646 \u0627\u0644\u0645\u0644\u0641 \u0635\u0648\u0631\u0629 \u062f\u0639\u0627\u0626\u064a\u0629 \u0623\u0648 \u062a\u0633\u0648\u064a\u0642\u064a\u0629")
+        if (track or "") not in {"PBR_TEXTURE", "2D_ASSET", "AUDIO", "ANIMATION"} and _RAW_MAP_PAT.search(candidate.stem):
+            raise ValueError("\u0647\u0630\u0647 \u062e\u0631\u064a\u0637\u0629 \u062e\u0627\u0645\u0629 \u0648\u0644\u064a\u0633\u062a \u0635\u0648\u0631\u0629 \u0639\u0631\u0636 \u0644\u0644\u0645\u062c\u0633\u0645")
+        if candidate.stat().st_size < 1800:
+            raise ValueError("\u0627\u0644\u0635\u0648\u0631\u0629 \u0635\u063a\u064a\u0631\u0629 \u0623\u0648 \u0641\u0627\u0631\u063a\u0629")
+        if full_check:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(candidate) as im:
+                    width, height = im.size
+                    if width < 120 or height < 120:
+                        raise ValueError("\u0623\u0628\u0639\u0627\u062f \u0627\u0644\u0635\u0648\u0631\u0629 \u0623\u0635\u063a\u0631 \u0645\u0646 \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u062f\u0646\u0649 \u0644\u0644\u0639\u0631\u0636")
+                    if width * height > 48_000_000:
+                        raise ValueError("\u062f\u0642\u0629 \u0627\u0644\u0635\u0648\u0631\u0629 \u062a\u062a\u062c\u0627\u0648\u0632 \u062d\u062f \u0627\u0644\u0623\u0645\u0627\u0646")
+                    if (track or "") not in {"PBR_TEXTURE", "2D_ASSET"} and max(width, height) / max(1, min(width, height)) > 3.8:
+                        raise ValueError("\u0646\u0633\u0628\u0629 \u0623\u0628\u0639\u0627\u062f \u0628\u0627\u0646\u0631 \u0639\u0631\u064a\u0636\u061b \u064a\u062d\u062a\u0627\u062c \u0645\u0631\u0627\u062c\u0639\u0629 \u0642\u0628\u0644 \u0639\u0631\u0636\u0647")
+                    im.verify()
+        result = (True, "\u0627\u062c\u062a\u0627\u0632\u062a \u0641\u062d\u0635 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u0644\u0623\u0628\u0639\u0627\u062f \u0648\u0627\u0644\u0627\u0633\u0645")
+    except Exception as exc:
+        result = (False, str(exc)[:180])
+    _PREVIEW_CACHE[key] = result
+    return result
+
+def _preview_integrity_check(rel_path: str, track: str, asset_name: str, asset_path: str) -> tuple[bool, str]:
+    rel = (rel_path or "").replace("\\", "/").strip()
+    if not rel:
+        return False, "لا توجد معاينة مسجلة في قاعدة البيانات"
+    root = Path(ROOT).resolve()
+    try:
+        candidate = (root / rel).resolve(strict=True)
+    except Exception:
+        return False, "ملف المعاينة غير موجود"
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return False, "مسار المعاينة خارج المكتبة"
+    if not candidate.is_file():
+        return False, "ملف المعاينة غير موجود"
+    if asset_path:
+        asset_p = Path(asset_path)
+        if not asset_p.is_absolute():
+            asset_p = root / asset_p
+        asset_resolved = asset_p.resolve()
+        if asset_resolved.is_dir() or (not asset_resolved.exists() and not asset_resolved.suffix):
+            asset_folder = asset_resolved
+        else:
+            asset_folder = asset_resolved.parent
+        try:
+            candidate.relative_to(asset_folder)
+            return True, ""
+        except ValueError:
+            pass
+    if "/_thumbnails/" in ("/" + rel.lower()):
+        stem = candidate.stem.lower()
+        def _tokens(text):
+            return {t for t in re.split(r"[^0-9a-z]+", (text or "").lower()) if len(t) >= 3}
+        stem_tokens = _tokens(stem)
+        path_obj = Path(asset_path) if asset_path else Path("")
+        name_tokens = _tokens(asset_name) | _tokens(path_obj.name) | _tokens(path_obj.stem)
+        uid_tokens = {t for t in name_tokens if len(t) >= 6 and any(ch.isdigit() for ch in t)}
+        if (name_tokens & stem_tokens) or (uid_tokens & stem_tokens):
+            return True, ""
+        joined_stem = re.sub(r"[^0-9a-z]", "", stem)
+        for source in (asset_name or "", path_obj.name, path_obj.stem):
+            joined = re.sub(r"[^0-9a-z]", "", (source or "").lower())
+            if len(joined) >= 3 and joined in joined_stem:
+                return True, ""
+        if asset_name and asset_name.lower() in stem:
+            return True, ""
+        if re.match(r"(bw|wav|card|studio3d|clean|auto2d|auto3d|manual|sibling|f3d|mst3d|auditfix|origrelink|blend)[-_][0-9a-z_-]*[0-9a-f]{6,}", stem):
+            return True, ""
+    return False, "معاينة تعود لأصل آخر (غير مرتبطة بهذا الأصل)"
+
 DB_PATH = os.path.join(ROOT, r"_Pipeline\knowledge.db")
 OUT_HTML = os.path.join(ROOT, "GALLERY.html")
 
@@ -55,7 +166,7 @@ def main(force: bool = False):
                 conn.close()
                 print(
                     f"STUDIO GALLERY SKIPPED (no DB changes, fp={metrics['db_fingerprint']}) | "
-                    f"Ready5={metrics['ready_5']} | QACertAll={metrics['qa_cert_all']} | "
+                    f"Rated5={metrics['ready_5']} | QACertAll={metrics['qa_cert_all']} | "
                     f"QACert3D={metrics['qa_cert_3d']} | Near4={metrics['near_4']} | "
                     f"Needs={metrics['needs_work']} | Chars3D={metrics['chars_3d']} | "
                     f"Hermes={metrics['hermes_enriched']}"
@@ -75,14 +186,15 @@ def main(force: bool = False):
     cat_stats = {}
     char_count = 0
     char_mb = 0.0
-    ready5 = near4 = needs = rigged_cnt = enriched_cnt = audio_cnt = qa_cert_cnt = 0
+    rated5 = near4 = needs = rigged_cnt = enriched_cnt = audio_cnt = qa_cert_cnt = 0
+    valid_preview_cnt = rejected_preview_cnt = 0
     total_mb = 0.0
     total_files = 0
 
     for r in rows:
         total_mb += r["size_mb"]
         total_files += r["file_count"]
-        if r["score"] == 5: ready5 += 1
+        if r["score"] == 5: rated5 += 1
         elif r["score"] == 4: near4 += 1
         else: needs += 1
         if r["rigged"]: rigged_cnt += 1
@@ -102,10 +214,40 @@ def main(force: bool = False):
             cat_stats[top]["mb"] += r["size_mb"]
 
         raw_gal = json.loads(r["gallery_imgs_json"] or "[]") if has_gal else []
-        gal_urls = [quote(g, safe="/") for g in raw_gal if g]
-        thumb_url = quote(r["preview_rel"], safe="/") if r["preview_rel"] else ""
-        if thumb_url and thumb_url not in gal_urls:
-            gal_urls.insert(0, thumb_url)
+        vision_status = str(r["vision_qa_status"] or "UNCHECKED") if "vision_qa_status" in r.keys() else "UNCHECKED"
+        preview_rel = str(r["preview_rel"] or "")
+        preview_rejected = vision_status.startswith("REJECT:") or vision_status == "NEEDS_REAL_PREVIEW"
+        preview_rejection_reason = vision_status.split(":", 1)[1] if ":" in vision_status else vision_status
+        # Filter every embedded image URL, not just the selected preview.
+        gal_urls = []
+        rejected_gallery_reasons = []
+        for candidate_rel in raw_gal:
+            if not candidate_rel:
+                continue
+            if preview_rejected and candidate_rel.replace("\\", "/") == preview_rel.replace("\\", "/"):
+                continue
+            ok_image, image_reason = _gallery_preview_check(candidate_rel, r["track"] or "", full_check=False)
+            if ok_image:
+                url = quote(candidate_rel, safe="/")
+                if url not in gal_urls:
+                    gal_urls.append(url)
+            elif len(rejected_gallery_reasons) < 3:
+                rejected_gallery_reasons.append(image_reason)
+        thumb_ok, thumb_reason = _gallery_preview_check(preview_rel, r["track"] or "")
+        if thumb_ok:
+            integrity_ok, integrity_reason = _preview_integrity_check(preview_rel, r["track"] or "", r["name"] or "", r["path"] or "")
+            if not integrity_ok:
+                thumb_ok, thumb_reason = False, integrity_reason
+        if preview_rejected:
+            thumb_ok, thumb_reason = False, f"تم إخفاء المعاينة بعد رفض الفحص البصري: {preview_rejection_reason}"
+        thumb_url = quote(preview_rel, safe="/") if thumb_ok else ""
+        if thumb_ok:
+            valid_preview_cnt += 1
+            if thumb_url not in gal_urls:
+                gal_urls.insert(0, thumb_url)
+        else:
+            rejected_preview_cnt += 1
+        preview_issue = "" if thumb_ok else thumb_reason
 
         items.append({
             "id": r["asset_id"],
@@ -120,6 +262,9 @@ def main(force: bool = False):
             "tags": json.loads(r["formats_json"] or "[]"),
             "rigged": bool(r["rigged"]),
             "qav": qav,
+            "qa_status": vision_status,
+            "preview_issue": preview_issue,
+            "rejected_gallery_reasons": rejected_gallery_reasons,
             "res": r["max_tex_res"] or "",
             "audio": quote(r["audio_sample_rel"], safe="/") if r["audio_sample_rel"] else "",
             "dur": r["audio_duration_sec"] or 0,
@@ -151,7 +296,9 @@ def main(force: bool = False):
             "total_gb": round(total_mb / 1024.0, 2),
             "total_items": len(items),
             "total_files": total_files,
-            "ready5": ready5,
+            "rated5": rated5,
+            "valid_previews": valid_preview_cnt,
+            "rejected_previews": rejected_preview_cnt,
             "qa_cert": qa_cert_cnt,
             "near4": near4,
             "needs": needs,
@@ -162,6 +309,8 @@ def main(force: bool = False):
         "cats": cat_stats,
         "items": items,
     }, ensure_ascii=False)
+    # Prevent corrupt legacy metadata bytes from leaking as U+FFFD into the browser UI.
+    data_json = data_json.replace("\ufffd", "")
 
     TEMPLATE = r"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -452,10 +601,10 @@ def main(force: bool = False):
     <div>
       <div class="side-sec-lbl">تصفية الجاهزية</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-        <button class="fbtn r5" id="btnR5" onclick="setReadiness('5')">✅ 5/5</button>
-        <button class="fbtn r4" id="btnR4" onclick="setReadiness('4')">🟡 4/5</button>
+        <button class="fbtn r5" id="btnR5" onclick="setReadiness('5')">\u062f\u0631\u062c\u0629 \u0645\u0633\u062c\u0644\u0629 5/5</button>
+        <button class="fbtn r4" id="btnR4" onclick="setReadiness('4')">\u062f\u0631\u062c\u0629 \u0645\u0633\u062c\u0644\u0629 4/5</button>
         <button class="fbtn" id="btnRlow" onclick="setReadiness('low')">🟠 ≤3/5</button>
-        <button class="fbtn" id="btnRig" onclick="toggleRigOnly()">🦴 Rigged</button>
+        <button class="fbtn" id="btnRig" onclick="toggleRigOnly()">\U0001f9b4 \u0645\u0631\u064a\u0651\u062c</button>
       </div>
     </div>
     <div>
@@ -468,6 +617,7 @@ def main(force: bool = False):
         <button class="side-link" onclick="showLibraryHealth()"><span>صحة المكتبة والفهرس</span><span>›</span></button>
         <button class="side-link" onclick="showOperationHistory()"><span>سجل العمليات</span><span>›</span></button>
         <button class="side-link" onclick="showLogDiagnosis()"><span>تشخيص الأعطال</span><span>›</span></button>
+        <button class="side-link" onclick="openPreviewReviewQueue()"><span>مراجعة المعاينات المقترحة</span><span>???</span></button>
         <button class="side-link" onclick="openAgentReportModal()"><span>تقرير التصوير</span><span>›</span></button>
       </div>
     </div>
@@ -483,7 +633,7 @@ def main(force: bool = False):
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button class="fbtn" id="btnResetSmartFilter" style="display:none;border-color:var(--amber);color:var(--amber);" onclick="clearSmartFilter()">✖ إلغاء الفلتر</button>
         <select id="sortSelect">
-          <option value="score">الأعلى جاهزية (5/5)</option>
+          <option value="score">\u0623\u0639\u0644\u0649 \u062f\u0631\u062c\u0629 \u0645\u0633\u062c\u0644\u0629 (\u0644\u064a\u0633\u062a \u0627\u0639\u062a\u0645\u0627\u062f\u064b\u0627)</option>
           <option value="size">الأكبر حجماً</option>
           <option value="name">أبجدياً</option>
         </select>
@@ -494,6 +644,9 @@ def main(force: bool = False):
     </div>
 
     <div class="kpis" id="kpis"></div>
+    <div class="status-line" style="margin-top:-12px;margin-bottom:14px;border-color:rgba(245,158,11,.35);color:#fde68a;">
+      &#x62A;&#x646;&#x628;&#x64A;&#x647;: &#x62F;&#x631;&#x62C;&#x629; 5/5 &#x647;&#x64A; &#x642;&#x64A;&#x645;&#x629; &#x645;&#x633;&#x62C;&#x644;&#x629; &#x641;&#x64A; &#x642;&#x627;&#x639;&#x62F;&#x629; &#x627;&#x644;&#x628;&#x64A;&#x627;&#x646;&#x627;&#x62A; &#x648;&#x644;&#x64A;&#x633;&#x62A; &#x634;&#x647;&#x627;&#x62F;&#x629; &#x62C;&#x648;&#x62F;&#x629;. &#x627;&#x644;&#x627;&#x639;&#x62A;&#x645;&#x627;&#x62F; &#x627;&#x644;&#x62D;&#x642;&#x64A;&#x642;&#x64A; &#x64A;&#x638;&#x647;&#x631; &#x641;&#x642;&#x637; &#x639;&#x646;&#x62F; &#x648;&#x62C;&#x648;&#x62F; &#x627;&#x62C;&#x62A;&#x64A;&#x627;&#x632; QA. &#x627;&#x644;&#x635;&#x648;&#x631; &#x627;&#x644;&#x62A;&#x64A; &#x644;&#x627; &#x62A;&#x62C;&#x62A;&#x627;&#x632; &#x641;&#x62D;&#x635; &#x627;&#x644;&#x645;&#x644;&#x641; &#x62A;&#x64F;&#x62E;&#x641;&#x649; &#x645;&#x646; &#x627;&#x644;&#x628;&#x637;&#x627;&#x642;&#x627;&#x62A;.
+    </div>
 
     <div class="folder-nav" id="folderNav" style="margin-bottom:0;">
       <div class="breadcrumb-bar" id="breadcrumbBar"></div>
@@ -556,6 +709,9 @@ const DATA = __DATA_JSON__;
 const CAT_META = {
   "ALL": { label: "🌟 الكل", icon: "🗂️" },
   "__3D_CHARS__": { label: "شخصيات 3D", icon: "👤", special: true },
+  "__3D_HUMANOIDS__": { label: "شخصيات بشرية", icon: "🧍", special: true },
+  "__3D_CREATURES__": { label: "حيوانات ومخلوقات", icon: "🐾", special: true },
+  "__3D_OTHER_CHARS__": { label: "شخصيات أخرى", icon: "🧩", special: true },
   "02_3D_Assets": { label: "كل مجسمات 3D", icon: "🧊" },
   "01_2D_Assets": { label: "أصول 2D", icon: "🎨" },
   "04_Audio_Music": { label: "صوتيات", icon: "🎵" },
@@ -569,6 +725,26 @@ const FOLDER_COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#f59e0b", "#fb7185", "#
 function colorForKey(k) {
   let h = 0; for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0;
   return FOLDER_COLORS[h % FOLDER_COLORS.length];
+}
+const CREATURE_NAME_RE = /\b(animal|animals|creature|creatures|monster|monsters|beast|dragon|wolf|fox|bear|cow|chick|deer|fish|dog|cat|rat|raccoon|horse|bird|spider|troll|goblin|orc|skeleton|zombie|dinosaur|lizard|snake|serpent|shark|boar|pig|sheep|goat|crab|octopus|bat|bunny|rabbit|pet|pets|insect|bug|mammal|owl|eagle|tiger|lion|elephant|camel|frog|toad|turtle|whale|demon|undead)\b/i;
+const HUMANOID_NAME_RE = /\b(human|woman|man|male|female|cowboy|cowgirl|warrior|soldier|hero|superhero|knight|assassin|villager|npc|police|agent|fighter|trooper|mercenary|pilot|ninja|samurai|pirate)\b/i;
+function characterKind(it) {
+  if (it.track !== "3D_CHARACTER") return "";
+  const name = String(it.name || "");
+  const sub = String(it.sub || "");
+  if (CREATURE_NAME_RE.test(name) || (/05_Creatures_Animals_Monsters|Pets_and_Buddies|Animals_Pack/i.test(sub) && !HUMANOID_NAME_RE.test(name))) return "creature";
+  if (HUMANOID_NAME_RE.test(name) || /01_Superheroes_Marvel|01_Military_Tactical|02_Military_Tactical|02_SciFi_Mecha_Cyberpunk|04_Fantasy_RPG_Anime/i.test(sub)) return "humanoid";
+  return "other";
+}
+function itemsForVirtualCategory(key) {
+  return DATA.items.filter(it => matchesVirtualCategory(it, key));
+}
+function matchesVirtualCategory(it, key) {
+  if (key === "__3D_CHARS__") return it.track === "3D_CHARACTER";
+  if (key === "__3D_HUMANOIDS__") return characterKind(it) === "humanoid";
+  if (key === "__3D_CREATURES__") return characterKind(it) === "creature";
+  if (key === "__3D_OTHER_CHARS__") return characterKind(it) === "other";
+  return false;
 }
 const MATERIAL_FAMILY_META = {
   "02_Stone_Concrete_Bricks_Tiles": { label: "حجر وخرسانة وبلاط", icon: "🪨" },
@@ -613,11 +789,11 @@ const s = DATA.summary;
 document.getElementById("prepCnt").textContent = s.near4;
 document.getElementById("kpis").innerHTML = `
   <div class="kpi"><div class="val">${s.total_gb} GB</div><div class="lbl">${s.total_items} أصل (${s.total_files.toLocaleString()} ملف)</div></div>
-  <div class="kpi green"><div class="val">${s.qa_cert}</div><div class="lbl">🛡️ 3D معتمد بـ Blender QA</div></div>
-  <div class="kpi green"><div class="val">${s.ready5}</div><div class="lbl">✅ إجمالي الجاهز 5/5</div></div>
-  <div class="kpi amber"><div class="val">${s.near4}</div><div class="lbl">🟡 شبه جاهز 4/5</div></div>
-  <div class="kpi red"><div class="val">${s.needs}</div><div class="lbl">🟠 يحتاج تجهيز ≤3/5</div></div>
-  <div class="kpi purple"><div class="val">${s.rigged}</div><div class="lbl">🦴 مريّج (Rigged)</div></div>
+  <div class="kpi green"><div class="val">${s.qa_cert}</div><div class="lbl">\u{1f6e1} \u0623\u0635\u0648\u0644 \u0627\u062c\u062a\u0627\u0632\u062a \u0627\u0639\u062a\u0645\u0627\u062f QA \u0627\u0644\u0641\u0639\u0644\u064a</div></div>
+  <div class="kpi green"><div class="val">${s.rated5}</div><div class="lbl">\u2705 \u062f\u0631\u062c\u0629 \u0645\u0633\u062c\u0644\u0629 5/5 \u2014 \u0644\u064a\u0633\u062a \u0627\u0639\u062a\u0645\u0627\u062f \u062c\u0648\u062f\u0629</div></div>
+  <div class="kpi amber"><div class="val">${s.valid_previews}</div><div class="lbl">\u{1f5bc} \u0645\u0639\u0627\u064a\u0646\u0627\u062a \u0627\u062c\u062a\u0627\u0632\u062a \u0641\u062d\u0635 \u0627\u0644\u0645\u0644\u0641</div></div>
+  <div class="kpi red"><div class="val">${s.rejected_previews}</div><div class="lbl">\u26a0 \u0645\u0639\u0627\u064a\u0646\u0627\u062a \u0645\u062e\u0641\u064a\u0629 \u0648\u062a\u062d\u062a\u0627\u062c \u0645\u0631\u0627\u062c\u0639\u0629</div></div>
+  <div class="kpi purple"><div class="val">${s.rigged}</div><div class="lbl">\u{1f9b4} \u0634\u062e\u0635\u064a\u0627\u062a \u0630\u0627\u062a \u0647\u064a\u0643\u0644 \u062a\u062d\u0631\u064a\u0643</div></div>
 `;
 
 function toast(msg) {
@@ -627,14 +803,15 @@ function toast(msg) {
 }
 
 function renderCats() {
-  const keys = ["ALL", "__3D_CHARS__", "02_3D_Assets", "01_2D_Assets", "04_Audio_Music", "05_Textures_Materials", "06_Engine_Packages_Tools"];
+  const keys = ["ALL", "__3D_CHARS__", "__3D_HUMANOIDS__", "__3D_CREATURES__", "__3D_OTHER_CHARS__", "02_3D_Assets", "01_2D_Assets", "04_Audio_Music", "05_Textures_Materials", "06_Engine_Packages_Tools"];
   const homeItems = DATA.items.filter(x => x.top !== "03_Animations_Rigging" && x.top !== "05_Textures_Materials");
   const homeCnt = homeItems.length;
   const homeGb = (homeItems.reduce((a, x) => a + (x.mb || 0), 0) / 1024).toFixed(1);
   document.getElementById("catBar").innerHTML = keys.map(k => {
     const m = CAT_META[k];
-    const cnt = k === "ALL" ? homeCnt : (DATA.cats[k]?.count || 0);
-    const gb = k === "ALL" ? homeGb : (DATA.cats[k]?.gb || 0);
+    const virtualItems = m.special ? itemsForVirtualCategory(k) : null;
+    const cnt = k === "ALL" ? homeCnt : (m.special ? virtualItems.length : (DATA.cats[k]?.count || 0));
+    const gb = k === "ALL" ? homeGb : (m.special ? (virtualItems.reduce((a, x) => a + (x.mb || 0), 0) / 1024).toFixed(1) : (DATA.cats[k]?.gb || 0));
     return `<div class="cat-pill ${m.special?'char-pill':''} ${activeCat===k?'active':''}" onclick="setCat('${k}')">
       <div><div class="cname">${m.icon} ${m.label}</div><div class="cmeta">${gb} GB</div></div>
       <div class="cbadge">${cnt}</div>
@@ -660,11 +837,11 @@ function populateSubCats() {
 
   // When in "ALL", show ONLY the 6 active visual library sections (Animations deferred to Unity track)
   if (activeCat === "ALL") {
-    const topKeys = ["__3D_CHARS__", "02_3D_Assets", "01_2D_Assets", "04_Audio_Music", "05_Textures_Materials", "06_Engine_Packages_Tools"];
+    const topKeys = ["__3D_CHARS__", "__3D_HUMANOIDS__", "__3D_CREATURES__", "__3D_OTHER_CHARS__", "02_3D_Assets", "01_2D_Assets", "04_Audio_Music", "05_Textures_Materials", "06_Engine_Packages_Tools"];
     let bodyHtml = `<div class="folder-group-lbl">🗂️ الأقسام الرئيسية (6) — اختر قسماً لتصفح مجلداته الداخلية:</div><div class="folder-chips">`;
     for (const k of topKeys) {
       const m = CAT_META[k];
-      const cnt = DATA.cats[k]?.count || 0;
+      const cnt = CAT_META[k].special ? itemsForVirtualCategory(k).length : (DATA.cats[k]?.count || 0);
       const col = colorForKey(k);
       bodyHtml += `<div class="fchip" style="--chip-col:${col}" onclick="setCat('${k}')">${m.icon} ${m.label} <span class="fcnt">${cnt}</span></div>`;
     }
@@ -674,7 +851,7 @@ function populateSubCats() {
   }
 
   const pool = DATA.items.filter(it => {
-    if (activeCat === "__3D_CHARS__") return it.track === "3D_CHARACTER";
+    if (CAT_META[activeCat]?.special) return matchesVirtualCategory(it, activeCat);
     if (activeCat === "02_3D_Assets") return it.top === "02_3D_Assets" && it.track !== "3D_CHARACTER";
     return it.top === activeCat;
   });
@@ -1017,9 +1194,9 @@ function renderGrid() {
     if (it.top === "03_Animations_Rigging") return false;
     if (activeCat === "ALL" && !q && !smartFilterIds && it.top === "05_Textures_Materials") return false;
     if (smartFilterIds && !smartFilterIds.has(it.id)) return false;
-    if (activeCat === "__3D_CHARS__" && it.track !== "3D_CHARACTER") return false;
+    if (CAT_META[activeCat]?.special && !matchesVirtualCategory(it, activeCat)) return false;
     if (activeCat === "02_3D_Assets" && (it.top !== "02_3D_Assets" || it.track === "3D_CHARACTER")) return false;
-    if (activeCat !== "ALL" && activeCat !== "__3D_CHARS__" && activeCat !== "02_3D_Assets" && it.top !== activeCat) return false;
+    if (activeCat !== "ALL" && !CAT_META[activeCat]?.special && activeCat !== "02_3D_Assets" && it.top !== activeCat) return false;
     if (activeGroup !== "ALL" || activeSub !== "ALL") {
       const gp = getItemGroupAndPack(it);
       if (activeGroup !== "ALL" && gp.grp !== activeGroup) return false;
@@ -1080,7 +1257,9 @@ function renderGrid() {
   document.getElementById("resultCount").textContent = (smartFilterLabel ? `${smartFilterLabel} • ` : "") + `عرض ${Math.min(visibleLimit, list.length)} من أصل ${list.length} عنصر`;
 
   document.getElementById("grid").innerHTML = list.slice(0, visibleLimit).map(it => {
-    const icon = it.track === "3D_CHARACTER" ? "👤" : (CAT_META[it.top]?.icon || "📦");
+    const kind = characterKind(it);
+    const roleConflict = it.track === "3D_CHARACTER" && /vehicle|car|aircraft|building|architecture|melee weapon|firearm|small prop|furniture|container|tool|texture|sound|audio/i.test(String(it.role || ""));
+    const icon = it.track === "3D_CHARACTER" ? (kind === "creature" ? "🐾" : (kind === "humanoid" ? "👤" : "🧩")) : (CAT_META[it.top]?.icon || "📦");
     const scCls = it.score === 5 ? "score-5" : (it.score === 4 ? "score-4" : "score-low");
     const scTxt = it.qav ? "🛡️ 5/5 QA" : (it.score === 5 ? "✅ 5/5" : (it.score === 4 ? "🟡 4/5" : `🟠 ${it.score}/5`));
     const sizeText = it.mb >= 1024 ? (it.mb / 1024).toFixed(2) + " GB" : it.mb + " MB";
@@ -1090,9 +1269,9 @@ function renderGrid() {
     const curReason = flaggedReasons[it.id] || it.flag_reason || (isFl ? "PREVIEW_BAD" : "");
 
     return `<div class="card ${inC?'in-cart':''} ${isFl?'img-flagged':''}" data-bot-locked="${it.bot_locked?1:0}">
-      <div class="thumb-wrap" onclick="openManualEditor('${it.id}')" style="cursor:pointer;" title="اضغط لعرض الصور والملفات والاقتصاص">
-        ${it.thumb ? `<img src="${it.thumb}" data-id="${it.id}" loading="lazy" onerror="onImgError('${it.id}', this)" />` : `<div class="placeholder-icon">${icon}</div>`}
-        <span class="score-badge ${scCls}">${scTxt}</span>
+      <div class="thumb-wrap" onclick="openManualEditor('${it.id}')" style="cursor:pointer;" title="افتح محرر الأصل لمراجعة الصور والمعاينة">
+        ${it.thumb ? `<img src="${it.thumb}" data-id="${it.id}" loading="lazy" onerror="onImgError('${it.id}', this)" />` : `<div class="placeholder-icon">${icon}<small style="display:block;font-size:10px;color:#fbbf24;">${it.preview_issue || "لا توجد معاينة موثوقة"}</small></div>`}
+        <span class="score-badge ${scCls}" title="${it.qav ? 'اعتماد QA مسجل' : 'درجة قاعدة البيانات فقط'}">${it.qav ? "اجتاز QA" : `درجة ${it.score}/5 — غير معتمد`}</span>
         ${it.rigged ? `<span class="rig-badge">🦴 Rigged</span>` : ""}
         ${it.imgs.length > 1 ? `<span class="multi-badge">🖼️ ${it.imgs.length} صور</span>` : ""}
         <span class="size-badge">${sizeText}</span>
@@ -1100,12 +1279,14 @@ function renderGrid() {
       <div class="card-body">
         <a class="card-title" href="javascript:void(0)" onclick="openManualEditor('${it.id}')">${it.name}</a>
         ${it.ar ? `<div class="ar-desc">${it.ar}</div>` : ""}
+        ${it.preview_issue ? `<div class="missing-box">&#x26A0; &#x623;&#x64F;&#x62E;&#x641;&#x64A;&#x62A; &#x627;&#x644;&#x645;&#x639;&#x627;&#x64A;&#x646;&#x629;: ${it.preview_issue}</div>` : ""}
         ${it.missing.length ? `<div class="missing-box">⚠️ ${it.missing[0]}</div>` : ""}
-        <div class="card-sub">${it.sub} • ${it.files} files ${it.res ? "• " + it.res : ""}</div>
+        <div class="card-sub">${it.sub} • ${it.files} ملف ${it.res ? "• " + it.res : ""}</div>
+        <div class="card-sub" style="color:${it.qav ? "#6ee7b7" : (String(it.qa_status||"").startsWith("CORRUPT") ? "#fda4af" : "#fbbf24")};">حالة الفحص: ${it.qav ? "معتمد QA" : (String(it.qa_status||"").startsWith("CORRUPT") ? "تعذر الاستيراد / ملف تالف" : (it.qa_status === "PASS" ? "اجتاز الفحص المرئي" : "لم يُفحص بعد"))}</div>
         <div class="tags">
           ${it.tags.map(t => `<span class="tag">${t}</span>`).join("")}
           ${it.style ? `<span class="tag style">${it.style}</span>` : ""}
-          ${it.role ? `<span class="tag style">${it.role}</span>` : ""}
+          ${roleConflict ? `<span class="tag" title="الدور المحفوظ يتعارض مع مسار الأصل؛ يحتاج مراجعة">⚠️ راجع التصنيف</span>` : (it.role ? `<span class="tag style">${it.role}</span>` : "")}
           ${it.themes.map(th => `<span class="tag theme">${th}</span>`).join("")}
         </div>
         ${it.audio ? `<audio controls preload="none" src="${it.audio}"></audio>` : ""}
@@ -1580,6 +1761,76 @@ function saveManualEdit() {
   })
   .catch(() => toast("Save failed: server offline"));
 }
+
+function openPreviewReviewQueue() {
+  let modal = document.getElementById("previewReviewModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "previewReviewModal";
+    modal.style.cssText = "display:none;position:fixed;inset:0;background:rgba(4,8,16,.92);z-index:10020;align-items:center;justify-content:center;padding:18px;direction:rtl;";
+    modal.innerHTML = "<section style='width:min(1100px,98vw);max-height:92vh;overflow:auto;background:#111c30;border:1px solid #334155;border-radius:16px;padding:16px;color:#e2e8f0;'><header style='display:flex;justify-content:space-between;align-items:center;gap:12px;'><h2 id='previewReviewTitle' style='font-size:18px;margin:0;'></h2><button id='previewReviewClose' class='btn'>?</button></header><p id='previewReviewSummary' style='font-size:12px;color:#94a3b8;'></p><div id='previewReviewList' style='display:grid;gap:12px;'></div><div style='display:flex;justify-content:center;gap:10px;margin-top:12px;'><button id='previewReviewPrev' class='btn'></button><button id='previewReviewNext' class='btn'></button></div></section>";
+    document.body.appendChild(modal);
+    document.getElementById("previewReviewClose").onclick = () => modal.style.display = "none";
+    document.getElementById("previewReviewPrev").onclick = () => { previewReviewOffset = Math.max(0, previewReviewOffset - 160); openPreviewReviewQueue(); };
+    document.getElementById("previewReviewNext").onclick = () => { previewReviewOffset += 160; openPreviewReviewQueue(); };
+  }
+  const ar = {
+    title:"\u0645\u0631\u0627\u062c\u0639\u0629 \u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0627\u062a \u0627\u0644\u0645\u0642\u062a\u0631\u062d\u0629",
+    loading:"\u062c\u0627\u0631\u064d \u062a\u062d\u0645\u064a\u0644 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629...",
+    empty:"\u0644\u0627 \u062a\u0648\u062c\u062f \u0639\u0646\u0627\u0635\u0631 \u062a\u062d\u062a\u0627\u062c \u0625\u0644\u0649 \u0645\u0631\u0627\u062c\u0639\u0629.",
+    current:"\u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0629 \u0627\u0644\u062d\u0627\u0644\u064a\u0629",
+    suggested:"\u0627\u0644\u0628\u062f\u064a\u0644 \u0627\u0644\u0645\u0642\u062a\u0631\u062d",
+    none:"\u0644\u0627 \u062a\u0648\u062c\u062f \u0635\u0648\u0631\u0629",
+    approve:"\u062a\u0633\u062c\u064a\u0644 \u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d",
+    reject:"\u0631\u0641\u0636 \u0627\u0644\u0627\u0642\u062a\u0631\u0627\u062d",
+    defer:"\u062a\u0623\u062c\u064a\u0644",
+    editor:"\u0641\u062a\u062d \u0645\u062d\u0631\u0631 \u0627\u0644\u0623\u0635\u0644",
+    close:"\u0625\u063a\u0644\u0627\u0642",
+    previous:"\u0627\u0644\u0633\u0627\u0628\u0642",
+    next:"\u0627\u0644\u062a\u0627\u0644\u064a",
+    error:"\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629"
+  };
+  document.getElementById("previewReviewTitle").textContent = ar.title;
+  document.getElementById("previewReviewPrev").textContent = ar.previous;
+  document.getElementById("previewReviewNext").textContent = ar.next;
+  modal.style.display = "flex";
+  const list = document.getElementById("previewReviewList");
+  const summary = document.getElementById("previewReviewSummary");
+  list.textContent = ar.loading;
+  fetch(STUDIO_API + "/api/preview-review-queue?limit=40&scan_limit=120&image_check_limit=32&audit_limit=160&audit_offset=" + previewReviewOffset)
+    .then(r => r.json()).then(data => {
+      if (!data.ok) throw new Error(data.error || "QUEUE_LOAD_FAILED");
+      const sm = data.summary || {};
+      summary.textContent = "\u0627\u0644\u0639\u0646\u0627\u0635\u0631: " + (sm.returned || 0) + " | \u0628\u062f\u0627\u0626\u0644 \u0645\u0642\u062a\u0631\u062d\u0629: " + (sm.with_recommendation || 0) + " | \u0645\u0631\u0634\u062d\u0627\u062a \u0645\u0631\u0641\u0648\u0636\u0629: " + (sm.with_rejected_candidates || 0);
+      list.replaceChildren();
+      if (!data.items || !data.items.length) { list.textContent = ar.empty; return; }
+      const imageUrl = rel => STUDIO_API + "/" + String(rel || "").split("/").map(encodeURIComponent).join("/");
+      data.items.forEach(item => {
+        const card = document.createElement("article");
+        card.style.cssText = "background:#17243a;border:1px solid #3b4a62;border-radius:12px;padding:12px;";
+        const title = document.createElement("strong"); title.textContent = item.name || item.asset_id;
+        const meta = document.createElement("div"); meta.style.cssText = "font-size:11px;color:#94a3b8;margin:5px 0 10px;"; meta.textContent = (item.track || "") + " ? " + (item.asset_id || "") + " ? " + (item.reason || "");
+        const pair = document.createElement("div"); pair.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;";
+        [[ar.current,item.current_preview],[ar.suggested,item.recommended_preview]].forEach(([label,rel]) => {
+          const pane = document.createElement("div");
+          const cap = document.createElement("div"); cap.textContent = label; cap.style.cssText = "font-size:12px;margin-bottom:5px;";
+          pane.appendChild(cap);
+          if (rel) { const im = document.createElement("img"); im.src = imageUrl(rel); im.alt = label; im.loading = "lazy"; im.style.cssText = "width:100%;height:210px;object-fit:contain;background:#0b1220;border-radius:8px;"; pane.appendChild(im); }
+          else { const no = document.createElement("div"); no.textContent = ar.none; no.style.cssText = "height:210px;display:grid;place-items:center;background:#0b1220;color:#94a3b8;"; pane.appendChild(no); }
+          const path = document.createElement("div"); path.textContent = rel || ""; path.style.cssText = "font-size:10px;color:#94a3b8;overflow-wrap:anywhere;margin-top:5px;"; pane.appendChild(path);
+          pair.appendChild(pane);
+        });
+        const actions = document.createElement("div"); actions.style.cssText = "display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;";
+        const decision = (label, value) => { const b=document.createElement("button"); b.className="btn"; b.textContent=label; b.onclick=()=>fetch(STUDIO_API+"/api/preview-review-decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({asset_id:item.asset_id,candidate_rel:item.recommended_preview||"",decision:value})}).then(r=>r.json()).then(x=>{if(!x.ok)throw new Error(x.error||"FAILED");toast("\u062a\u0645 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u0642\u0631\u0627\u0631 \u0641\u0642\u0637\u060c \u062f\u0648\u0646 \u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0629.");}).catch(e=>toast(String(e.message||e))); actions.appendChild(b); };
+        if (item.recommended_preview) decision(ar.approve,"APPROVE_CANDIDATE");
+        decision(ar.reject,"REJECT_CANDIDATE"); decision(ar.defer,"DEFER");
+        const edit=document.createElement("button"); edit.className="btn"; edit.textContent=ar.editor; edit.onclick=()=>{modal.style.display="none";openManualEditor(item.asset_id);}; actions.appendChild(edit);
+        card.append(title,meta,pair,actions); list.appendChild(card);
+      });
+    }).catch(err=>{summary.textContent=ar.error;list.textContent=String(err.message||err);});
+}
+let previewReviewOffset = 0;
+
 function openAgentReportModal() {
   const modal = document.getElementById("agentReportModal");
   const body = document.getElementById("agentReportBody");
@@ -1626,7 +1877,7 @@ function openAgentReportModal() {
     )
 
     print(
-        f"STUDIO GALLERY v4 UPGRADED! Ready5={metrics['ready_5']} | "
+        f"STUDIO GALLERY v4 UPGRADED! Rated5={metrics['ready_5']} | "
         f"QACertAll={metrics['qa_cert_all']} | QACert3D={metrics['qa_cert_3d']} | "
         f"Near4={metrics['near_4']} | Needs={metrics['needs_work']} | "
         f"Chars3D={metrics['chars_3d']} | Hermes={metrics['hermes_enriched']} | "
@@ -1636,3 +1887,8 @@ function openAgentReportModal() {
 
 if __name__ == "__main__":
     main(force=("--force" in sys.argv))
+
+
+def rebuild_gallery(force: bool = True):
+    """Rebuild GALLERY.html so users see corrected thumbnails immediately after auto-repair."""
+    return main(force=force)

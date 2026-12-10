@@ -1,0 +1,727 @@
+{
+  "generated_at": "2026-12-08",
+  "scope": "targeted inventory; generated caches/build outputs excluded",
+  "directories": {
+    "Assets/00_Inbox_Downloads": {
+      "files_estimate": 10,
+      "bytes_estimate": 4009024950,
+      "extensions": {
+        ".zip": 3,
+        ".txt": 2,
+        ".crdownload": 2,
+        ".md": 1,
+        ".json": 1,
+        "[no extension]": 1
+      },
+      "top_level": [
+        {
+          "name": "Zipped_Model_Archives",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/01_2D_Assets": {
+      "files_estimate": 34365,
+      "bytes_estimate": 11355575602,
+      "extensions": {
+        ".png": 30403,
+        ".eps": 2110,
+        ".svg": 434,
+        ".psd": 323,
+        ".txt": 250,
+        ".ai": 166,
+        ".jpg": 97,
+        ".json": 80,
+        ".scml": 67,
+        ".url": 67,
+        ".spine": 59,
+        ".fbx": 45,
+        ".xcf": 42,
+        ".atlas": 39,
+        ".pdf": 35,
+        ".obj": 35,
+        ".gif": 33,
+        ".unitypackage": 11
+      },
+      "top_level": [
+        {
+          "name": "01_Characters",
+          "type": "directory"
+        },
+        {
+          "name": "02_Environments",
+          "type": "directory"
+        },
+        {
+          "name": "03_Items_Icons",
+          "type": "directory"
+        },
+        {
+          "name": "04_Vehicles",
+          "type": "directory"
+        },
+        {
+          "name": "05_UI_GUI",
+          "type": "directory"
+        },
+        {
+          "name": "06_VFX_Particles",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/02_3D_Assets": {
+      "files_estimate": 78558,
+      "bytes_estimate": 97359271028,
+      "extensions": {
+        ".png": 21079,
+        ".tga": 13924,
+        ".fbx": 5969,
+        ".dds": 4987,
+        ".obj": 4677,
+        ".mtl": 2929,
+        ".blend": 2745,
+        ".3ds": 2452,
+        ".jpg": 2302,
+        ".glb": 1698,
+        ".xps": 1476,
+        ".meta": 1306,
+        ".blend1": 1133,
+        ".dae": 989,
+        ".wav": 989,
+        ".gltf": 680,
+        ".model": 657,
+        ".xml": 588
+      },
+      "top_level": [
+        {
+          "name": "01_Characters",
+          "type": "directory"
+        },
+        {
+          "name": "02_Environments_Architecture",
+          "type": "directory"
+        },
+        {
+          "name": "03_Weapons_Combat",
+          "type": "directory"
+        },
+        {
+          "name": "04_Vehicles_Transport",
+          "type": "directory"
+        },
+        {
+          "name": "_Review_Unsorted",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/03_Animations_Rigging": {
+      "files_estimate": 9146,
+      "bytes_estimate": 3555062275,
+      "extensions": {
+        ".fbx": 5196,
+        ".bvh": 2548,
+        ".meta": 1228,
+        ".png": 56,
+        ".txt": 33,
+        ".obj": 29,
+        ".zip": 24,
+        ".dsq": 10,
+        ".mat": 4,
+        ".glb": 3,
+        ".blend": 3,
+        ".csv": 2,
+        ".cs": 2,
+        ".ods": 1,
+        ".xls": 1,
+        ".rtf": 1,
+        ".json": 1,
+        ".md": 1
+      },
+      "top_level": [
+        {
+          "name": "01_Locomotion_Movement",
+          "type": "directory"
+        },
+        {
+          "name": "03_Rigging_Templates",
+          "type": "directory"
+        },
+        {
+          "name": "04_Mixamo_Library",
+          "type": "directory"
+        },
+        {
+          "name": "Mixamo_Packs",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/04_Audio_Music": {
+      "files_estimate": 6365,
+      "bytes_estimate": 3139181500,
+      "extensions": {
+        ".wav": 3478,
+        ".mp3": 1199,
+        ".ogg": 1162,
+        ".flac": 336,
+        ".sfs": 70,
+        ".sfk": 51,
+        ".txt": 25,
+        ".aif": 20,
+        ".url": 8,
+        ".png": 6,
+        ".pdf": 2,
+        ".md": 2,
+        ".mmpz": 1,
+        ".blend": 1,
+        "[no extension]": 1,
+        ".bfxrsound": 1,
+        ".pkf": 1,
+        ".csv": 1
+      },
+      "top_level": [
+        {
+          "name": "01_Music_Soundtracks",
+          "type": "directory"
+        },
+        {
+          "name": "02_Ambience_Environments",
+          "type": "directory"
+        },
+        {
+          "name": "03_Foley_Footsteps",
+          "type": "directory"
+        },
+        {
+          "name": "04_Combat_Weapons",
+          "type": "directory"
+        },
+        {
+          "name": "05_Magic_SciFi_SFX",
+          "type": "directory"
+        },
+        {
+          "name": "06_Voices_Creatures",
+          "type": "directory"
+        },
+        {
+          "name": "07_UI_System",
+          "type": "directory"
+        },
+        {
+          "name": "99_General_SFX_Packs",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/05_Textures_Materials": {
+      "files_estimate": 9588,
+      "bytes_estimate": 41558698306,
+      "extensions": {
+        ".png": 4432,
+        ".jpg": 2473,
+        ".blend": 631,
+        ".tres": 613,
+        ".usdc": 613,
+        ".mtlx": 612,
+        ".exr": 116,
+        ".tga": 60,
+        ".jpeg": 18,
+        ".txt": 11,
+        ".doc": 3,
+        ".dxf": 2,
+        ".gif": 2,
+        ".tif": 1,
+        ".max": 1
+      },
+      "top_level": [
+        {
+          "name": "01_PBR_Surfaces",
+          "type": "directory"
+        },
+        {
+          "name": "02_Decals_Overlays",
+          "type": "directory"
+        },
+        {
+          "name": "02_HDRI_Skies",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/06_Engine_Packages_Tools": {
+      "files_estimate": 4989,
+      "bytes_estimate": 35855714263,
+      "extensions": {
+        ".vmt": 457,
+        ".inc": 450,
+        ".utx": 423,
+        ".pk3": 414,
+        ".htm": 288,
+        ".ut2": 246,
+        ".usx": 220,
+        ".vmf": 209,
+        ".jpg": 202,
+        ".vtf": 195,
+        ".int": 158,
+        ".txt": 152,
+        ".png": 130,
+        ".u": 115,
+        ".gma": 107,
+        ".map": 90,
+        ".gif": 85,
+        ".py": 74
+      },
+      "top_level": [
+        {
+          "name": "01_Unity_Packages",
+          "type": "directory"
+        },
+        {
+          "name": "03_Blender_Addons_Scenes",
+          "type": "directory"
+        },
+        {
+          "name": "04_Game_Maps_Source_Mods",
+          "type": "directory"
+        },
+        {
+          "name": "Tools_Installers",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/_Pipeline": {
+      "files_estimate": 521,
+      "bytes_estimate": 175928802,
+      "extensions": {
+        ".json": 135,
+        ".py": 92,
+        ".png": 64,
+        ".strings": 63,
+        ".jsonl": 59,
+        "[no extension]": 27,
+        ".plist": 14,
+        ".db": 7,
+        ".md": 7,
+        ".log": 6,
+        ".svg": 6,
+        ".pdf": 5,
+        ".txt": 4,
+        ".zip": 3,
+        ".xcprivacy": 3,
+        ".mp4": 3,
+        ".m4a": 3,
+        ".db-shm": 2
+      },
+      "top_level": [
+        {
+          "name": "backups",
+          "type": "directory"
+        },
+        {
+          "name": "curator_crops",
+          "type": "directory"
+        },
+        {
+          "name": "Hermes_Texturing_Work",
+          "type": "directory"
+        },
+        {
+          "name": "integrations",
+          "type": "directory"
+        },
+        {
+          "name": "pilot_staging",
+          "type": "directory"
+        },
+        {
+          "name": "reorg_plans",
+          "type": "directory"
+        },
+        {
+          "name": "Sorty.app",
+          "type": "directory"
+        },
+        {
+          "name": "tests",
+          "type": "directory"
+        },
+        {
+          "name": "txtai_index",
+          "type": "directory"
+        },
+        {
+          "name": "_archive_legacy",
+          "type": "directory"
+        },
+        {
+          "name": "_quarantine_noncompliant",
+          "type": "directory"
+        },
+        {
+          "name": "__pycache__",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/FileOrganizer": {
+      "files_estimate": 911,
+      "bytes_estimate": 454782486,
+      "extensions": {
+        ".json": 519,
+        ".py": 294,
+        ".cs": 39,
+        ".xaml": 21,
+        ".gz": 14,
+        ".md": 4,
+        ".txt": 3,
+        "[no extension]": 2,
+        ".yml": 2,
+        ".qm": 2,
+        ".ts": 2,
+        ".csproj": 2,
+        ".ico": 1,
+        ".lock": 1,
+        ".png": 1,
+        ".ps1": 1,
+        ".props": 1,
+        ".sln": 1
+      },
+      "top_level": [
+        {
+          "name": ".git",
+          "type": "directory"
+        },
+        {
+          "name": ".github",
+          "type": "directory"
+        },
+        {
+          "name": "catalog",
+          "type": "directory"
+        },
+        {
+          "name": "classification_results",
+          "type": "directory"
+        },
+        {
+          "name": "fileorganizer",
+          "type": "directory"
+        },
+        {
+          "name": "LICENSES",
+          "type": "directory"
+        },
+        {
+          "name": "locale",
+          "type": "directory"
+        },
+        {
+          "name": "src",
+          "type": "directory"
+        },
+        {
+          "name": "tests",
+          "type": "directory"
+        },
+        {
+          "name": "__pycache__",
+          "type": "directory"
+        }
+      ]
+    },
+    "Assets/SenseTree": {
+      "files_estimate": 323,
+      "bytes_estimate": 22857108,
+      "extensions": {
+        ".json": 182,
+        ".py": 40,
+        ".rs": 30,
+        ".png": 19,
+        ".tsx": 15,
+        ".md": 8,
+        ".ts": 6,
+        ".jsonl": 5,
+        "[no extension]": 3,
+        ".svg": 3,
+        ".yml": 2,
+        ".toml": 2,
+        ".lock": 2,
+        ".html": 1,
+        ".txt": 1,
+        ".ps1": 1,
+        ".css": 1,
+        ".icns": 1
+      },
+      "top_level": [
+        {
+          "name": ".git",
+          "type": "directory"
+        },
+        {
+          "name": ".github",
+          "type": "directory"
+        },
+        {
+          "name": ".vscode",
+          "type": "directory"
+        },
+        {
+          "name": "docs",
+          "type": "directory"
+        },
+        {
+          "name": "public",
+          "type": "directory"
+        },
+        {
+          "name": "research",
+          "type": "directory"
+        },
+        {
+          "name": "src",
+          "type": "directory"
+        },
+        {
+          "name": "src-tauri",
+          "type": "directory"
+        }
+      ]
+    },
+    "AutonomousPipeline": {
+      "files_estimate": 227,
+      "bytes_estimate": 41655372,
+      "extensions": {
+        ".py": 87,
+        ".json": 58,
+        ".png": 32,
+        ".glb": 25,
+        ".log": 4,
+        ".jsonl": 4,
+        ".txt": 3,
+        ".pyw": 2,
+        ".bat": 2,
+        ".example": 1,
+        ".ministral_16k": 1,
+        ".phi4_mini_16k": 1,
+        ".qwen35_4b_16k": 1,
+        ".qwen3_32k": 1,
+        ".qwen3_8b_16k": 1,
+        ".yaml": 1,
+        ".gz": 1,
+        ".lock": 1
+      },
+      "top_level": [
+        {
+          "name": ".venv",
+          "type": "directory"
+        },
+        {
+          "name": "agents",
+          "type": "directory"
+        },
+        {
+          "name": "configs",
+          "type": "directory"
+        },
+        {
+          "name": "logs",
+          "type": "directory"
+        },
+        {
+          "name": "tests",
+          "type": "directory"
+        },
+        {
+          "name": "tools",
+          "type": "directory"
+        },
+        {
+          "name": "workflows",
+          "type": "directory"
+        },
+        {
+          "name": "_quarantine_noncompliant",
+          "type": "directory"
+        },
+        {
+          "name": "__pycache__",
+          "type": "directory"
+        }
+      ]
+    },
+    "Tools": {
+      "files_estimate": 62739,
+      "bytes_estimate": 25044821332,
+      "extensions": {
+        ".py": 18227,
+        ".md": 16772,
+        ".h": 12474,
+        ".json": 1586,
+        ".js": 1221,
+        ".cpp": 1196,
+        ".png": 1130,
+        "[no extension]": 1123,
+        ".webp": 1024,
+        ".map": 993,
+        ".uid": 456,
+        ".html": 455,
+        ".pyi": 433,
+        ".gd": 410,
+        ".mmg": 399,
+        ".rst": 334,
+        ".txt": 307,
+        ".cuh": 300
+      },
+      "top_level": [
+        {
+          "name": "AutoRemesher",
+          "type": "directory"
+        },
+        {
+          "name": "AutoTPose",
+          "type": "directory"
+        },
+        {
+          "name": "ComfyUI",
+          "type": "directory"
+        },
+        {
+          "name": "Game-Asset-Manager",
+          "type": "directory"
+        },
+        {
+          "name": "gltf-pipeline",
+          "type": "directory"
+        },
+        {
+          "name": "LocalAI",
+          "type": "directory"
+        },
+        {
+          "name": "Mat-Baker",
+          "type": "directory"
+        },
+        {
+          "name": "material-maker",
+          "type": "directory"
+        },
+        {
+          "name": "open_painter",
+          "type": "directory"
+        },
+        {
+          "name": "procedural-music-generator",
+          "type": "directory"
+        },
+        {
+          "name": "stable-fast-3d",
+          "type": "directory"
+        },
+        {
+          "name": "StableGen",
+          "type": "directory"
+        },
+        {
+          "name": "UniRig",
+          "type": "directory"
+        },
+        {
+          "name": "_hf_cache",
+          "type": "directory"
+        }
+      ]
+    },
+    "docs": {
+      "files_estimate": 66,
+      "bytes_estimate": 868747,
+      "extensions": {
+        ".md": 64,
+        ".json": 1,
+        ".html": 1
+      },
+      "top_level": [
+        {
+          "name": "memory",
+          "type": "directory"
+        },
+        {
+          "name": "research",
+          "type": "directory"
+        },
+        {
+          "name": "_archive_docs",
+          "type": "directory"
+        }
+      ]
+    },
+    "Sandbox": {
+      "files_estimate": 172,
+      "bytes_estimate": 8129636,
+      "extensions": {
+        ".csproj": 80,
+        ".glb": 29,
+        ".asset": 22,
+        ".meta": 21,
+        ".json": 10,
+        ".cs": 4,
+        ".prefab": 2,
+        ".slnx": 1,
+        ".py": 1,
+        ".txt": 1,
+        ".settings": 1
+      },
+      "top_level": [
+        {
+          "name": "LODGroup_UnityAssetLab_Validation",
+          "type": "directory"
+        }
+      ]
+    }
+  },
+  "entrypoints": [
+    {
+      "path": "Assets/GALLERY.html",
+      "bytes": 5392758
+    },
+    {
+      "path": "Assets/ARCHITECTURE_VISUAL.html",
+      "bytes": 958514
+    },
+    {
+      "path": "AutonomousPipeline/studio_dashboard_ui.py",
+      "bytes": 53845
+    },
+    {
+      "path": "AutonomousPipeline/control_center.py",
+      "bytes": 111796
+    },
+    {
+      "path": "Assets/_Pipeline/studio_gallery_server.py",
+      "bytes": 29374
+    },
+    {
+      "path": "Assets/FileOrganizer/README.md",
+      "bytes": 35775
+    },
+    {
+      "path": "Assets/SenseTree/README.md",
+      "bytes": 9263
+    }
+  ],
+  "inbox_attention": [
+    {
+      "path": "Assets/00_Inbox_Downloads/Unconfirmed 103920.crdownload",
+      "size": 3846192902,
+      "status": "partial-download; do not ingest until completed"
+    },
+    {
+      "path": "Assets/00_Inbox_Downloads/Unconfirmed 417447.crdownload",
+      "size": 155385599,
+      "status": "partial-download; do not ingest until completed"
+    }
+  ]
+}

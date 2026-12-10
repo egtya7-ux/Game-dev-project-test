@@ -121,6 +121,84 @@ class TestBatchStudioFactorySafety(unittest.TestCase):
         self.assertEqual(self._read_row()[0], "_Thumbnails/old.png")
         self.assertTrue(self.old_preview.is_file())
 
+    def test_repair_all_preserves_pending_paint_queue_and_selects_preview_pointer(self) -> None:
+        queue_path = Path(self.tmp.name) / "logs" / "needs_hunyuan_paint_queue.json"
+        queue_path.parent.mkdir(parents=True, exist_ok=True)
+        queue_path.write_text(__import__("json").dumps({"items": [{"asset_id": "old-pending", "queue_state": "pending"}]}), encoding="utf-8")
+        captured = {}
+        def query(sql, params=()):
+            captured["sql"] = sql
+            return []
+        with (
+            mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),
+            mock.patch.object(factory, "_load_corrupt_audit", return_value={"items": {}}),
+            mock.patch.object(factory, "PROJECT_ROOT", Path(self.tmp.name)),
+            mock.patch.object(factory, "_query_assets", side_effect=query),
+        ):
+            # The function's queue path is a local constant derived from PROJECT_ROOT.
+            summary = factory.run_mode_repair_all(1)
+        payload = __import__("json").loads(queue_path.read_text(encoding="utf-8"))
+        self.assertIn("preview_rel", captured["sql"])
+        self.assertEqual(summary["needs_hunyuan_paint"], 1)
+        self.assertEqual(payload["items"][0]["asset_id"], "old-pending")
+
+    def test_batch_loop_continues_after_per_asset_exception_and_reports_partial(self) -> None:
+        rows = [{"asset_id": "bad", "name": "Bad"}, {"asset_id": "good", "name": "Good"}]
+        with (
+            mock.patch.object(factory, "_process_3d_asset", side_effect=[RuntimeError("worker crash"), {"status": "PASS", "glb_exported": True}]),
+            mock.patch("builtins.print"),
+        ):
+            summary = factory._run_batch_loop("unit", rows, {}, {}, {"items": {}})
+        self.assertEqual(summary["processed"], 2)
+        self.assertEqual(summary["passed"], 1)
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["errors"][0]["asset_id"], "bad")
+        self.assertFalse(factory._batch_result_is_success({"summary": summary}))
+
+    def test_batch_result_is_partial_when_any_asset_failed(self) -> None:
+        self.assertTrue(factory._batch_result_is_success({"summary": {"processed": 2, "failed": 0}}))
+        self.assertFalse(factory._batch_result_is_success({"summary": {"processed": 2, "failed": 1}}))
+        self.assertFalse(factory._batch_result_is_success({"summary": {"failed": 0, "paint_queue_write_error": "disk full"}}))
+
+    def test_cli_rejects_non_positive_batch_limit(self) -> None:
+        with mock.patch.object(sys, "argv", ["batch_studio_factory.py", "--mode", "repair-all", "--limit", "0"]):
+            with self.assertRaises(SystemExit) as raised:
+                factory.main()
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_unreadable_existing_paint_queue_is_preserved(self) -> None:
+        queue_path = Path(self.tmp.name) / "logs" / "needs_hunyuan_paint_queue.json"
+        queue_path.parent.mkdir(parents=True, exist_ok=True)
+        queue_path.write_text("{broken json", encoding="utf-8")
+        before = queue_path.read_bytes()
+        with (
+            mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),
+            mock.patch.object(factory, "_load_corrupt_audit", return_value={"items": {}}),
+            mock.patch.object(factory, "PROJECT_ROOT", Path(self.tmp.name)),
+            mock.patch.object(factory, "_query_assets", return_value=[]),
+        ):
+            summary = factory.run_mode_repair_all(1)
+        self.assertTrue(summary["paint_queue_write_error"])
+        self.assertEqual(queue_path.read_bytes(), before)
+
+    def test_factory_main_records_pbr_and_vision_execution_context(self) -> None:
+        route = {"provider": "ollama", "model_id": "vision-test", "qualified_model": "ollama::vision-test"}
+        with (
+            mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),
+            mock.patch.object(factory, "_resolve_vision_model_route", return_value=route),
+            mock.patch.object(factory, "build_3d_execution_context", return_value={"models": [{"role": "pbr_art_director_optional", "route": "ollama_api_generate"}]}),
+            mock.patch.object(factory, "run_orchestrated_job", return_value={"ok": True, "result": {"summary": {"failed": 0}}}) as orchestrated,
+            mock.patch.object(sys, "argv", ["batch_studio_factory.py", "--mode", "near4", "--limit", "2", "--allow-non-commercial"]),
+        ):
+            self.assertEqual(factory.main(), 0)
+        kwargs = orchestrated.call_args.kwargs
+        self.assertEqual(kwargs["execution_context"]["mode"], "near4")
+        self.assertTrue(kwargs["execution_context"]["vision_qa_active"])
+        self.assertTrue(kwargs["execution_context"]["non_commercial_opt_in"])
+        self.assertTrue(callable(kwargs["result_is_success"]))
+        self.assertTrue(kwargs["result_is_success"]({"summary": {"failed": 0}}))
+        self.assertFalse(kwargs["result_is_success"]({"summary": {"failed": 2}}))
+
     def test_repair_all_mode_is_admitted_by_resource_orchestrator(self) -> None:
         with (
             mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),

@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Games-dev Studio — Clean Three-Track Architecture",
+    "output": "Assets/ARCHITECTURE_VISUAL.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "agents_const",
+      "type": "security",
+      "label": "AGENTS.md & .agents",
+      "sublabel": "Constitution + LintLang PASS",
+      "tag": "5 Mandatory Skills",
+      "explanation": "Root rules enforcing verification-before-completion, agent-memory-systems, using-superpowers, agent-tool-builder, and ai-agent-tool-routing."
+    },
+    {
+      "id": "control_center",
+      "type": "frontend",
+      "label": "Studio Control Center",
+      "sublabel": "http://127.0.0.1:8787",
+      "tag": "Start / Stop / Logs",
+      "explanation": "Unified operations dashboard (AutonomousPipeline/control_center.py) monitoring services, locks, and knowledge.db."
+    },
+    {
+      "id": "sdk_supervisor",
+      "type": "backend",
+      "label": "Autonomous Supervisor",
+      "sublabel": "google-antigravity 0.1.24",
+      "tag": ".venv Python 3.11",
+      "explanation": "Unified 24/7 supervisor (supervisor.py) delegating to Subagents and decoupled workflows/studio_cycle.py."
+    },
+    {
+      "id": "sdk_subagents",
+      "type": "backend",
+      "label": "SDK Subagents",
+      "sublabel": "Curator / QA / Docs",
+      "explanation": "Declarative SubagentConfig workers in agents/subagents.py with bounded tools."
+    },
+    {
+      "id": "memory_docs",
+      "type": "database",
+      "label": "Memory & Governance",
+      "sublabel": "docs/memory + GLOSSARY",
+      "tag": "3-Track Docs",
+      "explanation": "Semantic/Episodic/Procedural logs (MAIN_AGENT_LOG.md, subagents/), CHANGELOG.md, and Sandbox IDEA_BANK.md."
+    },
+    {
+      "id": "sandbox_hub",
+      "type": "external",
+      "label": "Sandbox & R&D Hub",
+      "sublabel": "G:\\Games-dev\\Sandbox",
+      "tag": "L0_Sandbox -> L3",
+      "explanation": "Isolated experiments using [Experiment][Target][Stage] naming before promotion via test_arch_audit.py."
+    },
+    {
+      "id": "ollama",
+      "type": "cloud",
+      "label": "Ollama Local AI",
+      "sublabel": "http://127.0.0.1:11434",
+      "tag": "studio-router / validator",
+      "explanation": "Local LLM inference respecting gpu.lock."
+    },
+    {
+      "id": "gallery",
+      "type": "frontend",
+      "label": "Studio Gallery",
+      "sublabel": "http://127.0.0.1:8765",
+      "tag": "Linked to 8787",
+      "explanation": "Interactive asset browser with direct buttons to Control Center (8787) and ARCHITECTURE_VISUAL.html."
+    },
+    {
+      "id": "pipeline_core",
+      "type": "backend",
+      "label": "Assets _Pipeline",
+      "sublabel": "qa_contracts + studio_core",
+      "tag": "0 Cycles / Clean",
+      "explanation": "Decoupled ingestion, F3D/QA, and gallery builders with zero circular imports."
+    },
+    {
+      "id": "knowledge_db",
+      "type": "database",
+      "label": "knowledge.db",
+      "sublabel": "SQLite WAL (3,131 assets)",
+      "tag": "130.89 GB",
+      "explanation": "Central asset catalog tracking scores, qa_verified, user_flagged, and relink_status."
+    },
+    {
+      "id": "vs_unity_blender",
+      "type": "backend",
+      "label": "VS 2026 / Blender / Unity",
+      "sublabel": "MCP :3001 / :9876 / :7800",
+      "tag": "Track Isolated",
+      "explanation": "Visual Studio 2026 active; Blenderwright on 9876; Unity 7800 on standby."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Governance, Memory & AutonomousPipeline (SDK 0.1.24)",
+      "wraps": ["agents_const", "control_center", "sdk_supervisor", "sdk_subagents", "memory_docs", "sandbox_hub"]
+    },
+    {
+      "kind": "region",
+      "label": "Assets Storage & Decoupled _Pipeline",
+      "wraps": ["gallery", "pipeline_core", "knowledge_db"]
+    }
+  ],
+  "connections": [
+    { "id": "const-to-sup", "from": "agents_const", "to": "sdk_supervisor", "label": "enforces rules" },
+    { "id": "cc-to-sup", "from": "control_center", "to": "sdk_supervisor", "label": "start / stop / --once" },
+    { "id": "cc-to-gallery", "from": "control_center", "to": "gallery", "label": "health :8765" },
+    { "id": "cc-to-db", "from": "control_center", "to": "knowledge_db", "label": "read-only :ro" },
+    { "id": "sup-to-sub", "from": "sdk_supervisor", "to": "sdk_subagents", "label": "delegate" },
+    { "id": "sup-to-ollama", "from": "sdk_supervisor", "to": "ollama", "label": "OpenAI API :11434" },
+    { "id": "sup-to-pipe", "from": "sdk_supervisor", "to": "pipeline_core", "label": "workflows/studio_cycle" },
+    { "id": "sub-to-mem", "from": "sdk_subagents", "to": "memory_docs", "label": "update logs" },
+    { "id": "sandbox-to-sup", "from": "sandbox_hub", "to": "sdk_supervisor", "label": "promote via TDD", "variant": "dashed" },
+    { "id": "pipe-to-db", "from": "pipeline_core", "to": "knowledge_db", "label": "SQLite WAL" },
+    { "id": "gallery-to-db", "from": "gallery", "to": "knowledge_db", "label": "query catalog" },
+    { "id": "sup-to-mcp", "from": "sdk_supervisor", "to": "vs_unity_blender", "label": "MCP / Track Gate", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Architectural Health (Verified)",
+      "items": [
+        "0 circular imports in _Pipeline & AutonomousPipeline",
+        "4/4 TDD tests passing in tests/test_arch_audit.py",
+        "lintlang v0.8.3: AGENTS.md & config.json PASS"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Three-Track Organization",
+      "items": [
+        "Track 1: Sandbox/ ([Exp][Target][Stage])",
+        "Track 2: Master Template (scripts/docs/tools/tests/config)",
+        "Track 3: Lifecycle (L0_Sandbox -> L3_Production)"
+      ]
+    }
+  ]
+}

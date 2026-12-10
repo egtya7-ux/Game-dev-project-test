@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "G:\\Games-dev\\.archify\\architecture-gamesdev-studio-20261203\\candidate.json",
+    "sha256": "490323eb6f584c7e89f2c31d23f830b412fcc6723e1b504e0285fecd345b0773",
+    "bytes": 5817
+  },
+  "artifact": {
+    "path": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+    "sha256": "e002a55f3c330af7df3b0b1ae3c5fdec8cbf82f5a5d10e0c7ad13dd4fcf987f4",
+    "bytes": 958514
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "fail"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/evidence-path-conflict",
+      "severity": "error",
+      "message": "browser-check will not replace the existing unowned evidence path \"G:\\Games-dev\\Assets\\architecture_visual.browser-check.json\".",
+      "subject": {
+        "artifact": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "evidencePath": "G:\\Games-dev\\Assets\\architecture_visual.browser-check.json"
+      },
+      "evidence": {
+        "reason": {
+          "code": "ownership-artifact-mismatch"
+        }
+      },
+      "supportedFixes": [
+        "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "G:\\Games-dev\\Assets\\architecture_visual.finalize.json",
+    "summaryReceipt": "G:\\Games-dev\\Assets\\architecture_visual.finalize-summary.json",
+    "browserCheckReceipt": "G:\\Games-dev\\Assets\\architecture_visual.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.4",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-03T01:03:44.201Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 8645,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "asset": {
+    "asset_id": "demo-oak-tree",
+    "display_name": "Demo Oak Tree",
+    "version": 1
+  },
+  "created_at": "2026-12-10T13:02:33.690494+00:00",
+  "dry_run": true,
+  "files": [
+    {
+      "role": "model",
+      "sha256": "ad4ad6ba48e49548eb373fda5a6c4d5d369022f3b4a9573869aab95b5f657c81",
+      "size_bytes": 52,
+      "source_relative_path": "tree.glb",
+      "staged_path": "G:\\Games-dev\\_parallel_research\\publish_gate_prototype\\scratch_staging_final\\demo-oak-tree\\v0001\\b9efc0bfd9ce\\model\\tree.glb"
+    },
+    {
+      "role": "preview",
+      "sha256": "faf9467a745dac1bd2379a87aaa9e3914debc7e2cebf449ea386d2bf97ae7d8f",
+      "size_bytes": 68,
+      "source_relative_path": "preview.png",
+      "staged_path": "G:\\Games-dev\\_parallel_research\\publish_gate_prototype\\scratch_staging_final\\demo-oak-tree\\v0001\\b9efc0bfd9ce\\preview\\preview.png"
+    }
+  ],
+  "optional_files_missing": [],
+  "promotion_authorized": false,
+  "proposed_next_action": "Review staged files, then promote through the platform's approved service.",
+  "published": false,
+  "schema_version": 1,
+  "status": "awaiting_manual_review"
+}

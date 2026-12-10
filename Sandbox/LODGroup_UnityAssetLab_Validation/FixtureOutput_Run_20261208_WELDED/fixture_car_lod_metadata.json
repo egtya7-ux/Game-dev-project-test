@@ -1,0 +1,50 @@
+{
+  "lods": [
+    {
+      "level": 0,
+      "name": "Chassis_LOD0",
+      "file": "fixture_car_Chassis_LOD0.glb",
+      "screen_relative_size": 1.0,
+      "mesh_name": "Chassis"
+    },
+    {
+      "level": 1,
+      "name": "Chassis_LOD1",
+      "file": "fixture_car_Chassis_LOD1.glb",
+      "screen_relative_size": 0.5,
+      "mesh_name": "Chassis"
+    },
+    {
+      "level": 2,
+      "name": "Chassis_LOD2",
+      "file": "fixture_car_Chassis_LOD2.glb",
+      "screen_relative_size": 0.25,
+      "mesh_name": "Chassis"
+    },
+    {
+      "level": 0,
+      "name": "Wheel_FL_LOD0",
+      "file": "fixture_car_Wheel_FL_LOD0.glb",
+      "screen_relative_size": 1.0,
+      "mesh_name": "Wheel_FL"
+    },
+    {
+      "level": 1,
+      "name": "Wheel_FL_LOD1",
+      "file": "fixture_car_Wheel_FL_LOD1.glb",
+      "screen_relative_size": 0.5,
+      "mesh_name": "Wheel_FL"
+    },
+    {
+      "level": 2,
+      "name": "Wheel_FL_LOD2",
+      "file": "fixture_car_Wheel_FL_LOD2.glb",
+      "screen_relative_size": 0.25,
+      "mesh_name": "Wheel_FL"
+    }
+  ],
+  "colliders": [
+    "UCX_Chassis",
+    "UCX_Wheel_FL"
+  ]
+}

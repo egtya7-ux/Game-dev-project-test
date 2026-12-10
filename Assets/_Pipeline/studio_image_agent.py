@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import time
+import warnings
 import urllib.request
 from pathlib import Path
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageStat
@@ -37,6 +38,7 @@ VISION_PAIRS_PATH = Path(r"C:\Users\mrfad\AppData\Local\hermes\models\vision_pai
 NV_QA_RESULTS = PIPE / "nvidia_vision_qa_results.json"
 REPROCESS_QUEUE_PATH = PIPE / "gate2_reprocess_queue.json"
 MEMORY_PATH = PIPE / "studio_image_memory.json"
+PREVIEW_REVIEW_DECISIONS_PATH = PIPE / "preview_review_decisions.jsonl"
 THUMBS_DIR = ROOT / "_Thumbnails"
 
 TARGET_PROFILES = {
@@ -449,14 +451,23 @@ def select_best_preview(candidates: list[Path], track: str = "3D_ASSET") -> tupl
             with Image.open(p) as im:
                 w, h = im.size
                 quality_score = _score_preview_sharpness_and_framing(im)
-            if quality_score < 12.0:
+            if quality_score < 12.0 or w < 96 or h < 96:
                 continue
             area_score = min(w * h, 1920 * 1080) / 10000.0
             aspect_penalty = abs((w / max(h, 1)) - (4 / 3)) * 25.0
             lname = p.name.lower()
             hero_bonus = 35.0 if any(k in lname for k in ("render", "turntable", "f3d", "preview", "thumb", "front", "hero")) else 0.0
+            animation_bonus = 0.0
+            animation_penalty = 0.0
+            if not is_3d_track:
+                if any(k in lname for k in ("idle", "default", "stand")):
+                    animation_bonus = 210.0
+                elif any(k in lname for k in ("walk", "run", "character")):
+                    animation_bonus = 90.0
+                if any(k in lname for k in ("attack", "hurt", "death", "dead", "hit", "protect", "fall")):
+                    animation_penalty = 55.0
             sheet_penalty = -25.0 if any(k in lname for k in ("sheet", "collage", "grid", "atlas")) else 0.0
-            total = quality_score + area_score + hero_bonus + sheet_penalty - aspect_penalty
+            total = quality_score + area_score + hero_bonus + animation_bonus - animation_penalty + sheet_penalty - aspect_penalty
             scored.append((total, p))
         except Exception:
             continue
@@ -493,7 +504,7 @@ def reset_manual_lock(asset_id: str) -> dict:
     """Explicitly unlock manual_user_locked so the bot may process this card again."""
     started_at = time.strftime("%Y-%m-%d %H:%M:%S")
     with closing(studio_core.get_db_connection()) as conn:
-        row = conn.execute("SELECT asset_id FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()
+        row = conn.execute("SELECT asset_id, track FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()
         if not row:
             return {"ok": False, "error": "ASSET_NOT_FOUND"}
         conn.execute("UPDATE assets SET manual_user_locked = 0 WHERE asset_id = ?", (asset_id,))
@@ -577,8 +588,206 @@ def get_agent_live_report() -> dict:
     }
 
 
-def browse_asset_folder(asset_id: str) -> dict:
-    """List files and selectable images inside the asset's disk folder."""
+def _validate_preview_candidate(
+    path: Path,
+    track: str,
+    rel: str,
+    library_root: Path,
+) -> tuple[str, str, int, int]:
+    """Strict, bounded image validation shared by folder candidates and saved previews."""
+    try:
+        root = library_root.resolve()
+        resolved = path.resolve(strict=True)
+        resolved.relative_to(root)
+        if path.is_symlink() or not resolved.is_file():
+            return "REJECT", "NOT_A_REGULAR_LIBRARY_FILE", 0, 0
+        if resolved.suffix.lower() not in IMAGE_EXTS:
+            return "REJECT", "UNSUPPORTED_IMAGE_FORMAT", 0, 0
+        if resolved.stat().st_size < 1800:
+            return "REJECT", "BLANK_OR_TINY", 0, 0
+        role = _preview_image_role(resolved, track)
+        if role == "promo_or_ad":
+            return "REJECT", "PROMO_OR_BANNER", 0, 0
+        if role == "texture_or_data_map" and track not in NON_3D_TRACKS:
+            return "REJECT", "RAW_TEXTURE_ROLE", 0, 0
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(resolved) as im:
+                width, height = im.size
+                if width < 2 or height < 2:
+                    return "REJECT", "EMPTY_DIMENSIONS", width, height
+                if width * height > 48_000_000:
+                    return "REJECT", "OVERSIZED_IMAGE", width, height
+                im.verify()
+        status, reason = fast_precheck(resolved, track=track, rel_str=rel)
+        return status, reason, width, height
+    except Image.DecompressionBombError:
+        return "REJECT", "IMAGE_DECOMPRESSION_BOMB", 0, 0
+    except Image.DecompressionBombWarning:
+        return "REJECT", "IMAGE_DECOMPRESSION_BOMB_WARNING", 0, 0
+    except (OSError, ValueError, RuntimeError):
+        return "REJECT", "CORRUPT_OR_UNSAFE_IMAGE", 0, 0
+    except Exception:
+        return "REJECT", "IMAGE_VALIDATION_ERROR", 0, 0
+
+
+def _find_near_duplicate_image_groups(
+    images: list[dict], library_root: Path, max_images: int = 32, max_distance: int = 4
+) -> list[dict]:
+    """Report near-duplicate images without hiding, deleting, or merging any file."""
+    try:
+        import imagehash
+    except Exception:
+        return []
+    hashed = []
+    for item in images[:max_images]:
+        try:
+            with Image.open(library_root / item["rel"]) as im:
+                h = imagehash.phash(im.convert("RGB").resize((256, 256)))
+            hashed.append((item, h))
+        except Exception:
+            continue
+    parent = list(range(len(hashed)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(hashed)):
+        for j in range(i + 1, len(hashed)):
+            # Different semantic roles are not treated as duplicate candidates.
+            if hashed[i][0].get("role") != hashed[j][0].get("role"):
+                continue
+            if hashed[i][1] - hashed[j][1] <= max_distance:
+                ri, rj = find(i), find(j)
+                if ri != rj:
+                    parent[rj] = ri
+    buckets: dict[int, list[dict]] = {}
+    for i, (item, _hash) in enumerate(hashed):
+        buckets.setdefault(find(i), []).append(item)
+    groups = []
+    for members in buckets.values():
+        if len(members) < 2:
+            continue
+        group_id = f"near-dup-{len(groups) + 1:02d}"
+        for item in members:
+            item["near_duplicate_group"] = group_id
+        groups.append({"group_id": group_id, "role": members[0].get("role", "image_candidate"),
+                       "count": len(members), "items": [{"name": x["name"], "rel": x["rel"]} for x in members],
+                       "action": "review_only_no_files_changed"})
+    return groups
+
+
+def _preview_image_role(path: Path, track: str) -> str:
+    """Conservative role hint; never treats a texture map as a beauty preview."""
+    name = path.name.lower()
+    if PROMO_AD_PAT.search(name):
+        return "promo_or_ad"
+    if _RAW_TEXTURE_PAT.search(name) or BAD_TEX_NAME_PAT.search(name):
+        return "texture_or_data_map"
+    if any(k in name for k in ("atlas", "spritesheet", "sprite_sheet", "contact", "collage", "grid")):
+        return "sprite_sheet_or_contact_sheet"
+    if any(k in name for k in ("render", "turntable", "preview", "hero", "front", "beauty")):
+        return "presentation_candidate"
+    return "image_candidate"
+
+
+def _preview_scan_priority(path: Path, track: str, asset_path: Path, folder: Path) -> tuple:
+    """Stable bounded-scan order: model-matched hero images, presentation views, then ordinary art."""
+    role = _preview_image_role(path, track)
+    role_rank = {
+        "presentation_candidate": 0,
+        "image_candidate": 1,
+        "sprite_sheet_or_contact_sheet": 3,
+        "texture_or_data_map": 6,
+        "promo_or_ad": 7,
+    }.get(role, 5)
+    stem = asset_path.stem.lower() if asset_path.is_file() else ""
+    image_stem = path.stem.lower()
+    same_model = bool(stem and (image_stem == stem or image_stem.startswith(stem + "_") or stem.startswith(image_stem + "_")))
+    depth = len(path.relative_to(folder).parts)
+    name = path.name.lower()
+    token_rank = 0 if any(k in name for k in ("preview", "hero", "beauty", "render", "turntable", "thumbnail", "thumb")) else 1
+    return (0 if same_model and role_rank < 6 else role_rank, token_rank, depth, name)
+
+
+def _scan_directory_priority(name: str, model_stem: str) -> tuple:
+    lowered = name.lower()
+    if any(k in lowered for k in ("preview", "render", "thumbnail", "turntable", "beauty")):
+        rank = 0
+    elif model_stem and model_stem in lowered:
+        rank = 1
+    elif any(k in lowered for k in ("texture", "material", "maps", "source", "raw")):
+        rank = 5
+    elif any(k in lowered for k in ("sample", "demo", "example")):
+        rank = 4
+    else:
+        rank = 2
+    return rank, lowered
+
+
+def _image_group_key(rel: str, folder_rel: str) -> tuple[str, str]:
+    """Keep collection subfolders separate; never promote a child sprite into a collection hero."""
+    rel_parts = Path(rel).parts
+    folder_parts = Path(folder_rel).parts
+    try:
+        relative_parts = rel_parts[len(folder_parts):]
+    except Exception:
+        relative_parts = ()
+    if len(relative_parts) > 1:
+        return relative_parts[0], relative_parts[0]
+    return "_root", ""
+
+
+def _build_grouped_preview_recommendations(
+    images: list[dict], folder: Path, root: Path, track: str
+) -> tuple[list[dict], str, str]:
+    """Select one preview per immediate child group, and a global hero only if unambiguous."""
+    folder_rel = folder.resolve().relative_to(root.resolve()).as_posix()
+    grouped: dict[str, list[dict]] = {}
+    for item in images:
+        key, label = _image_group_key(item["rel"], folder_rel)
+        item["group_key"] = key
+        item["group_rel"] = label
+        grouped.setdefault(key, []).append(item)
+
+    group_results = []
+    for key, members in sorted(grouped.items()):
+        selected, reason = select_best_preview(
+            [root / item["rel"] for item in members], track=track
+        )
+        selected_rel = selected.resolve().relative_to(root.resolve()).as_posix() if selected else ""
+        for item in members:
+            item["recommended_in_group"] = bool(selected_rel and item["rel"] == selected_rel)
+        group_results.append({
+            "group_key": key,
+            "label": key if key != "_root" else folder.name,
+            "count": len(members),
+            "recommended_preview": selected_rel,
+            "recommendation_reason": reason,
+        })
+
+    if len(group_results) == 1:
+        selected_rel = group_results[0]["recommended_preview"]
+        return group_results, selected_rel, group_results[0]["recommendation_reason"]
+    if len(group_results) > 1:
+        return group_results, "", "MULTIPLE_ASSET_GROUPS_REVIEW_REQUIRED"
+    return [], "", "NO_VALID_CANDIDATE"
+
+
+def _normalize_browse_scan_limits(scan_limit: int, image_check_limit: int) -> tuple[int, int]:
+    """Clamp editor scan work to safe, predictable upper bounds."""
+    return max(40, min(int(scan_limit), 1200)), max(16, min(int(image_check_limit), 256))
+
+
+def browse_asset_folder(asset_id: str, scan_limit: int = 160, image_check_limit: int = 48) -> dict:
+    """Return safe, validated image candidates and diagnostics for one asset folder.
+
+    Invalid images are deliberately separated from selectable previews so clients
+    cannot accidentally render empty/corrupt files as thumbnails.
+    """
     with closing(studio_core.get_db_connection()) as conn:
         row = conn.execute(
             "SELECT asset_id, name, track, path, preview_rel, user_flagged, manual_user_locked FROM assets WHERE asset_id = ?",
@@ -587,21 +796,96 @@ def browse_asset_folder(asset_id: str) -> dict:
     if not row:
         return {"ok": False, "error": "ASSET_NOT_FOUND"}
 
-    asset_path = Path(row["path"])
-    folder = asset_path if asset_path.is_dir() else asset_path.parent
-    images, files = [], []
-    if folder.exists():
-        for idx, p in enumerate(sorted(folder.rglob("*"))):
-            if idx >= 400:
+    asset_path = Path(row["path"]).resolve()
+    root_resolved = ROOT.resolve()
+    folder = (asset_path if asset_path.is_dir() else asset_path.parent).resolve()
+    try:
+        folder.relative_to(root_resolved)
+    except ValueError:
+        return {"ok": False, "error": "ASSET_PATH_OUTSIDE_LIBRARY"}
+
+    # Caller-controlled expansion is bounded to keep the editor responsive.
+    scan_limit, image_check_limit = _normalize_browse_scan_limits(scan_limit, image_check_limit)
+    images, rejected_images, files = [], [], []
+    scanned = 0
+    truncated = False
+    image_checks = 0
+    if folder.exists() and folder.is_dir():
+        import os
+        model_stem = asset_path.stem.lower() if asset_path.is_file() else ""
+        for current, dirnames, filenames in os.walk(folder, followlinks=False):
+            current_path = Path(current)
+            dirnames[:] = sorted(
+                [d for d in dirnames if not (current_path / d).is_symlink()],
+                key=lambda d: _scan_directory_priority(d, model_stem),
+            )
+            ordered_files = sorted(
+                (current_path / name for name in filenames),
+                key=lambda item: _preview_scan_priority(item, row["track"] or "", asset_path, folder),
+            )
+            for p in ordered_files:
+                if scanned >= scan_limit:
+                    truncated = True
+                    break
+                scanned += 1
+                try:
+                    if p.is_symlink() or not p.is_file():
+                        continue
+                    resolved = p.resolve()
+                    resolved.relative_to(root_resolved)
+                    rel = resolved.relative_to(root_resolved).as_posix()
+                    stat = p.stat()
+                    entry = {"name": p.name, "rel": rel, "size_kb": round(stat.st_size / 1024, 1)}
+                    if p.suffix.lower() in IMAGE_EXTS:
+                        if image_checks >= image_check_limit:
+                            truncated = True
+                            continue
+                        image_checks += 1
+                        role = _preview_image_role(p, row["track"] or "")
+                        status, reason, width, height = _validate_preview_candidate(
+                            p, row["track"] or "3D_ASSET", rel, root_resolved
+                        )
+                        entry.update({"role": role, "valid": status == "OK", "validation": reason,
+                                      "width": width, "height": height})
+                        if status == "OK":
+                            images.append(entry)
+                        else:
+                            rejected_images.append(entry)
+                    else:
+                        files.append(entry)
+                except (OSError, ValueError):
+                    continue
+            if scanned >= scan_limit:
+                if dirnames:
+                    truncated = True
                 break
-            if not p.is_file():
-                continue
-            rel = str(p.relative_to(ROOT)).replace("\\", "/") if str(p).startswith(str(ROOT)) else str(p)
-            entry = {"name": p.name, "rel": rel, "abs": str(p), "size_kb": round(p.stat().st_size / 1024, 1)}
-            if p.suffix.lower() in IMAGE_EXTS:
-                images.append(entry)
+
+    current_preview_valid = False
+    current_preview_reason = "NO_CURRENT_PREVIEW"
+    current_preview_rel = (row["preview_rel"] or "").replace("\\", "/")
+    if current_preview_rel:
+        try:
+            current_path = (root_resolved / current_preview_rel).resolve()
+            current_path.relative_to(root_resolved)
+            if current_path.is_file():
+                current_status, current_preview_reason, current_width, current_height = _validate_preview_candidate(
+                    current_path, row["track"] or "3D_ASSET", current_preview_rel, root_resolved
+                )
+                current_preview_valid = current_status == "OK"
             else:
-                files.append(entry)
+                current_preview_reason = "CURRENT_PREVIEW_MISSING"
+        except Exception:
+            current_preview_valid = False
+            current_preview_reason = "CURRENT_PREVIEW_INVALID_OR_OUTSIDE_LIBRARY"
+
+    # The selector expects absolute paths; retain library-relative identity in output.
+    # Quality ranking is deliberately bounded to the first 16 verified candidates.
+    image_groups, selected_rel, selected_reason = _build_grouped_preview_recommendations(
+        images, folder, root_resolved, row["track"] or "3D_ASSET"
+    ) if images else ([], "", "NO_VALID_CANDIDATE")
+    for item in images:
+        item["recommended"] = bool(selected_rel and item["rel"] == selected_rel)
+    near_duplicate_groups = _find_near_duplicate_image_groups(images, root_resolved)
 
     return {
         "ok": True,
@@ -609,13 +893,246 @@ def browse_asset_folder(asset_id: str) -> dict:
         "name": row["name"],
         "track": row["track"],
         "folder": str(folder),
-        "current_preview": row["preview_rel"],
+        "current_preview": current_preview_rel,
+        "current_preview_valid": current_preview_valid,
+        "current_preview_reason": current_preview_reason,
+        "recommended_preview": selected_rel,
+        "recommendation_reason": selected_reason,
+        "image_groups": image_groups,
+        "near_duplicate_groups": near_duplicate_groups,
+        "similarity_scan": {"method": "ImageHash.pHash", "max_images": 32,
+                            "hamming_distance_threshold": 4, "groups": len(near_duplicate_groups),
+                            "action": "review_only_no_files_changed"},
         "user_flagged": int(row["user_flagged"]),
         "manual_user_locked": int(row["manual_user_locked"]),
+        "scan": {"entries_scanned": scanned, "image_checks": image_checks, "truncated": truncated,
+                 "scan_limit": scan_limit, "image_check_limit": image_check_limit,
+                 "next_scan_limit": min(scan_limit * 2, 1200) if truncated and scan_limit < 1200 else None,
+                 "next_image_check_limit": min(image_check_limit * 2, 256) if truncated and image_check_limit < 256 else None,
+                 "ordering": "model_sibling_and_presentation_first_then_shallow_folder_priority",
+                 "valid_images": len(images), "rejected_images": len(rejected_images),
+                 "other_files": len(files)},
         "images": images[:120],
+        "rejected_images": rejected_images[:80],
         "other_files": files[:80],
+        "preview_policy": "valid_images_only; texture_maps_and_promos_excluded_from_3d_hero",
     }
 
+
+def build_preview_review_item(asset: dict, browse: dict) -> dict:
+    """Create a read-only review record from an asset row and its bounded folder scan."""
+    current_valid = bool(browse.get("current_preview_valid"))
+    recommended = str(browse.get("recommended_preview") or "")
+    current = str(browse.get("current_preview") or "")
+    status = str(asset.get("vision_qa_status") or "UNCHECKED")
+    rejected = browse.get("rejected_images") or []
+    if not current:
+        reason = "NO_CURRENT_PREVIEW"
+    elif not current_valid:
+        reason = str(browse.get("current_preview_reason") or "CURRENT_PREVIEW_INVALID")
+    elif status.startswith("REJECT"):
+        reason = status
+    elif status == "NEEDS_REAL_PREVIEW":
+        reason = status
+    elif not int(asset.get("has_preview") or 0):
+        reason = "PREVIEW_FLAG_MISSING"
+    else:
+        reason = "REVIEW_CANDIDATE"
+    return {
+        "asset_id": str(asset.get("asset_id") or ""),
+        "name": str(asset.get("name") or ""),
+        "track": str(asset.get("track") or ""),
+        "qa_status": status,
+        "current_preview": current,
+        "current_preview_valid": current_valid,
+        "current_preview_reason": browse.get("current_preview_reason") or "",
+        "recommended_preview": recommended,
+        "recommendation_reason": browse.get("recommendation_reason") or "",
+        "reason": reason,
+        "rejected_candidates": rejected[:12],
+        "valid_candidates": (browse.get("images") or [])[:12],
+        "near_duplicate_groups": browse.get("near_duplicate_groups") or [],
+        "scan": browse.get("scan") or {},
+        "action": "review_only_no_files_changed",
+    }
+
+
+
+
+
+def validate_current_preview_reference(asset: dict) -> tuple[str, str]:
+    """Validate a saved preview link without trusting its stored QA status."""
+    rel = str(asset.get("preview_rel") or "").replace("\\\\", "/")
+    try:
+        candidate = (ROOT / rel).resolve()
+        candidate.relative_to(ROOT.resolve())
+        if not candidate.is_file():
+            return "REJECT", "CURRENT_PREVIEW_MISSING"
+        status, reason, _, _ = _validate_preview_candidate(
+            candidate, asset.get("track") or "3D_ASSET", rel, ROOT.resolve()
+        )
+        return status, reason
+    except (OSError, ValueError):
+        return "REJECT", "CURRENT_PREVIEW_INVALID_OR_OUTSIDE_LIBRARY"
+
+def list_preview_review_queue(limit: int = 40, scan_limit: int = 120, image_check_limit: int = 32, audit_limit: int = 160, audit_offset: int = 0) -> dict:
+    """List assets needing human preview review; never changes files or canonical metadata."""
+    try:
+        limit = max(1, min(int(limit), 100))
+        scan_limit, image_check_limit = _normalize_browse_scan_limits(scan_limit, image_check_limit)
+        audit_limit = max(40, min(int(audit_limit), 400))
+        audit_offset = max(0, int(audit_offset))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "INVALID_QUEUE_LIMIT"}
+    with closing(studio_core.get_db_connection()) as conn:
+        flagged_rows = conn.execute(
+            """
+            SELECT asset_id, name, track, has_preview, preview_rel, vision_qa_status, qa_verified
+            FROM assets
+            WHERE COALESCE(vision_qa_status, '') = 'NEEDS_REAL_PREVIEW'
+               OR COALESCE(vision_qa_status, '') LIKE 'REJECT:%'
+               OR COALESCE(has_preview, 0) = 0
+               OR COALESCE(preview_rel, '') = ''
+            ORDER BY
+              CASE WHEN COALESCE(vision_qa_status, '') LIKE 'REJECT:%' THEN 0
+                   WHEN COALESCE(vision_qa_status, '') = 'NEEDS_REAL_PREVIEW' THEN 1
+                   ELSE 2 END,
+              COALESCE(qa_verified, 0) ASC, name COLLATE NOCASE ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        # Audit the actual current preview links across the library, not only records
+        # that already carry a warning status. This catches stale PASS/UNCHECKED flags.
+        all_preview_rows = conn.execute(
+            """
+            SELECT asset_id, name, track, has_preview, preview_rel, vision_qa_status, qa_verified
+            FROM assets
+            WHERE COALESCE(preview_rel, '') <> ''
+            ORDER BY
+              CASE
+                WHEN track IN ('3D_ASSET', '3D_CHARACTER', '2D_ASSET') THEN 0
+                WHEN track = 'ANIMATION' THEN 1
+                WHEN track = 'AUDIO' THEN 2
+                WHEN track = 'PBR_TEXTURE' THEN 3
+                ELSE 4
+              END,
+              name COLLATE NOCASE ASC
+            LIMIT ? OFFSET ?
+            """,
+            (audit_limit, audit_offset),
+        ).fetchall()
+    selected = {str(row["asset_id"]): dict(row) for row in flagged_rows}
+    checked_current = 0
+    invalid_current = 0
+    invalid_reason_counts = {}
+    for row in all_preview_rows:
+        asset = dict(row)
+        if asset["asset_id"] in selected:
+            continue
+        checked_current += 1
+        status, reason = validate_current_preview_reference(asset)
+        if status != "OK":
+            invalid_current += 1
+            invalid_reason_counts[reason] = invalid_reason_counts.get(reason, 0) + 1
+            if str(asset.get("track") or "").upper() == "PBR_TEXTURE" and BAD_TEX_NAME_PAT.search(str(asset.get("preview_rel") or "")):
+                reason = "TEXTURE_MAP_NOT_PRESENTATION_PREVIEW"
+            asset["_queue_validation_reason"] = reason
+            selected[str(asset["asset_id"])] = asset
+            if len(selected) >= limit:
+                break
+    ordered_assets = list(selected.values())[:limit]
+    items = []
+    errors = []
+    for asset in ordered_assets:
+        result = browse_asset_folder(asset["asset_id"], scan_limit=scan_limit, image_check_limit=image_check_limit)
+        if not result.get("ok"):
+            errors.append({"asset_id": asset["asset_id"], "error": result.get("error", "BROWSE_FAILED")})
+            continue
+        item = build_preview_review_item(asset, result)
+        if asset.get("_queue_validation_reason") and item.get("current_preview_valid"):
+            item["current_preview_valid"] = False
+            item["current_preview_reason"] = asset["_queue_validation_reason"]
+            item["reason"] = asset["_queue_validation_reason"]
+        if item["reason"] != "REVIEW_CANDIDATE" or item["rejected_candidates"] or item["recommended_preview"]:
+            items.append(item)
+    return {
+        "ok": True,
+        "mode": "read_only_review",
+        "items": items,
+        "errors": errors,
+        "summary": {
+            "returned": len(items),
+            "scanned_assets": len(ordered_assets),
+            "browse_errors": len(errors),
+            "checked_current_previews": checked_current,
+            "invalid_current_previews_found": invalid_current,
+            "invalid_current_preview_reasons": invalid_reason_counts,
+            "current_preview_audit_offset": audit_offset,
+            "current_preview_audit_limit": audit_limit,
+            "current_preview_audit_has_more": len(all_preview_rows) == audit_limit,
+            "with_recommendation": sum(bool(x["recommended_preview"]) for x in items),
+            "with_rejected_candidates": sum(bool(x["rejected_candidates"]) for x in items),
+            "with_valid_current_preview": sum(bool(x["current_preview_valid"]) for x in items),
+        },
+        "limits": {"assets": limit, "scan": scan_limit, "image_checks": image_check_limit,
+                   "audit_limit": audit_limit, "audit_offset": audit_offset},
+        "safety": "read_only_no_db_writes_no_file_changes",
+    }
+
+
+
+def record_preview_review_decision(
+    asset_id: str, candidate_rel: str, decision: str, note: str = ""
+) -> dict:
+    """Append a human preview-review decision without changing assets or database links."""
+    allowed = {"APPROVE_CANDIDATE", "REJECT_CANDIDATE", "DEFER"}
+    decision = str(decision or "").strip().upper()
+    asset_id = str(asset_id or "").strip()
+    candidate_rel = str(candidate_rel or "").replace("\\\\", "/").strip()
+    if not asset_id or decision not in allowed:
+        return {"ok": False, "error": "INVALID_REVIEW_DECISION"}
+    with closing(studio_core.get_db_connection()) as conn:
+        row = conn.execute(
+            "SELECT asset_id, track FROM assets WHERE asset_id = ?", (asset_id,)
+        ).fetchone()
+    if not row:
+        return {"ok": False, "error": "ASSET_NOT_FOUND"}
+    if decision == "APPROVE_CANDIDATE":
+        if not candidate_rel:
+            return {"ok": False, "error": "APPROVAL_REQUIRES_CANDIDATE"}
+        try:
+            candidate = (ROOT / candidate_rel).resolve()
+            candidate.relative_to(ROOT.resolve())
+            if not candidate.is_file():
+                return {"ok": False, "error": "CANDIDATE_NOT_FOUND"}
+            status, reason, width, height = _validate_preview_candidate(
+                candidate, row["track"] or "3D_ASSET", candidate_rel, ROOT.resolve()
+            )
+            if status != "OK":
+                return {"ok": False, "error": "CANDIDATE_FAILED_VALIDATION", "reason": reason}
+        except (OSError, ValueError):
+            return {"ok": False, "error": "CANDIDATE_PATH_OUTSIDE_LIBRARY"}
+    elif candidate_rel:
+        try:
+            candidate = (ROOT / candidate_rel).resolve()
+            candidate.relative_to(ROOT.resolve())
+        except (OSError, ValueError):
+            return {"ok": False, "error": "CANDIDATE_PATH_OUTSIDE_LIBRARY"}
+    event = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "asset_id": asset_id,
+        "candidate_rel": candidate_rel,
+        "decision": decision,
+        "note": str(note or "")[:1000],
+        "source": "gallery_preview_review_queue",
+        "effect": "decision_only_no_asset_or_database_changes",
+    }
+    PREVIEW_REVIEW_DECISIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with PREVIEW_REVIEW_DECISIONS_PATH.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+    return {"ok": True, "decision": decision, "asset_id": asset_id,
+            "candidate_rel": candidate_rel, "effect": event["effect"]}
 
 def apply_manual_image_edit(
     asset_id: str,
@@ -957,6 +1474,80 @@ def query_ollama_vision(
         "model": model_name,
         "latency_sec": latency,
     }
+
+
+def suggest_asset_description(asset_id: str, image_rel: str) -> dict:
+    """Generate a local-only, evidence-backed description suggestion without changing DB metadata."""
+    aid = str(asset_id or "").strip()
+    rel = str(image_rel or "").replace("\\", "/").strip()
+    rel_path = Path(rel)
+    if not aid or not rel or rel.startswith("/") or rel_path.is_absolute() or rel_path.drive or ".." in rel_path.parts:
+        return {"ok": False, "error": "INVALID_ASSET_OR_IMAGE_PATH"}
+    with closing(studio_core.get_db_connection()) as conn:
+        row = conn.execute(
+            "SELECT asset_id, name, track, path FROM assets WHERE asset_id = ?", (aid,)
+        ).fetchone()
+    if not row:
+        return {"ok": False, "error": "ASSET_NOT_FOUND"}
+    root = ROOT.resolve()
+    try:
+        source = Path(row["path"]).resolve()
+        folder = source if source.is_dir() else source.parent
+        image_path = (root / rel).resolve(strict=True)
+        image_path.relative_to(root)
+        image_path.relative_to(folder)
+        if (root / rel).is_symlink() or not image_path.is_file():
+            return {"ok": False, "error": "IMAGE_NOT_A_REGULAR_LIBRARY_FILE"}
+    except (OSError, ValueError):
+        return {"ok": False, "error": "IMAGE_OUTSIDE_ASSET_FOLDER_OR_MISSING"}
+    status, reason, width, height = _validate_preview_candidate(
+        image_path, row["track"] or "3D_ASSET", rel, root
+    )
+    if status != "OK":
+        return {"ok": False, "error": "IMAGE_NOT_VALID_FOR_DESCRIPTION", "validation": reason}
+    try:
+        from ai_router import HybridAIRouter
+        prompt = (
+            "You describe one game-art image for a searchable asset library. Inspect only visible pixels, not filenames. "
+            "Return JSON only with keys: description (one factual sentence, <=24 words), "
+            "asset_type (character_sprite|environment|prop|texture|ui|icon|other), subject, "
+            "style (pixel_art|hand_drawn|low_poly|realistic|stylized|other), "
+            "animation_state (idle|walk|run|attack|hurt|death|static|unknown), "
+            "visible_details (3-5 distinct observations), confidence (0 to 1). "
+            "Do not infer lore, game title, scale, unseen parts, or file properties. Avoid repeated generic words."
+        )
+        result = HybridAIRouter().route_and_call(
+            task="vision_ocr", prompt=prompt, images=[image_path],
+            json_mode=True, force_route="local", use_cache=False, timeout_sec=120,
+        )
+        if not result.get("ok") or result.get("route_used") != "local" or result.get("provider") != "ollama":
+            return {
+                "ok": False, "error": result.get("error", "LOCAL_VISION_UNAVAILABLE"),
+                "route_reason": result.get("route_reason", ""), "model": result.get("model", ""),
+            }
+        suggestion = result.get("parsed_json")
+        if not isinstance(suggestion, dict) or not str(suggestion.get("description") or "").strip():
+            return {"ok": False, "error": "LOCAL_VISION_RETURNED_NO_STRUCTURED_DESCRIPTION", "model": result.get("model", "")}
+        details = suggestion.get("visible_details")
+        if not isinstance(details, list):
+            suggestion["visible_details"] = []
+        suggestion["visible_details"] = [str(x)[:120] for x in suggestion["visible_details"][:5]]
+        try:
+            confidence = float(suggestion.get("confidence", 0))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        suggestion["confidence"] = max(0.0, min(1.0, confidence))
+        return {
+            "ok": True, "asset_id": aid, "image_rel": rel,
+            "asset_name": row["name"], "track": row["track"],
+            "image_dimensions": {"width": width, "height": height},
+            "suggestion": suggestion, "suggestion_state": "suggested_not_verified",
+            "evidence_modality": "actual_image_pixels", "provider": "ollama",
+            "model": result.get("model", ""), "latency_sec": result.get("latency_sec"),
+            "persisted": False,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"LOCAL_DESCRIPTION_FAILED:{exc}"}
 
 
 def get_clip_visual_neighbors(img_path: Path, limit: int = 5) -> list[dict]:
@@ -1342,11 +1933,219 @@ def audit_unchecked_slice(limit: int = 15) -> dict:
     return {"checked": checked, "rejected": rejected}
 
 
+def auto_repair_previews(limit: int = 0, profile: str = "gallery", watch: bool = False, watch_interval: int = 60) -> dict:
+    """Continuous auto-repair: scan assets for bad/missing/wrong previews, regenerate, verify, update DB."""
+    import time as _time
+
+    def _repair_pass() -> dict:
+        started_at = _time.strftime("%Y-%m-%d %H:%M:%S")
+        ok_pre, pre_info = preflight_check(require_f3d=True)
+        if not ok_pre:
+            studio_core.record_audit_event("auto_repair_previews", started_at, "SKIPPED", str(pre_info), False, pre_info)
+            return {"status": "SKIPPED", "preflight": pre_info}
+
+        memory = StudioMemoryStore()
+        queue = json.loads(REPROCESS_QUEUE_PATH.read_text(encoding="utf-8")) if REPROCESS_QUEUE_PATH.exists() else {}
+        stats = {"total_candidates": 0, "processed": 0, "flagged_user_processed": 0, "verified_pass": 0, "failed_after_retry": 0, "unsupported_or_missing": 0}
+        results = []
+
+        with closing(studio_core.get_db_connection()) as conn:
+            candidates = []
+            seen_ids = set()
+
+            # P0_FLAGGED_USER
+            flagged_rows = conn.execute(
+                "SELECT asset_id, name, track, path, preview_rel, vision_qa_status, user_flagged FROM assets "
+                "WHERE manual_user_locked = 0 AND user_flagged = 1 "
+                "AND COALESCE(vision_qa_status, '') NOT LIKE '%FAILED_AFTER_RETRY%'",
+            ).fetchall()
+            for r in flagged_rows:
+                uid = r["asset_id"]
+                if uid in seen_ids: continue
+                seen_ids.add(uid)
+                qitem = queue.get(uid, {"uid": uid, "defect": "USER_FLAGGED", "retries": 0})
+                candidates.append((dict(r), qitem, "P0_FLAGGED_USER"))
+
+            # P1: NEEDS_REAL_PREVIEW
+            needs_rows = conn.execute(
+                "SELECT asset_id, name, track, path, preview_rel, vision_qa_status, user_flagged FROM assets "
+                "WHERE manual_user_locked = 0 AND vision_qa_status = 'NEEDS_REAL_PREVIEW' "
+                "AND track NOT IN ('PBR_TEXTURE', 'ANIMATION', 'AUDIO', '2D_ASSET')",
+            ).fetchall()
+            for r in needs_rows:
+                uid = r["asset_id"]
+                if uid in seen_ids: continue
+                seen_ids.add(uid)
+                qitem = queue.get(uid, {"uid": uid, "defect": "NEEDS_REAL_PREVIEW", "retries": 0})
+                candidates.append((dict(r), qitem, "P1_NEEDS_REAL_PREVIEW"))
+
+            # P1: missing preview
+            missing_rows = conn.execute(
+                "SELECT asset_id, name, track, path, preview_rel, vision_qa_status, user_flagged FROM assets "
+                "WHERE manual_user_locked = 0 AND (has_preview = 0 OR preview_rel IS NULL OR preview_rel = '')",
+            ).fetchall()
+            for r in missing_rows:
+                uid = r["asset_id"]
+                if uid in seen_ids: continue
+                seen_ids.add(uid)
+                qitem = queue.get(uid, {"uid": uid, "defect": "MISSING_PREVIEW", "retries": 0})
+                candidates.append((dict(r), qitem, "P1_MISSING_PREVIEW"))
+
+            if limit and limit > 0:
+                candidates = candidates[:limit]
+            stats["total_candidates"] = len(candidates)
+
+            for row, qitem, priority_tier in candidates:
+                uid = row["asset_id"]
+                old_rel = row["preview_rel"] or ""
+                defect_in = qitem.get("defect", "GENERAL")
+                root_cause_hint = "camera_distance" if defect_in == "FRAMING_TOO_SMALL" else "default"
+
+                mem_ctx = memory.retrieve(track=row["track"], defect=defect_in, root_cause=root_cause_hint)
+                best_proc = mem_ctx["procedural"][0] if mem_ctx["procedural"] else None
+                action_params = dict(best_proc.get("action_params", {})) if best_proc else {"profile": profile}
+                zoom = float(action_params.get("zoom_factor", 1.6 if defect_in == "FRAMING_TOO_SMALL" else 0.0))
+                az = int(action_params.get("azimuth", 35))
+                el = int(action_params.get("elevation", 20))
+
+                if priority_tier == "P0_FLAGGED_USER":
+                    stats["flagged_user_processed"] += 1
+
+                verified = False
+                vres = {}
+                rel_str = ""
+
+                src_model = find_primary_3d_file(Path(row["path"]))
+                if src_model is not None:
+                    retry_num = int(qitem.get("retries", 0)) + 1
+                    ts = int(_time.time())
+                    out_png = THUMBS_DIR / f"f3d_auto_{uid[:14]}_r{retry_num}_{ts}.png"
+                    rel_str = f"_Thumbnails/{out_png.name}"
+                    rendered_ok, render_msg, r_sec = render_with_f3d(
+                        src_model, out_png, profile=profile, zoom_factor=zoom, azimuth=az, elevation=el
+                    )
+                    stats["processed"] += 1
+                    if not rendered_ok:
+                        qitem["retries"] = retry_num
+                        qitem["status"] = "FAILED_AFTER_RETRY"
+                        conn.execute(
+                            "UPDATE assets SET vision_qa_status = ? WHERE asset_id = ?",
+                            (f"REJECT:{render_msg}:FAILED_AFTER_RETRY", uid),
+                        )
+                        stats["failed_after_retry"] += 1
+                        memory.update_procedure_score(row["track"], defect_in, root_cause_hint, action_params, passed=False, fixed_issue=False)
+                        memory.record_episode(uid, row["track"], defect_in, "f3d_render", "FAILED", render_msg)
+                        results.append({"uid": uid, "tier": priority_tier, "status": "FAILED", "reason": render_msg, "render_sec": r_sec})
+                        queue[uid] = qitem
+                        continue
+                    verified, vres = verify_before_completion(uid, row["name"], row["track"], out_png, rel_str, profile=profile)
+                    qitem["retries"] = retry_num
+                    fixed_issue = verified and (vres.get("defect", "NONE") == "NONE")
+                    memory.update_procedure_score(row["track"], defect_in, root_cause_hint, action_params, passed=verified, fixed_issue=fixed_issue)
+                else:
+                    asset_p = Path(row["path"])
+                    cand_imgs = [
+                        p for p in (asset_p.rglob("*") if asset_p.is_dir() else [asset_p])
+                        if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+                    ][:40]
+                    best_img, _ = select_best_preview(cand_imgs, track=row["track"])
+                    if best_img is not None:
+                        ts = int(_time.time())
+                        out_png = THUMBS_DIR / f"curated_auto_{uid[:14]}_{ts}.png"
+                        rel_str = f"_Thumbnails/{out_png.name}"
+                        try:
+                            from studio_vision_curator import auto_trim_preview
+                            auto_trim_preview(best_img, out_png)
+                        except Exception:
+                            ensure_target_profile(best_img, profile=profile, out_path=out_png)
+                        verified, vres = verify_before_completion(uid, row["name"], row["track"], out_png, rel_str, profile=profile)
+                        if not verified:
+                            sibling_img = rescue_from_sibling_pack(conn, uid, row["name"], row["track"], row["path"])
+                            if sibling_img is not None:
+                                ts = int(_time.time())
+                                out_png = THUMBS_DIR / f"sibling_auto_{uid[:14]}_{ts}.png"
+                                rel_str = f"_Thumbnails/{out_png.name}"
+                                ensure_target_profile(sibling_img, profile=profile, out_path=out_png)
+                                verified, vres = verify_before_completion(uid, row["name"], row["track"], out_png, rel_str, profile=profile)
+                    else:
+                        sibling_img = rescue_from_sibling_pack(conn, uid, row["name"], row["track"], row["path"])
+                        if sibling_img is not None:
+                            ts = int(_time.time())
+                            out_png = THUMBS_DIR / f"sibling_auto_{uid[:14]}_{ts}.png"
+                            rel_str = f"_Thumbnails/{out_png.name}"
+                            ensure_target_profile(sibling_img, profile=profile, out_path=out_png)
+                            verified, vres = verify_before_completion(uid, row["name"], row["track"], out_png, rel_str, profile=profile)
+
+                    if not verified and rel_str == "":
+                        has_blend = (asset_p.suffix.lower() == ".blend") or (asset_p.is_dir() and any(asset_p.rglob("*.blend")))
+                        qa_tag = "NEEDS_BLENDER_RENDER" if has_blend else "REJECT:UNSUPPORTED_FORMAT:FAILED_AFTER_RETRY"
+                        conn.execute("UPDATE assets SET vision_qa_status = ? WHERE asset_id = ?", (qa_tag, uid))
+                        qitem["retries"] = int(qitem.get("retries", 0)) + 1
+                        qitem["status"] = qa_tag
+                        stats["unsupported_or_missing"] += 1
+                        memory.record_episode(uid, row["track"], defect_in, "f3d_lookup", "FAILED", qa_tag)
+                        results.append({"uid": uid, "tier": priority_tier, "status": "UNSUPPORTED", "tag": qa_tag})
+                        queue[uid] = qitem
+                        continue
+
+                if verified:
+                    conn.execute(
+                        "UPDATE assets SET has_preview = 1, preview_rel = ?, vision_qa_status = 'PASS', user_flagged = 0 WHERE asset_id = ?",
+                        (rel_str, uid),
+                    )
+                    delete_superseded_thumb(old_rel, rel_str)
+                    stats["verified_pass"] += 1
+                    memory.record_episode(uid, row["track"], defect_in, "auto_repair+vlm", "PASS", "verified_pass")
+                    results.append({"uid": uid, "tier": priority_tier, "status": "PASS", "prev": rel_str})
+                else:
+                    defect_out = vres.get("defect", "UNKNOWN")
+                    qitem["status"] = "FAILED_AFTER_RETRY"
+                    conn.execute(
+                        "UPDATE assets SET has_preview = 1, preview_rel = ?, vision_qa_status = ? WHERE asset_id = ?",
+                        (rel_str, f"REJECT:{defect_out}:FAILED_AFTER_RETRY", uid),
+                    )
+                    delete_superseded_thumb(old_rel, rel_str)
+                    stats["failed_after_retry"] += 1
+                    memory.record_episode(uid, row["track"], defect_out, "auto_repair+vlm", "FAILED_AFTER_RETRY", vres.get("root_cause", ""))
+                    results.append({"uid": uid, "tier": priority_tier, "status": "FAILED_AFTER_RETRY", "defect": defect_out})
+
+                queue[uid] = qitem
+
+            conn.commit()
+
+        REPROCESS_QUEUE_PATH.write_text(json.dumps(queue, indent=2, ensure_ascii=False), encoding="utf-8")
+        memory.save()
+
+        studio_core.record_audit_event(
+            "auto_repair_previews",
+            started_at,
+            "OK",
+            reason=f"processed={stats['processed']}, verified_pass={stats['verified_pass']}, failed={stats['failed_after_retry']}, unsupported={stats['unsupported_or_missing']}",
+            changed=stats["verified_pass"] > 0,
+            details=stats,
+        )
+        return {"preflight": pre_info, "stats": stats, "results": results}
+
+    if not watch:
+        return _repair_pass()
+
+    while True:
+        try:
+            _repair_pass()
+        except KeyboardInterrupt:
+            break
+        _time.sleep(watch_interval)
+    return {"status": "WATCH_STOPPED", "stats": stats}
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Studio Image Agent (Reinforcement Memory + F3D + Manual Lock)")
     ap.add_argument("--purge-ads", action="store_true", help="P0: Permanently delete promo/ad images and clear DB links")
     ap.add_argument("--f3d-reprocess", action="store_true", help="P0 Flagged + P1 F3D render & verification batch")
     ap.add_argument("--audit-slice", type=int, default=0, help="Audit N unchecked/flagged 3D assets")
+    ap.add_argument("--auto-repair", action="store_true", help="Run continuous auto-repair previews pass")
+    ap.add_argument("--watch", action="store_true", help="Watch mode: loop auto-repair every N seconds")
+    ap.add_argument("--watch-interval", type=int, default=60, help="Watch loop interval seconds (default 60)")
     ap.add_argument("--limit", type=int, default=15, help="Batch limit")
     ap.add_argument("--profile", type=str, default="gallery", choices=list(TARGET_PROFILES.keys()), help="Target size profile")
     args = ap.parse_args()
@@ -1357,6 +2156,8 @@ if __name__ == "__main__":
         print(json.dumps(f3d_reprocess_batch(limit=args.limit, profile=args.profile), indent=2, ensure_ascii=False))
     elif args.audit_slice > 0:
         print(json.dumps(audit_unchecked_slice(limit=args.audit_slice), indent=2, ensure_ascii=False))
+    elif args.auto_repair:
+        print(json.dumps(auto_repair_previews(limit=args.limit, profile=args.profile, watch=args.watch, watch_interval=args.watch_interval), indent=2, ensure_ascii=False))
     else:
         ok, info = preflight_check(require_f3d=True)
         print(json.dumps({"preflight_ok": ok, "info": info, "blueprint_loaded": BLUEPRINT_PATH.exists()}, indent=2, ensure_ascii=False))

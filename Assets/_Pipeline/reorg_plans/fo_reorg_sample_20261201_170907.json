@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-01T17:09:07.016116+00:00",
+  "source": "knowledge.db",
+  "dest_root": "G:\\Games-dev\\Assets",
+  "operations": [
+    {
+      "id": "op_0001_2df73c",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\04_Combat_Weapons\\cannon_hit_ship_short.ogg",
+      "dest_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\04_Combat_Weapons\\cannon_hit_ship_short\\cannon_hit_ship_short.ogg",
+      "category": "04_Audio_Music/04_Combat_Weapons",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"cannon_hit_ship_short\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0002_d2f4e6",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\02_Ambience_Environments\\amb_waterdrip_1.flac",
+      "dest_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\02_Ambience_Environments\\amb_waterdrip_1\\amb_waterdrip_1.flac",
+      "category": "04_Audio_Music/02_Ambience_Environments",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0004_881a38",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\02_Ambience_Environments\\horror ambient.wav",
+      "dest_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\02_Ambience_Environments\\horror ambient\\horror ambient.wav",
+      "category": "04_Audio_Music/02_Ambience_Environments",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"horror ambient\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0005_b80615",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\99_General_SFX_Packs\\fire.wav",
+      "dest_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\99_General_SFX_Packs\\fire\\fire.wav",
+      "category": "04_Audio_Music/99_General_SFX_Packs",
+      "confidence": 100,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"fire\"→Fire & Fireworks",
+      "enabled": true
+    },
+    {
+      "id": "op_0006_ce9120",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\99_General_SFX_Packs\\lose sound 2 - 1_0.wav",
+      "dest_path": "G:\\Games-dev\\Assets\\04_Audio_Music\\99_General_SFX_Packs\\lose sound 2 - 1_0\\lose sound 2 - 1_0.wav",
+      "category": "04_Audio_Music/99_General_SFX_Packs",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"lose sound 2 - 1_0\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0008_7c4020",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\willow_basket_handle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\willow_basket_handle\\willow_basket_handle.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-01T17:09:04.994775+00:00",
+  "source": "loose_category_models",
+  "dest_root": "G:\\Games-dev\\Assets",
+  "operations": [
+    {
+      "id": "op_0001_e6a3af",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\01_2D_Assets\\05_UI_GUI\\Lowpoly_Apocalyptic_Buildings_By_Majadroid\\Apocalyptic Scene.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\_Review_Unsorted\\Apocalyptic Scene\\Apocalyptic Scene.blend",
+      "category": "02_3D_Assets/_Review_Unsorted",
+      "confidence": 40,
+      "reason": "[track_corrected_by_extension/keyword_low] keyword_low:\"Apocalyptic Scene\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0002_09ef36",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\01_2D_Assets\\06_VFX_Particles\\goldbullets.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\_Review_Unsorted\\goldbullets\\goldbullets.blend",
+      "category": "02_3D_Assets/_Review_Unsorted",
+      "confidence": 0,
+      "reason": "[track_corrected_by_extension/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0003_27691a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\buildings_pack2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\buildings_pack2\\buildings_pack2.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword] keyword:\"buildings_pack2\"→Architecture & Construction",
+      "enabled": true
+    },
+    {
+      "id": "op_0004_863c8f",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi2..blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi2\\Medi2..blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0005_9acd01",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi3..blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi3\\Medi3..blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0006_147251",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi4..blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\Medi4\\Medi4..blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0007_bc756a",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\medievalshackwood.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\01_Modular_Building_Kits\\medievalshackwood\\medievalshackwood.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0008_3b5033",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\grass.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\grass\\grass.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"grass\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0009_62009b",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\LowPolyNatureProject - EA04 Tiny Forest_free.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\03_Nature_Foliage_Terrain\\LowPolyNatureProject - EA04 Tiny Forest_free\\LowPolyNatureProject - EA04 Tiny Forest_free.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"LowPolyNatureProject - EA04 Tiny Forest_free\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0010_5a54ea",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Astec Cup.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Astec Cup\\Astec Cup.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0011_f99057",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Bedroom.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Bedroom\\Bedroom.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0012_7846cb",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Table_and_Bench.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\Table_and_Bench\\Table_and_Bench.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"Table_and_Bench\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0013_2ba501",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\table_medieval_trestle.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\04_Interior_Furniture\\table_medieval_trestle\\table_medieval_trestle.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/keyword_low] keyword_low:\"table_medieval_trestle\"",
+      "enabled": true
+    },
+    {
+      "id": "op_0014_fea490",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alchemy.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alchemy\\alchemy.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    },
+    {
+      "id": "op_0015_6a4d05",
+      "type": "move",
+      "source_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alex.2.5.2.blend",
+      "dest_path": "G:\\Games-dev\\Assets\\02_3D_Assets\\02_Environments_Architecture\\05_Fantasy_Medieval_Props\\alex.2.5.2\\alex.2.5.2.blend",
+      "category": "02_3D_Assets/02_Environments_Architecture",
+      "confidence": 85,
+      "reason": "[isolate_loose_in_studio_category/]",
+      "enabled": true
+    }
+  ]
+}

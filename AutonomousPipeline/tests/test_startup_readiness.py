@@ -1,8 +1,9 @@
-"""Tests for the unified studio launcher readiness contract."""
+﻿"""Tests for the unified studio launcher readiness contract."""
 from __future__ import annotations
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +55,13 @@ class TestStartupReadinessSummary(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["failed"], ["comfyui"])
 
+
+
+    def test_process_match_does_not_count_its_own_powershell_query(self):
+        with mock.patch.object(start_all_services.subprocess, "check_output", return_value="4242") as check:
+            self.assertTrue(start_all_services._proc_running("txtai_search_service.py"))
+        command = check.call_args.args[0][3]
+        self.assertIn("Name -notin @('powershell.exe','pwsh.exe')", command)
 
     def test_watchdog_is_disabled_until_manual_approval_guard_is_present(self):
         import tempfile

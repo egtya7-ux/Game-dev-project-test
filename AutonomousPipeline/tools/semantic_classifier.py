@@ -37,45 +37,76 @@ from tools.gpu_guard import gpu_job  # noqa: E402
 KNOWLEDGE_DB = studio_core.DB_PATH
 GATEWAY_CHAT_URL = "http://127.0.0.1:8788/v1/chat/completions"
 
+# SigLIP 2 performs materially better with concrete visual descriptions than short category names.
+# These are mutually exclusive candidate descriptions; softmax below is relative to this candidate set,
+# not a calibrated probability that a prediction is objectively correct.
 THEME_LABELS = [
-    "Modern Military and Tactical Combat",
-    "Sci-Fi and Futuristic Cyberpunk",
-    "Medieval Fantasy and Magic",
-    "Modern Urban and Industrial",
-    "Nature, Forest, and Organic Wildlife",
-    "Horror and Post-Apocalyptic",
-    "Stylized Cartoon and Low-Poly Arcade",
+    "A modern military soldier wearing tactical combat armor and military equipment.",
+    "A futuristic science fiction or cyberpunk character, robot, or technology.",
+    "A medieval fantasy warrior, archer, knight, castle, or magical creature.",
+    "A modern urban or industrial environment, building, or street scene.",
+    "An animal, natural environment, forest, or organic creature.",
+    "A horror monster, undead creature, zombie, or post-apocalyptic scene.",
+    "A stylized cartoon, pixel art, or low-poly game character or prop.",
 ]
 
 THEME_CANONICAL = {
-    "Modern Military and Tactical Combat": "Military/Tactical",
-    "Sci-Fi and Futuristic Cyberpunk": "Sci-Fi",
-    "Medieval Fantasy and Magic": "Fantasy/Medieval",
-    "Modern Urban and Industrial": "Urban/Modern",
-    "Nature, Forest, and Organic Wildlife": "Nature/Organic",
-    "Horror and Post-Apocalyptic": "Horror/Post-Apocalyptic",
-    "Stylized Cartoon and Low-Poly Arcade": "Stylized/Cartoon",
+    THEME_LABELS[0]: "Military/Tactical",
+    THEME_LABELS[1]: "Sci-Fi",
+    THEME_LABELS[2]: "Fantasy/Medieval",
+    THEME_LABELS[3]: "Urban/Modern",
+    THEME_LABELS[4]: "Nature/Organic",
+    THEME_LABELS[5]: "Horror/Post-Apocalyptic",
+    THEME_LABELS[6]: "Stylized/Cartoon",
 }
 
 ROLE_LABELS = [
-    "modern firearm, gun, pistol, or rifle",
-    "tactical military helmet or ballistic riot armor",
-    "melee weapon such as axe, sword, or dagger",
-    "3D humanoid character or creature",
-    "vehicle, car, aircraft, or mech",
-    "building, architecture, or environment structure",
-    "small prop, furniture, container, or tool",
+    "A modern military soldier or tactical character wearing combat armor and equipment.",
+    "A firearm such as a rifle, pistol, machine gun, or other ranged weapon.",
+    "A melee weapon such as a sword, axe, dagger, or hammer.",
+    "A fantasy character such as an archer, knight, mage, or monster.",
+    "A science fiction robot, mech, android, or futuristic character.",
+    "A vehicle such as a car, truck, aircraft, or spacecraft.",
+    "A building, architecture, or large environment structure.",
+    "A small game prop, furniture item, container, or handheld tool.",
 ]
 
+ROLE_CANONICAL = {
+    ROLE_LABELS[0]: "military/tactical character",
+    ROLE_LABELS[1]: "firearm/ranged weapon",
+    ROLE_LABELS[2]: "melee weapon",
+    ROLE_LABELS[3]: "fantasy character",
+    ROLE_LABELS[4]: "sci-fi character/mech",
+    ROLE_LABELS[5]: "vehicle",
+    ROLE_LABELS[6]: "building/environment",
+    ROLE_LABELS[7]: "prop/furniture/tool",
+}
+
 AUDIO_LABELS = [
-    "gunshot, explosion, or combat weapon sound effect",
-    "footsteps, impact, or foley sound effect",
-    "user interface button click or menu sound",
-    "ambient nature, wind, rain, or city background",
-    "orchestral, electronic, or background game music",
-    "horror drone, monster growl, or scary sound",
-    "human voice, dialogue, or character shout",
+    "the sound of a gunshot or explosion",
+    "the sound of footsteps walking or running",
+    "the sound of a hard impact, hit, or punch",
+    "the sound of a user interface button click",
+    "the sound of metallic objects clanging or striking together",
+    "the sound of a monster growling, snarling, or roaring",
+    "the sound of wind, rain, or nature ambience",
+    "the sound of orchestral or electronic game music",
+    "the sound of a human speaking or shouting",
+    "the sound of a mechanical engine or machine",
 ]
+
+AUDIO_CANONICAL = {
+    AUDIO_LABELS[0]: "gunshot/explosion",
+    AUDIO_LABELS[1]: "footsteps",
+    AUDIO_LABELS[2]: "impact/foley",
+    AUDIO_LABELS[3]: "UI sound",
+    AUDIO_LABELS[4]: "metallic impact/clanging",
+    AUDIO_LABELS[5]: "monster/growl",
+    AUDIO_LABELS[6]: "nature ambience",
+    AUDIO_LABELS[7]: "game music",
+    AUDIO_LABELS[8]: "human voice/dialogue",
+    AUDIO_LABELS[9]: "mechanical engine",
+}
 
 _MODEL_CACHE: dict[str, Any] = {}
 
@@ -157,6 +188,7 @@ def _gateway_text_fallback(name_hint: str, kind: str = "3d") -> dict[str, Any]:
         role = str(parsed.get("top_role") or "small prop, furniture, container, or tool")[:64]
         return {
             "ok": True, "fallback_used": True, "provider": "hybrid_gateway_8788",
+            "classification_basis": "filename_text_only", "visual_evidence": False,
             "top_theme": theme, "top_theme_confidence": 0.5,
             "top_role": role, "top_role_confidence": 0.5,
             "all_themes": [(theme, 0.5)],
@@ -175,6 +207,7 @@ def _gateway_text_fallback(name_hint: str, kind: str = "3d") -> dict[str, Any]:
             theme, role = "Urban/Modern", "small prop, furniture, container, or tool"
         return {
             "ok": True, "fallback_used": True, "provider": "deterministic_keyword_fallback",
+            "classification_basis": "filename_text_only", "visual_evidence": False,
             "gateway_error": str(exc)[:120],
             "top_theme": theme, "top_theme_confidence": 0.35,
             "top_role": role, "top_role_confidence": 0.35,
@@ -201,28 +234,40 @@ def classify_image_siglip2(
         processor, model, device = _get_siglip2(model_id)
         img = Image.open(p).convert("RGB")
 
-        def _score(labels: list[str]) -> list[tuple[str, float]]:
+        def _score(labels: list[str]) -> list[tuple[str, float, float]]:
             inputs = processor(text=labels, images=img, padding="max_length", max_length=64, return_tensors="pt").to(device)
             with torch.no_grad():
-                out = model(**inputs)
-                probs = torch.sigmoid(out.logits_per_image[0]).detach().cpu().tolist()
-            return sorted(zip(labels, probs), key=lambda x: -x[1])
+                logits = model(**inputs).logits_per_image[0].float()
+                relative = torch.softmax(logits, dim=0).detach().cpu().tolist()
+                raw_sigmoid = torch.sigmoid(logits).detach().cpu().tolist()
+            return sorted(
+                [(label, float(rel), float(raw)) for label, rel, raw in zip(labels, relative, raw_sigmoid)],
+                key=lambda item: -item[1],
+            )
 
         theme_scores = _score(THEME_LABELS)
         role_scores = _score(ROLE_LABELS)
-        top_theme_raw, top_theme_conf = theme_scores[0]
-        top_role, top_role_conf = role_scores[0]
+        top_theme_raw, top_theme_conf, top_theme_raw_score = theme_scores[0]
+        top_role_raw, top_role_conf, top_role_raw_score = role_scores[0]
         return {
             "ok": True,
             "fallback_used": False,
+            "provider": "siglip2",
             "model": model_id,
             "device": device,
             "image": str(p),
+            "classification_basis": "actual_image_pixels",
+            "visual_evidence": True,
+            "classification_state": "suggested_not_verified",
+            "requires_human_review": True,
+            "confidence_kind": "relative_candidate_probability",
             "top_theme": THEME_CANONICAL[top_theme_raw],
-            "top_theme_confidence": round(float(top_theme_conf), 4),
-            "top_role": top_role,
-            "top_role_confidence": round(float(top_role_conf), 4),
-            "all_themes": [(THEME_CANONICAL[k], round(float(v), 4)) for k, v in theme_scores[:3]],
+            "top_theme_confidence": round(top_theme_conf, 4),
+            "top_theme_raw_sigmoid_score": round(top_theme_raw_score, 6),
+            "top_role": ROLE_CANONICAL[top_role_raw],
+            "top_role_confidence": round(top_role_conf, 4),
+            "top_role_raw_sigmoid_score": round(top_role_raw_score, 6),
+            "all_themes": [(THEME_CANONICAL[k], round(v, 4)) for k, v, _raw in theme_scores[:3]],
         }
 
     try:
@@ -262,9 +307,17 @@ def classify_audio_clap(
             "model": model_id,
             "device": device,
             "audio": str(p),
+            "classification_basis": "actual_audio_waveform",
+            "classification_state": "suggested_not_verified",
+            "requires_human_review": True,
             "top_label": res[0]["label"],
+            "top_category": AUDIO_CANONICAL.get(res[0]["label"], "unmapped_audio"),
             "confidence": round(float(res[0]["score"]), 4),
-            "top_3": [(r["label"], round(float(r["score"]), 4)) for r in res[:3]],
+            "top_3": [
+                {"category": AUDIO_CANONICAL.get(r["label"], "unmapped_audio"),
+                 "description": r["label"], "score": round(float(r["score"]), 4)}
+                for r in res[:3]
+            ],
         }
 
     try:
@@ -281,7 +334,7 @@ def classify_audio_clap(
         return fb
 
 
-def fix_asset_tags_in_db(asset_id: str, *, db_path: Path = KNOWLEDGE_DB) -> dict[str, Any]:
+def fix_asset_tags_in_db(asset_id: str, *, approved: bool = False, db_path: Path = KNOWLEDGE_DB) -> dict[str, Any]:
     """Re-classify an asset's preview with SigLIP 2 and update its themes_json via studio_core."""
     ro = _open_ro(db_path)
     try:
@@ -301,7 +354,24 @@ def fix_asset_tags_in_db(asset_id: str, *, db_path: Path = KNOWLEDGE_DB) -> dict
     res = classify_image_siglip2(str(img_path))
     if not res.get("ok"):
         return res
-    themes = [t for t, sc in res["all_themes"] if sc >= 0.05][:2] or [res["top_theme"]]
+    if res.get("fallback_used") or res.get("visual_evidence") is False:
+        return {
+            "ok": False,
+            "error": "NON_VISUAL_FALLBACK_NOT_PERSISTED",
+            "classification_basis": res.get("classification_basis", "filename_text_only"),
+            "classification": res,
+        }
+    if not approved:
+        return {
+            "ok": True,
+            "state": "REVIEW_REQUIRED",
+            "persisted": False,
+            "reason": "HUMAN_APPROVAL_REQUIRED",
+            "asset_id": asset_id,
+            "name": row["name"],
+            "suggestion": res,
+        }
+    themes = [t for t, _score in res["all_themes"][:2]] or [res["top_theme"]]
 
     conn = studio_core.get_db_connection(db_path)
     try:
@@ -322,9 +392,10 @@ def batch_retag_3d_siglip2(
     limit: int = 100,
     model_id: str = "google/siglip2-base-patch16-224",
     *,
+    apply: bool = False,
     db_path: Path = KNOWLEDGE_DB,
 ) -> dict[str, Any]:
-    """Load SigLIP 2 ONCE under gpu_guard and re-tag up to N non-locked 3D assets via studio_core."""
+    """Classify up to N non-locked 3D assets; database writes require apply=True."""
     ro = _open_ro(db_path)
     try:
         rows = [
@@ -347,6 +418,9 @@ def batch_retag_3d_siglip2(
         ro.close()
 
     updated = 0
+    missing_file = 0
+    failed = 0
+    failure_samples: list[dict[str, str]] = []
     samples: list[dict[str, Any]] = []
     device = "cpu"
     with gpu_job(owner="semantic_classifier:batch_3d", uses_comfyui=False):
@@ -359,26 +433,34 @@ def batch_retag_3d_siglip2(
             for r in rows:
                 img_path = ASSETS_ROOT / r["preview_rel"]
                 if not img_path.is_file():
+                    missing_file += 1
+                    if len(failure_samples) < 12:
+                        failure_samples.append({"asset_id": r["asset_id"], "reason": "PREVIEW_FILE_MISSING"})
                     continue
                 try:
                     img = Image.open(img_path).convert("RGB")
                     t_in = processor(text=THEME_LABELS, images=img, padding="max_length", max_length=64, return_tensors="pt").to(device)
                     r_in = processor(text=ROLE_LABELS, images=img, padding="max_length", max_length=64, return_tensors="pt").to(device)
                     with torch.no_grad():
-                        t_probs = torch.sigmoid(model(**t_in).logits_per_image[0]).detach().cpu().tolist()
-                        r_probs = torch.sigmoid(model(**r_in).logits_per_image[0]).detach().cpu().tolist()
+                        t_logits = model(**t_in).logits_per_image[0].float()
+                        r_logits = model(**r_in).logits_per_image[0].float()
+                        t_probs = torch.softmax(t_logits, dim=0).detach().cpu().tolist()
+                        r_probs = torch.softmax(r_logits, dim=0).detach().cpu().tolist()
                     t_ranked = sorted(zip(THEME_LABELS, t_probs), key=lambda x: -x[1])
                     r_ranked = sorted(zip(ROLE_LABELS, r_probs), key=lambda x: -x[1])
-                    themes = [THEME_CANONICAL[k] for k, v in t_ranked[:2] if v >= 0.05] or [THEME_CANONICAL[t_ranked[0][0]]]
-                    top_role = r_ranked[0][0][:64]
+                    themes = [THEME_CANONICAL[k] for k, _v in t_ranked[:2]]
+                    top_role = ROLE_CANONICAL[r_ranked[0][0]]
                     updates.append((json.dumps(themes, ensure_ascii=False), top_role, r["asset_id"]))
                     updated += 1
                     if len(samples) < 8:
                         samples.append({"name": r["name"], "themes": themes, "role": top_role})
-                except Exception:
+                except Exception as exc:
+                    failed += 1
+                    if len(failure_samples) < 12:
+                        failure_samples.append({"asset_id": r["asset_id"], "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
                     continue
 
-            if updates:
+            if updates and apply:
                 conn = studio_core.get_db_connection(db_path)
                 try:
                     conn.execute("BEGIN")
@@ -394,16 +476,25 @@ def batch_retag_3d_siglip2(
                     conn.close()
         finally:
             unload_models()
-    return {"ok": True, "device": device, "processed": updated, "samples": samples}
+    return {
+        "ok": True, "complete": failed == 0 and missing_file == 0,
+        "state": "APPLIED" if apply else "REVIEW_REQUIRED",
+        "persisted": bool(apply and updated),
+        "apply_requested": bool(apply),
+        "device": device, "attempted": len(rows), "processed": updated,
+        "missing_file": missing_file, "failed": failed,
+        "failure_samples": failure_samples, "samples": samples,
+    }
 
 
 def batch_retag_audio_clap(
     limit: int = 30,
     model_id: str = "laion/clap-htsat-unfused",
     *,
+    apply: bool = False,
     db_path: Path = KNOWLEDGE_DB,
 ) -> dict[str, Any]:
-    """Load CLAP ONCE under gpu_guard and classify up to N non-locked audio assets via studio_core."""
+    """Classify up to N non-locked audio assets; database writes require apply=True."""
     ro = _open_ro(db_path)
     try:
         rows = [
@@ -424,6 +515,10 @@ def batch_retag_audio_clap(
         ro.close()
 
     updated = 0
+    missing_file = 0
+    failed = 0
+    skipped_short_audio = 0
+    failure_samples: list[dict[str, str]] = []
     samples: list[dict[str, Any]] = []
     device = "cpu"
     with gpu_job(owner="semantic_classifier:batch_audio", uses_comfyui=False):
@@ -435,21 +530,28 @@ def batch_retag_audio_clap(
             for r in rows:
                 ap = ASSETS_ROOT / r["audio_sample_rel"]
                 if not ap.is_file():
+                    missing_file += 1
+                    if len(failure_samples) < 12:
+                        failure_samples.append({"asset_id": r["asset_id"], "reason": "AUDIO_SAMPLE_FILE_MISSING"})
                     continue
                 try:
                     wav, _sr = librosa.load(str(ap), sr=48000, mono=True, duration=8.0)
                     if wav.size < 1600:
+                        skipped_short_audio += 1
                         continue
                     res = clf(wav, candidate_labels=AUDIO_LABELS)
-                    top_role = res[0]["label"][:64]
+                    top_role = AUDIO_CANONICAL.get(res[0]["label"], "unmapped_audio")[:64]
                     updates.append((top_role, r["asset_id"]))
                     updated += 1
                     if len(samples) < 6:
                         samples.append({"name": r["name"], "role": top_role, "conf": round(float(res[0]["score"]), 3)})
-                except Exception:
+                except Exception as exc:
+                    failed += 1
+                    if len(failure_samples) < 12:
+                        failure_samples.append({"asset_id": r["asset_id"], "reason": f"{type(exc).__name__}: {str(exc)[:180]}"})
                     continue
 
-            if updates:
+            if updates and apply:
                 conn = studio_core.get_db_connection(db_path)
                 try:
                     conn.execute("BEGIN")
@@ -465,8 +567,52 @@ def batch_retag_audio_clap(
                     conn.close()
         finally:
             unload_models()
-    return {"ok": True, "device": device, "processed": updated, "samples": samples}
+    return {
+        "ok": True, "complete": failed == 0 and missing_file == 0 and skipped_short_audio == 0,
+        "state": "APPLIED" if apply else "REVIEW_REQUIRED",
+        "persisted": bool(apply and updated),
+        "apply_requested": bool(apply),
+        "device": device, "attempted": len(rows), "processed": updated,
+        "missing_file": missing_file, "failed": failed,
+        "skipped_short_audio": skipped_short_audio,
+        "failure_samples": failure_samples, "samples": samples,
+    }
 
+
+
+def _run_orchestrated_batch(workload_id: str, batch_fn: Any, *, limit: int, model_id: str, apply: bool = False) -> dict[str, Any]:
+    """Run semantic inference through Resource Orchestrator while the batch owns gpu_guard."""
+    from tools.resource_orchestrator import run_orchestrated_job
+
+    execution_context = {
+        "classifier": workload_id,
+        "model_id": model_id,
+        "batch_limit": int(limit),
+        "apply_requested": bool(apply),
+        "evidence_basis": "direct_local_model_inference",
+        "gpu_guard_owner": "semantic_classifier_batch",
+    }
+    outcome = run_orchestrated_job(
+        workload_id,
+        lambda: batch_fn(limit=limit, model_id=model_id, apply=apply),
+        result_is_success=lambda result: bool(result.get("ok") and result.get("complete", True)),
+        manage_gpu_guard=False,
+        execution_context=execution_context,
+    )
+    if "result" not in outcome:
+        return {
+            "ok": False,
+            "state": outcome.get("state", "ORCHESTRATION_BLOCKED"),
+            "error": outcome.get("reason", "SEMANTIC_BATCH_NOT_STARTED"),
+            "preflight": outcome,
+            "execution_context": execution_context,
+        }
+    result = dict(outcome["result"])
+    result["ok"] = bool(outcome.get("ok"))
+    result["orchestrator_state"] = outcome.get("state")
+    result["telemetry"] = outcome.get("telemetry")
+    result["execution_context"] = execution_context
+    return result
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Zero-shot SigLIP 2 & CLAP Semantic Classifier")
@@ -474,7 +620,8 @@ def main() -> int:
     parser.add_argument("--audio", help="Classify a single audio file with CLAP")
     parser.add_argument("--fix-asset", help="Fix themes/role in knowledge.db for one asset_id")
     parser.add_argument("--batch-3d", type=int, default=0, help="Re-tag N 3D assets with SigLIP 2")
-    parser.add_argument("--batch-audio", type=int, default=0, help="Re-tag N audio assets with CLAP")
+    parser.add_argument("--batch-audio", type=int, default=0, help="Classify N audio assets with CLAP (review-only by default)")
+    parser.add_argument("--apply", action="store_true", help="Persist classifier suggestions to the database; requires explicit operator approval")
     args = parser.parse_args()
 
     if args.image:
@@ -484,13 +631,19 @@ def main() -> int:
         print(json.dumps(classify_audio_clap(args.audio), indent=2, ensure_ascii=False))
         return 0
     if args.fix_asset:
-        print(json.dumps(fix_asset_tags_in_db(args.fix_asset), indent=2, ensure_ascii=False))
+        print(json.dumps(fix_asset_tags_in_db(args.fix_asset, approved=args.apply), indent=2, ensure_ascii=False))
         return 0
     if args.batch_3d > 0:
-        print(json.dumps(batch_retag_3d_siglip2(args.batch_3d), indent=2, ensure_ascii=False))
+        print(json.dumps(_run_orchestrated_batch(
+            "semantic_siglip2", batch_retag_3d_siglip2,
+            limit=args.batch_3d, model_id="google/siglip2-base-patch16-224", apply=args.apply,
+        ), indent=2, ensure_ascii=False))
         return 0
     if args.batch_audio > 0:
-        print(json.dumps(batch_retag_audio_clap(args.batch_audio), indent=2, ensure_ascii=False))
+        print(json.dumps(_run_orchestrated_batch(
+            "semantic_clap", batch_retag_audio_clap,
+            limit=args.batch_audio, model_id="laion/clap-htsat-unfused", apply=args.apply,
+        ), indent=2, ensure_ascii=False))
         return 0
     parser.print_help()
     return 1

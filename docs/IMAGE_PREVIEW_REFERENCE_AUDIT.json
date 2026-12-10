@@ -1,0 +1,269 @@
+{
+  "generated_at": "2026-12-08",
+  "scope": "read-only metadata/path audit; no database or asset files changed",
+  "assets_scanned": 3131,
+  "gallery_image_references": 4800,
+  "missing_preview_paths": 0,
+  "broken_gallery_image_references": 51,
+  "invalid_gallery_json_rows": 0,
+  "missing_previews": [],
+  "broken_gallery_references": [
+    {
+      "asset_id": "c963da48-f523-5c55-a55c-7b10cfedb90a",
+      "name": "11 Free Pixel Art Explosion Sprites",
+      "gallery_image": "01_2D_Assets/06_VFX_Particles/11_Free_Pixel_Art_Explosion_Sprites/COUPON.png"
+    },
+    {
+      "asset_id": "7b73e21f-1340-5414-910f-744235db3319",
+      "name": "75864 House4Upload blend",
+      "gallery_image": "_Thumbnails/blend_0e5f658ac569.png"
+    },
+    {
+      "asset_id": "char_0e41ad2e0dc3",
+      "name": "A Smasher",
+      "gallery_image": "_Thumbnails/ind_e252f5693f.png"
+    },
+    {
+      "asset_id": "db99e935-74f5-5e30-9a5b-315fdb28434d",
+      "name": "Armored Knight",
+      "gallery_image": "_Thumbnails/blend_0923be63b167.png"
+    },
+    {
+      "asset_id": "b410b060-9f96-54d2-9748-95628ac19a2f",
+      "name": "Blacksmith",
+      "gallery_image": "_Thumbnails/blend_4d25cd1a4839.png"
+    },
+    {
+      "asset_id": "a1e9bf79-c640-5db6-a2cf-69c6c3d940e9",
+      "name": "City Backgrounds Pixel Art",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/City_Backgrounds_Pixel_Art/COUPON.png"
+    },
+    {
+      "asset_id": "aea341f1-1b6b-564c-90bf-960ee85ff224",
+      "name": "Clothing 32x32 Pixel Icons",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Consumables_Loot/Clothing_32x32_Pixel_Icons/Coupon by craftpix.pdf.png"
+    },
+    {
+      "asset_id": "85bfebd4-5f1f-5bae-8a85-a3ee6d706f20",
+      "name": "Clouds Pixel Art Asset Pack",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Clouds_Pixel_Art_Asset_Pack/COUPON.png"
+    },
+    {
+      "asset_id": "acd1bd2f-04c1-552a-9b89-6813774cf893",
+      "name": "Crystal Cave Pixel Art Backgrounds",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Crystal_Cave_Pixel_Art_Backgrounds/COUPON.png"
+    },
+    {
+      "asset_id": "8dde3616-6df7-5657-89d5-1cefff13ceb3",
+      "name": "Cyberpunk Resource Pixel Art 32x32 Icons",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Consumables_Loot/Cyberpunk_Resource_Pixel_Art_32x32_Icons/Coupon by craftpix.pdf.png"
+    },
+    {
+      "asset_id": "84f3e1ab-938c-5e76-b758-1bcfba6a5143",
+      "name": "Dwarf Avatars 64x64 Pixel Icon Pack",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Skills_Abilities/Dwarf_Avatars_64x64_Pixel_Icon_Pack/COUPON.png"
+    },
+    {
+      "asset_id": "a3e32a50-72d4-5f3b-b654-3937a7f8184f",
+      "name": "FBXs",
+      "gallery_image": "_Thumbnails/f3d_e2d2694b87f5.png"
+    },
+    {
+      "asset_id": "d78f5be6-901f-5cfa-8800-4ab10f00e50c",
+      "name": "Factory Boss Enemies Asset Pack For Cyberpunk",
+      "gallery_image": "01_2D_Assets/01_Characters/Heroes_NPCs/Factory_Boss_Enemies_Asset_Pack_For_Cyberpunk/COUPON.png"
+    },
+    {
+      "asset_id": "96a1df25-e72f-5992-9b29-9b91c16ab7aa",
+      "name": "Fantasy Enemies Pixel Art Sprite Pack",
+      "gallery_image": "01_2D_Assets/01_Characters/Heroes_NPCs/Fantasy_Enemies_Pixel_Art_Sprite_Pack/COUPON.png"
+    },
+    {
+      "asset_id": "735d7512-2a3d-5496-b175-ba136fa2a89e",
+      "name": "Goblin Loot Icons 32x32 Pixel Art",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Consumables_Loot/Goblin_Loot_Icons_32x32_Pixel_Art/COUPON.png"
+    },
+    {
+      "asset_id": "285ac66b-c176-521d-afb7-5ed07636e942",
+      "name": "Green Zone Tileset Pixel Art",
+      "gallery_image": "01_2D_Assets/02_Environments/Tilesets_Platforms/Green_Zone_Tileset_Pixel_Art/Coupon by craftpix.png"
+    },
+    {
+      "asset_id": "3575d9de-b3ea-5096-928b-64fe86ad31ec",
+      "name": "GunPack Vol.1",
+      "gallery_image": "_Thumbnails/f3d_0f2e94cca216.png"
+    },
+    {
+      "asset_id": "c6e6119a-17ea-50ce-b97b-ffd5b4d24123",
+      "name": "Guns Icon 32x32 Pixel Pack",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Weapons_Armor/Guns_Icon_32x32_Pixel_Pack/Coupon by craftpix.pdf.png"
+    },
+    {
+      "asset_id": "f1a0829b-75b4-534d-9e37-c127fb27d4a7",
+      "name": "Halloween Decorations Characters And Items Pixel Art",
+      "gallery_image": "01_2D_Assets/01_Characters/Heroes_NPCs/Halloween_Decorations_Characters_And_Items_Pixel_Art/Coupon by craftpix.png"
+    },
+    {
+      "asset_id": "16b83abe-223a-5ed5-8453-388484d6f966",
+      "name": "Knight Character Sprites Pixel Art",
+      "gallery_image": "01_2D_Assets/01_Characters/Heroes_NPCs/Knight_Character_Sprites_Pixel_Art/COUPON.png"
+    },
+    {
+      "asset_id": "267a85e6-4fd4-5f0b-a14c-bd91ec385402",
+      "name": "Low Poly Raft on the desert",
+      "gallery_image": "_Thumbnails/f3d_79f7b9ce4e33.png"
+    },
+    {
+      "asset_id": "39d9d73f-533e-51ac-bb2c-50c1c97a1bfc",
+      "name": "Medieval Houses 3d Low Poly Pack",
+      "gallery_image": "_Thumbnails/f3d_275e451fe718.png"
+    },
+    {
+      "asset_id": "3a428845-4493-5ee9-ad2e-67e38719b3f0",
+      "name": "MedievalHousePack04",
+      "gallery_image": "_Thumbnails/blend_bef389d4ee7e.png"
+    },
+    {
+      "asset_id": "995e7737-e82d-5845-81a5-3c94c45da66b",
+      "name": "Melee Weapon Pixel Icons For Cyberpunk",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Weapons_Armor/Melee_Weapon_Pixel_Icons_For_Cyberpunk/Coupon by craftpix.pdf.png"
+    },
+    {
+      "asset_id": "6048789c-7ed2-57c7-8ee8-2057bb25ad54",
+      "name": "Mining Pixel 32x32 Icons",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Consumables_Loot/Mining_Pixel_32x32_Icons/Coupon by craftpix.pdf.png"
+    },
+    {
+      "asset_id": "1cfdd2c7-136b-5adb-8c3e-fef1d3e6562e",
+      "name": "Mountain Backgrounds Pixel Art",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Mountain_Backgrounds_Pixel_Art/COUPON.png"
+    },
+    {
+      "asset_id": "6c570c86-1fe7-5df6-87fa-93c519168f51",
+      "name": "Mountain Peak Pixel Art Backgrounds",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Mountain_Peak_Pixel_Art_Backgrounds/COUPON.png"
+    },
+    {
+      "asset_id": "01f754e1-7918-51a2-8408-310354d03dee",
+      "name": "Music And Sounds For Cyberpunk Game Pack 1",
+      "gallery_image": "04_Audio_Music/05_Magic_SciFi_SFX/Music_And_Sounds_For_Cyberpunk_Game_Pack_1/COUPON.png"
+    },
+    {
+      "asset_id": "fa00ada5-4c0a-5486-8188-fac2b45607b6",
+      "name": "Old Cars Pixel Art Asset Pack",
+      "gallery_image": "01_2D_Assets/04_Vehicles/Old_Cars_Pixel_Art_Asset_Pack/COUPON.png"
+    },
+    {
+      "asset_id": "0fc3d1b0-76e0-5105-9547-44297e4d11bd",
+      "name": "Path And Road Top Down Pixel Tileset",
+      "gallery_image": "01_2D_Assets/02_Environments/Tilesets_Platforms/Path_And_Road_Top_Down_Pixel_Tileset/COUPON.png"
+    },
+    {
+      "asset_id": "83505282-2086-58a9-97cd-ae60d3b5dbc0",
+      "name": "Pirate Stuff Pixel Art Icons",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Consumables_Loot/Pirate_Stuff_Pixel_Art_Icons/COUPON.png"
+    },
+    {
+      "asset_id": "4acd403f-369f-5ef1-aee4-c0dbb36a4ffd",
+      "name": "Pixel Art Abandoned Places Background Collection",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Pixel_Art_Abandoned_Places_Background_Collection/COUPON.png"
+    },
+    {
+      "asset_id": "c67ee11d-f660-5fa7-b970-21c21e9eb299",
+      "name": "Pixel Art Fantasy 2d Battlegrounds",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Pixel_Art_Fantasy_2d_Battlegrounds/COUPON.png"
+    },
+    {
+      "asset_id": "99dd23f5-6b2e-5273-983e-257f1fc30ac5",
+      "name": "Post Apocalypse Pixel Art Backgrounds For Game Projects",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Post_Apocalypse_Pixel_Art_Backgrounds_For_Game_Projects/COUPON.png"
+    },
+    {
+      "asset_id": "aeed21f5-5fb3-5df0-9fd4-57a835c618d5",
+      "name": "Protective Suit Against Radiation And Things Pixel Art",
+      "gallery_image": "01_2D_Assets/03_Items_Icons/Weapons_Armor/Protective_Suit_Against_Radiation_And_Things_Pixel_Art/Coupon by craftpix.pdf.png"
+    },
+    {
+      "asset_id": "4e836264-73ff-5e1b-a444-4ca177e3cd87",
+      "name": "Samurai Pixel Art Sprite Sheets",
+      "gallery_image": "01_2D_Assets/01_Characters/Heroes_NPCs/Samurai_Pixel_Art_Sprite_Sheets/COUPON.png"
+    },
+    {
+      "asset_id": "c4cfe2cc-447a-5c92-98a9-be85b9126923",
+      "name": "Scrolling City Backgrounds Pixel Art",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Scrolling_City_Backgrounds_Pixel_Art/COUPON.png"
+    },
+    {
+      "asset_id": "4a319825-2986-562d-9562-b924d89e5307",
+      "name": "Seaport Tileset 32x32 Pixel Art For Platformer",
+      "gallery_image": "01_2D_Assets/02_Environments/Tilesets_Platforms/Seaport_Tileset_32x32_Pixel_Art_For_Platformer/COUPON.png"
+    },
+    {
+      "asset_id": "83c57788-f68d-55e3-94dc-b1d060c319f6",
+      "name": "Skeleton Pixel Art Sprite Sheets",
+      "gallery_image": "01_2D_Assets/01_Characters/Enemies_Monsters/Skeleton_Pixel_Art_Sprite_Sheets/COUPON.png"
+    },
+    {
+      "asset_id": "d0ddd8ed-5be0-5fda-b55d-49d7d76b0a2e",
+      "name": "Sky With Clouds Background Pixel Art Set",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Sky_With_Clouds_Background_Pixel_Art_Set/COUPON.png"
+    },
+    {
+      "asset_id": "f008e3ab-5b0a-5813-88cc-e559e2f19700",
+      "name": "Sky With Clouds Pixel Art Backgrounds Pack 3",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Sky_With_Clouds_Pixel_Art_Backgrounds_Pack_3/COUPON.png"
+    },
+    {
+      "asset_id": "6f71b499-10da-533e-9b77-70bcdeb9ce38",
+      "name": "Steampunk Cityscape Pixel Backgrounds",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Steampunk_Cityscape_Pixel_Backgrounds/COUPON.png"
+    },
+    {
+      "asset_id": "6e851816-82b6-5007-80d3-eff1dbce1913",
+      "name": "Stone 3d Low Poly Models",
+      "gallery_image": "_Thumbnails/f3d_453e0f06cca5.png"
+    },
+    {
+      "asset_id": "char_a7f3e416f310",
+      "name": "UltronAOU",
+      "gallery_image": "_Thumbnails/ind_1e24b6814f.png"
+    },
+    {
+      "asset_id": "33d7c5d1-c2e5-5032-86cf-4ea9963ce308",
+      "name": "Underwater World Pixel Art Backgrounds",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Underwater_World_Pixel_Art_Backgrounds/COUPON.png"
+    },
+    {
+      "asset_id": "4bff798c-f983-5173-856e-662e98eb4121",
+      "name": "Winter Nature Pixel Game Backgrounds",
+      "gallery_image": "01_2D_Assets/02_Environments/Backgrounds_Parallax/Winter_Nature_Pixel_Game_Backgrounds/COUPON.png"
+    },
+    {
+      "asset_id": "29819902-0946-500a-a4d3-0074fb547097",
+      "name": "barbed wire double sided model",
+      "gallery_image": "_Thumbnails/f3d_6286a2cb1c0c.png"
+    },
+    {
+      "asset_id": "100ffc4c-bab2-5be4-808f-a2262f95535e",
+      "name": "beast.blend",
+      "gallery_image": "_Thumbnails/blend_55f823bfb7c2.png"
+    },
+    {
+      "asset_id": "a9f55257-d1fd-5be2-86b9-792a57ac26b5",
+      "name": "electric rifle",
+      "gallery_image": "_Thumbnails/f3d_0d08f30ce94b.png"
+    },
+    {
+      "asset_id": "7d2cc93f-a619-51d3-b362-17cb43d93e6e",
+      "name": "homem low poly",
+      "gallery_image": "_Thumbnails/f3d_c4409b279059.png"
+    },
+    {
+      "asset_id": "9d90dfb9-63d4-523e-b1dd-2333b22205f8",
+      "name": "soviet special sniper rifle 3d",
+      "gallery_image": "_Thumbnails/f3d_d7f075b9204b.png"
+    }
+  ],
+  "invalid_gallery_json": [],
+  "recommended_action": "Review broken references by asset identity; rebuild gallery image lists from verified folder contents only after per-asset preview."
+}

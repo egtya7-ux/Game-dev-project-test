@@ -1,0 +1,420 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "startedAt": "2026-12-03T10:38:56.395Z",
+  "specification": {
+    "path": "G:\\Games-dev\\.archify\\architecture-gamesdev-studio-20261203\\candidate.json",
+    "sha256": "490323eb6f584c7e89f2c31d23f830b412fcc6723e1b504e0285fecd345b0773",
+    "bytes": 5817
+  },
+  "artifact": {
+    "path": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+    "sha256": "e002a55f3c330af7df3b0b1ae3c5fdec8cbf82f5a5d10e0c7ad13dd4fcf987f4",
+    "bytes": 958514
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\archify\\archify\\bin\\archify.mjs",
+        "deliver",
+        "architecture",
+        "G:\\Games-dev\\.archify\\architecture-gamesdev-studio-20261203\\candidate.json",
+        "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "490323eb6f584c7e89f2c31d23f830b412fcc6723e1b504e0285fecd345b0773",
+          "bytes": 5817
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 7098,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\archify\\archify\\bin\\archify.mjs",
+        "deliver",
+        "architecture",
+        "G:\\Games-dev\\.archify\\architecture-gamesdev-studio-20261203\\candidate.json",
+        "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "8cf288a7-3dbb-43eb-9db9-4baad088d275",
+        "ok": true,
+        "command": "deliver",
+        "type": "architecture",
+        "input": "G:\\Games-dev\\.archify\\architecture-gamesdev-studio-20261203\\candidate.json",
+        "output": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "specification": {
+          "sha256": "490323eb6f584c7e89f2c31d23f830b412fcc6723e1b504e0285fecd345b0773",
+          "bytes": 5817
+        },
+        "artifact": {
+          "sha256": "e002a55f3c330af7df3b0b1ae3c5fdec8cbf82f5a5d10e0c7ad13dd4fcf987f4",
+          "bytes": 958514
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 197,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\archify\\archify\\bin\\archify.mjs",
+        "check",
+        "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "artifact": {
+          "sha256": "e002a55f3c330af7df3b0b1ae3c5fdec8cbf82f5a5d10e0c7ad13dd4fcf987f4",
+          "bytes": 958514
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 2,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 11.4,
+            "desktopReadabilityIssues": 0,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 6.000000665712241,
+            "maxBends": 2,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1.072,
+            "routesOverSuggestedStretch": 0,
+            "minSegmentPx": 40,
+            "minInteriorSegmentPx": 99.8,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [
+              {
+                "left": {
+                  "id": "cc-to-gallery",
+                  "from": "control_center",
+                  "to": "gallery",
+                  "label": "health :8765",
+                  "collectionIndex": 2,
+                  "artifactIndex": 3
+                },
+                "right": {
+                  "id": "sup-to-mcp",
+                  "from": "sdk_supervisor",
+                  "to": "vs_unity_blender",
+                  "label": "MCP / Track Gate",
+                  "collectionIndex": 11,
+                  "artifactIndex": 12
+                },
+                "point": [
+                  681.75,
+                  254
+                ]
+              },
+              {
+                "left": {
+                  "id": "cc-to-db",
+                  "from": "control_center",
+                  "to": "knowledge_db",
+                  "label": "read-only :ro",
+                  "collectionIndex": 3,
+                  "artifactIndex": 4
+                },
+                "right": {
+                  "id": "sup-to-mcp",
+                  "from": "sdk_supervisor",
+                  "to": "vs_unity_blender",
+                  "label": "MCP / Track Gate",
+                  "collectionIndex": 11,
+                  "artifactIndex": 12
+                },
+                "point": [
+                  951.15,
+                  254
+                ]
+              }
+            ],
+            "detours": []
+          },
+          "leadingSpace": {
+            "measured": true,
+            "emptyTopPx": 48,
+            "emptyTopRatio": 0.046,
+            "occupiedTop": 48,
+            "viewBoxTop": 0,
+            "canvasHeight": 1034,
+            "typicalNodeHeight": 72,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": 7.5,
+            "requestedTargetMet": false,
+            "hardFloorPx": 6,
+            "hardFloorMet": true,
+            "minimumOwner": {
+              "kind": "boundary",
+              "id": null
+            },
+            "minimumSourceTextPx": 9.012904225806452,
+            "minimumProjectedTextPx": 6.000000665712241,
+            "semanticTextCount": 36
+          },
+          "issues": []
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "8cf288a7-3dbb-43eb-9db9-4baad088d275"
+      }
+    },
+    "browser-check": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": 51,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\mrfad\\.gemini\\config\\skills\\archify\\archify\\bin\\archify.mjs",
+        "browser-check",
+        "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "--json",
+        "--require-provenance"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "fail",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "8cf288a7-3dbb-43eb-9db9-4baad088d275",
+        "artifact": {
+          "path": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+          "sha256": "e002a55f3c330af7df3b0b1ae3c5fdec8cbf82f5a5d10e0c7ad13dd4fcf987f4",
+          "bytes": 958514
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "not-checked",
+          "executable": null
+        },
+        "diagnostics": [
+          {
+            "code": "viewer/evidence-path-conflict",
+            "severity": "error",
+            "message": "browser-check will not replace the existing unowned evidence path \"G:\\Games-dev\\Assets\\architecture_visual.browser-check.json\".",
+            "subject": {
+              "artifact": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+              "evidencePath": "G:\\Games-dev\\Assets\\architecture_visual.browser-check.json"
+            },
+            "evidence": {
+              "reason": {
+                "code": "ownership-artifact-mismatch"
+              }
+            },
+            "supportedFixes": [
+              "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+            ]
+          }
+        ],
+        "containment": {
+          "status": "fail",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": []
+        },
+        "themeStates": {
+          "status": "fail",
+          "viewports": []
+        },
+        "readability": {
+          "status": "fail",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": []
+        },
+        "viewerChrome": {
+          "status": "fail",
+          "viewports": []
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "receipt": "architecture_visual.browser-check.json",
+          "files": []
+        },
+        "error": "browser-check will not replace the existing unowned evidence path \"G:\\Games-dev\\Assets\\architecture_visual.browser-check.json\"."
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/evidence-path-conflict",
+      "severity": "error",
+      "message": "browser-check will not replace the existing unowned evidence path \"G:\\Games-dev\\Assets\\architecture_visual.browser-check.json\".",
+      "subject": {
+        "artifact": "G:\\Games-dev\\Assets\\ARCHITECTURE_VISUAL.html",
+        "evidencePath": "G:\\Games-dev\\Assets\\architecture_visual.browser-check.json"
+      },
+      "evidence": {
+        "reason": {
+          "code": "ownership-artifact-mismatch"
+        }
+      },
+      "supportedFixes": [
+        "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "G:\\Games-dev\\Assets\\architecture_visual.finalize.json",
+    "summaryReceipt": "G:\\Games-dev\\Assets\\architecture_visual.finalize-summary.json",
+    "browserCheckReceipt": "G:\\Games-dev\\Assets\\architecture_visual.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "browser-check",
+  "finishedAt": "2026-12-03T10:39:05.040Z",
+  "durationMs": 8645,
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.4",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-03T01:03:44.201Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  }
+}

@@ -32,6 +32,11 @@ import studio_learnings as learnings
 import unified_search as usearch
 from integrations import fileorganizer_tools as ft
 from tools.gpu_guard import GpuBusyError, GpuUnhealthyError, INHERIT_ENV, gpu_job
+from tools.asset_dependency_mapper import analyze_asset_dependencies
+from tools.asset_unity_dependency_audit import audit_unity_guids
+from tools.asset_format_health import scan_3d_assets
+from tools.description_provenance import record_suggestion, list_suggestions, review_suggestion
+from tools.asset_relation_review import relation_candidates, list_reviews as list_relation_reviews, review_relation
 
 TAGS_FILE = PIPE / "studio_tags.json"
 
@@ -76,11 +81,143 @@ class StudioGalleryHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/api/preview-review-queue":
+            qs = parse_qs(parsed.query)
+            try:
+                result = agent.list_preview_review_queue(
+                    limit=int((qs.get("limit") or [40])[0]),
+                    scan_limit=int((qs.get("scan_limit") or [120])[0]),
+                    image_check_limit=int((qs.get("image_check_limit") or [32])[0]),
+                    audit_limit=int((qs.get("audit_limit") or [160])[0]),
+                    audit_offset=int((qs.get("audit_offset") or [0])[0]),
+                )
+                self._send_json(200 if result.get("ok") else 400, result)
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
         if parsed.path == "/api/browse":
             qs = parse_qs(parsed.query)
             asset_id = (qs.get("asset_id") or [""])[0]
-            res = agent.browse_asset_folder(asset_id)
+            try:
+                scan_limit = int((qs.get("scan_limit") or [160])[0])
+                image_check_limit = int((qs.get("image_check_limit") or [48])[0])
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "INVALID_SCAN_LIMIT"})
+                return
+            res = agent.browse_asset_folder(asset_id, scan_limit=scan_limit, image_check_limit=image_check_limit)
+            if res.get("ok"):
+                from tools.studio_contracts import build_asset_context
+                res["asset_context"] = build_asset_context(
+                    asset_id, name=res.get("name", ""), source_page="asset_library",
+                    operation="browse_and_preview", dry_run=True,
+                    correlation_id=(qs.get("correlation_id") or [None])[0],
+                )
             self._send_json(200 if res.get("ok") else 404, res)
+            return
+        if parsed.path == "/api/description-suggestions":
+            qs = parse_qs(parsed.query)
+            asset_id = (qs.get("asset_id") or [""])[0].strip()
+            try:
+                result = list_suggestions(asset_id=asset_id, limit=100)
+                self._send_json(200, result)
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+        if parsed.path == "/api/asset-dependency-reviews":
+            qs = parse_qs(parsed.query)
+            asset_id = (qs.get("asset_id") or [""])[0].strip()
+            try:
+                self._send_json(200, list_relation_reviews(asset_id=asset_id, limit=500))
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+        if parsed.path == "/api/unity-guid-audit":
+            qs = parse_qs(parsed.query)
+            try:
+                limit = max(100, min(int((qs.get("max_files") or [10000])[0]), 50000))
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "INVALID_SCAN_LIMIT"})
+                return
+            try:
+                result = audit_unity_guids(ROOT, max_files=limit)
+                qs_asset = (qs.get("asset_id") or [""])[0].strip()
+                if qs_asset:
+                    with studio_core.get_db_connection() as conn:
+                        asset_row = conn.execute("SELECT asset_id, path FROM assets WHERE asset_id = ?", (qs_asset,)).fetchone()
+                    if not asset_row:
+                        self._send_json(404, {"ok": False, "error": "ASSET_NOT_FOUND"})
+                        return
+                    asset_root = Path(asset_row["path"]).resolve(strict=True)
+                    if asset_root.is_file(): asset_root = asset_root.parent
+                    try:
+                        rel_root = asset_root.relative_to(ROOT.resolve(strict=True)).as_posix().rstrip("/")
+                    except ValueError:
+                        self._send_json(400, {"ok": False, "error": "ASSET_PATH_OUTSIDE_LIBRARY"})
+                        return
+                    def within_asset(path): return path == rel_root or path.startswith(rel_root + "/")
+                    result["asset_id"] = qs_asset
+                    result["resolved_edges"] = [edge for edge in result.get("resolved_edges", []) if within_asset(edge["source_path"]) or within_asset(edge["target_asset_path"])]
+                    result["unresolved"] = [item for item in result.get("unresolved", []) if any(within_asset(ref["source_path"]) for ref in item.get("references", []))]
+                    result["collisions"] = [item for item in result.get("collisions", []) if any(within_asset(path) for path in item.get("paths", []))]
+                self._send_json(200, result)
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+        if parsed.path == "/api/asset-format-health":
+            qs = parse_qs(parsed.query)
+            asset_id = (qs.get("asset_id") or [""])[0].strip()
+            try:
+                limit = max(1, min(int((qs.get("max_files") or [300])[0]), 1000))
+                max_bytes = max(1024 * 1024, min(int((qs.get("max_file_bytes") or [100 * 1024 * 1024])[0]), 512 * 1024 * 1024))
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "INVALID_SCAN_LIMIT"})
+                return
+            try:
+                scan_root = ROOT
+                if asset_id:
+                    with studio_core.get_db_connection() as conn:
+                        asset_row = conn.execute("SELECT asset_id, path FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()
+                    if not asset_row:
+                        self._send_json(404, {"ok": False, "error": "ASSET_NOT_FOUND"})
+                        return
+                    scan_root = Path(asset_row["path"]).resolve(strict=True)
+                    if scan_root.is_file(): scan_root = scan_root.parent
+                    try: scan_root.relative_to(ROOT.resolve(strict=True))
+                    except ValueError:
+                        self._send_json(400, {"ok": False, "error": "ASSET_PATH_OUTSIDE_LIBRARY"})
+                        return
+                result = scan_3d_assets(scan_root, max_files=limit, max_file_bytes=max_bytes)
+                result["asset_id"] = asset_id or None
+                self._send_json(200, result)
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+        if parsed.path == "/api/asset-dependencies":
+            qs = parse_qs(parsed.query)
+            asset_id = (qs.get("asset_id") or [""])[0].strip()
+            if not asset_id:
+                self._send_json(400, {"ok": False, "error": "MISSING_ASSET_ID"})
+                return
+            with studio_core.get_db_connection() as conn:
+                row = conn.execute(
+                    "SELECT asset_id, name, path FROM assets WHERE asset_id = ?",
+                    (asset_id,),
+                ).fetchone()
+            if not row:
+                self._send_json(404, {"ok": False, "error": "ASSET_NOT_FOUND"})
+                return
+            try:
+                max_files = max(500, min(int((qs.get("max_files") or [5000])[0]), 20000))
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "INVALID_SCAN_LIMIT"})
+                return
+            result = analyze_asset_dependencies(row["path"], max_files=max_files)
+            if result.get("ok"):
+                result["asset_id"] = row["asset_id"]
+                result["asset_name"] = row["name"]
+                result["relation_candidates"] = relation_candidates(result)
+                result["relation_review_ledger"] = list_relation_reviews(asset_id=row["asset_id"], limit=500)
+            self._send_json(200 if result.get("ok") else 400, result)
             return
         if parsed.path == "/api/model-file":
             qs = parse_qs(parsed.query)
@@ -289,6 +426,62 @@ class StudioGalleryHandler(SimpleHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8"))
         except Exception as e:
             self._send_json(400, {"ok": False, "error": f"INVALID_JSON:{e}"})
+            return
+
+        if parsed.path == "/api/describe-suggest":
+            res = agent.suggest_asset_description(
+                str(body.get("asset_id", "")), str(body.get("image_rel", ""))
+            )
+            if res.get("ok"):
+                try:
+                    record = record_suggestion(res)
+                    res["suggestion_id"] = record["suggestion_id"]
+                    res["suggestion_state"] = record["suggestion_state"]
+                    res["persisted"] = True
+                    res["canonical_metadata_updated"] = False
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": f"PROVENANCE_RECORD_FAILED:{exc}"})
+                    return
+            self._send_json(200 if res.get("ok") else 503, res)
+            return
+
+        if parsed.path == "/api/preview-review-decision":
+            result = agent.record_preview_review_decision(
+                asset_id=str(body.get("asset_id", "")),
+                candidate_rel=str(body.get("candidate_rel", "")),
+                decision=str(body.get("decision", "")),
+                note=str(body.get("note", "")),
+            )
+            self._send_json(200 if result.get("ok") else 400, result)
+            return
+
+        if parsed.path == "/api/description-suggestion-review":
+            result = review_suggestion(
+                str(body.get("suggestion_id", "")),
+                str(body.get("decision", "")),
+                str(body.get("note", "")),
+            )
+            self._send_json(200 if result.get("ok") else 400, result)
+            return
+
+        if parsed.path == "/api/asset-dependency-review":
+            submitted = body.get("relation") if isinstance(body.get("relation"), dict) else {}
+            asset_id = str(submitted.get("asset_id") or "").strip()
+            if not asset_id:
+                self._send_json(400, {"ok": False, "error": "MISSING_RELATION_ASSET_ID"})
+                return
+            with studio_core.get_db_connection() as conn:
+                asset_row = conn.execute("SELECT asset_id, path FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()
+            if not asset_row:
+                self._send_json(404, {"ok": False, "error": "ASSET_NOT_FOUND"})
+                return
+            verified_scan = analyze_asset_dependencies(asset_row["path"], max_files=20000)
+            verified = next((item for item in relation_candidates({**verified_scan, "asset_id": asset_id}) if item.get("relation_id") == submitted.get("relation_id")), None) if verified_scan.get("ok") else None
+            if not verified:
+                self._send_json(409, {"ok": False, "error": "RELATION_CANDIDATE_STALE_OR_INVALID"})
+                return
+            result = review_relation(verified, str(body.get("decision", "")), str(body.get("note", "")))
+            self._send_json(200 if result.get("ok") else 400, result)
             return
 
         if parsed.path == "/api/flag":

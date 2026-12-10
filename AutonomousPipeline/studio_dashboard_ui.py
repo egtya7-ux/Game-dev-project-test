@@ -211,6 +211,13 @@ UNIFIED_HTML_PAGE = r"""<!DOCTYPE html>
       </div>
     </div>
 
+    <div id="linked-asset-3d-card" class="card" style="display:none;margin-bottom:16px;">
+      <div class="card-title">معاينة الأصل المرتبط</div>
+      <div class="muted" id="linked-asset-3d-title">سيظهر هنا اسم الأصل ورقمه</div>
+      <div class="btn-row" style="margin-top:8px;"><a id="linked-asset-gallery-link" class="btn sm" target="_blank" rel="noopener noreferrer">فتح الأصل في المعرض مع الاحتفاظ بسياق العملية</a></div>
+      <div id="linked-asset-3d-status" class="meta-line">بانتظار تحميل المعاينة...</div>
+      <div id="linked-asset-3d-viewport" style="width:100%;min-height:360px;margin-top:10px;background:#090b0f;border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;"></div>
+    </div>
     <div id="repair-list">جاري جرد وتصنيف عناصر المكتبة...</div>
   </section>
 
@@ -378,6 +385,77 @@ function showTab(name) {
   if (name === 'services' || name === 'generate') refreshAll();
 }
 
+const _ccViewerScripts = new Map();
+function loadViewerScript(src, isModule = false) {
+  if (_ccViewerScripts.has(src)) return _ccViewerScripts.get(src);
+  const promise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    if (isModule) script.type = 'module';
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => { script.remove(); _ccViewerScripts.delete(src); reject(new Error('تعذر تحميل مكتبة المعاينة')); };
+    document.head.appendChild(script);
+  });
+  _ccViewerScripts.set(src, promise);
+  return promise;
+}
+async function loadLinkedAsset3DViewer(assetId, assetName) {
+  const card = document.getElementById('linked-asset-3d-card');
+  const title = document.getElementById('linked-asset-3d-title');
+  const status = document.getElementById('linked-asset-3d-status');
+  const viewport = document.getElementById('linked-asset-3d-viewport');
+  const galleryLink = document.getElementById('linked-asset-gallery-link');
+  if (!card || !assetId) return;
+  card.style.display = 'block';
+  title.textContent = (assetName || assetId) + ' · ' + assetId;
+  const linkedContext = window.STUDIO_LINK_CONTEXT || {};
+  const galleryQuery = new URLSearchParams({ asset: assetId });
+  if (linkedContext.correlation_id) galleryQuery.set('correlation_id', linkedContext.correlation_id);
+  if (galleryLink) galleryLink.href = 'http://127.0.0.1:8765/GALLERY.html?' + galleryQuery.toString();
+  status.textContent = 'جارٍ البحث عن ملف النموذج وتحميل المعاينة...';
+  viewport.replaceChildren();
+  try {
+    const galleryBase = 'http://127.0.0.1:8765';
+    const response = await fetch(galleryBase + '/api/model-file?asset_id=' + encodeURIComponent(assetId));
+    const data = await response.json();
+    if (!response.ok || !data.ok || !data.rel_url) {
+      status.textContent = 'لم يُعثر على ملف 3D صالح لهذا الأصل. راجع ملفات الأصل في المعرض.';
+      return;
+    }
+    const modelUrl = galleryBase + '/' + String(data.rel_url).split('/').map(encodeURIComponent).join('/');
+    const ext = String(data.ext || data.filename || '').toLowerCase().split('.').pop();
+    status.textContent = 'جارٍ تحميل ' + (data.filename || 'ملف النموذج') + '...';
+    if (ext === 'glb' || ext === 'gltf') {
+      if (!customElements.get('model-viewer')) {
+        await loadViewerScript('https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js', true);
+        await customElements.whenDefined('model-viewer');
+      }
+      const viewer = document.createElement('model-viewer');
+      viewer.setAttribute('src', modelUrl);
+      viewer.setAttribute('camera-controls', '');
+      viewer.setAttribute('auto-rotate', '');
+      viewer.setAttribute('shadow-intensity', '1');
+      viewer.setAttribute('environment-image', 'neutral');
+      viewer.style.cssText = 'width:100%;height:420px;background:#0f172a;';
+      viewport.appendChild(viewer);
+      viewer.addEventListener('load', () => { status.textContent = 'تم تحميل النموذج وخاماته: ' + data.filename; }, { once:true });
+      viewer.addEventListener('error', () => { status.textContent = 'تعذر عرض النموذج: ' + data.filename + '. تحقق من سلامة الملف.'; }, { once:true });
+    } else {
+      if (!window.OV) await loadViewerScript('https://cdn.jsdelivr.net/npm/online-3d-viewer@0.15.0/build/engine/o3dv.min.js');
+      if (!window.OV) throw new Error('3D_VIEWER_LIBRARY_UNAVAILABLE');
+      const viewer = new OV.EmbeddedViewer(viewport, {
+        backgroundColor: new OV.RGBAColor(15, 23, 42, 255),
+        defaultColor: new OV.RGBColor(180, 190, 205),
+        edgeSettings: new OV.EdgeSettings(false, new OV.RGBColor(0, 0, 0), 1)
+      });
+      viewer.LoadModelFromUrlList([modelUrl]);
+      status.textContent = 'عارض Online3DViewer يحمل ' + data.filename + '؛ قد يستغرق العرض لحظات.';
+    }
+  } catch (error) {
+    status.textContent = 'تعذر تحميل معاينة الأصل: ' + String(error.message || error);
+  }
+}
+
 function setRepairFilter(src) {
   document.getElementById('rep-source').value = src;
   loadRepairInventory();
@@ -403,6 +481,35 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[ch]));
+}
+
+function withJobContext(payload, operation) {
+  const linked = window.STUDIO_LINK_CONTEXT || {};
+  const assetId = payload.asset_id || '';
+  const isLinkedAsset = Boolean(assetId && linked.asset_id && assetId === linked.asset_id);
+  const sourcePage = isLinkedAsset ? (linked.source_page || 'asset_library') : 'command_center';
+  const correlationId = isLinkedAsset ? (linked.correlation_id || '') : '';
+  const approvalState = assetId ? 'pending' : 'not_required';
+  const enriched = {
+    ...payload,
+    source_page: sourcePage,
+    operation: operation || 'studio_operation',
+    correlation_id: correlationId,
+    dry_run: false,
+    approval_state: approvalState
+  };
+  if (assetId) {
+    enriched.asset_context = {
+      asset_id: assetId,
+      asset_name: isLinkedAsset ? (linked.asset_name || '') : '',
+      source_page: sourcePage,
+      operation: enriched.operation,
+      correlation_id: correlationId,
+      dry_run: false,
+      approval_state: approvalState
+    };
+  }
+  return enriched;
 }
 
 function renderModelStats(catKey, modelId, targetElId) {
@@ -635,7 +742,10 @@ async function openRepairActionModal(assetId, actionId, assetName, prevUrl) {
   if (actionId === 'smart_inspect') {
     openModal(`الفحص الذكي للمجلد: ${assetName}`, 'تحليل فعلي لمحتويات المجلد على القرص لتحديد السبب الحقيقي وأولوية الملفات الأصلية');
     document.getElementById('modal-steps').innerHTML = '<div class="muted">جاري دخول المجلد وفحص الصيغ والخامات والصور...</div>';
-    const r = await fetch('/api/repair/inspect?asset_id=' + encodeURIComponent(assetId));
+    const linkContext = window.STUDIO_LINK_CONTEXT || {};
+    const inspectParams = new URLSearchParams({ asset_id: assetId, source_page: linkContext.source_page || 'command_center' });
+    if (linkContext.correlation_id) inspectParams.set('correlation_id', linkContext.correlation_id);
+    const r = await fetch('/api/repair/inspect?' + inspectParams.toString());
     const d = await r.json();
     document.getElementById('modal-steps').innerHTML = `
       <div class="card" style="background:var(--bg);margin-bottom:12px;">
@@ -710,7 +820,7 @@ async function executeRepairFromModal(assetId, actionId, prevUrl) {
   };
   const entry = map[actionId];
   if (!entry) return;
-  const r = await fetch(entry[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry[1]) });
+  const r = await fetch(entry[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(withJobContext(entry[1], actionId)) });
   const j = await r.json();
   if (j.id) trackJobInModal(j.id, prevUrl);
 }
@@ -903,9 +1013,23 @@ async function refreshAll() {
 }
 
 loadModelCatalog();
-if (location.hash === '#generation') showTab('generate');
+const studioLinkParams = new URLSearchParams(location.search);
+const linkedAssetId = studioLinkParams.get('asset_id') || '';
+const linkedAssetName = studioLinkParams.get('asset_name') || linkedAssetId;
+window.STUDIO_LINK_CONTEXT = linkedAssetId ? {
+  asset_id: linkedAssetId,
+  asset_name: linkedAssetName,
+  source_page: 'asset_library',
+  correlation_id: studioLinkParams.get('correlation_id') || ''
+} : null;
+if (location.hash === '#generate' || location.hash === '#generation') showTab('generate');
 else if (location.hash === '#templates') showTab('templates');
-else loadRepairInventory();
+else showTab('repair');
+if (linkedAssetId) {
+  showTab('repair');
+  loadLinkedAsset3DViewer(linkedAssetId, linkedAssetName);
+  setTimeout(() => openRepairActionModal(linkedAssetId, 'smart_inspect', linkedAssetName, ''), 180);
+}
 refreshAll();
 setInterval(refreshAll, 15000);
 </script>

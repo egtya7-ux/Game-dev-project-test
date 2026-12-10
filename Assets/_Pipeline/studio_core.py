@@ -16,6 +16,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -205,12 +206,22 @@ def _lock_payload(owner: str) -> dict:
     }
 
 
-def _release_recovery_guard(guard_path: Path) -> None:
-    """Remove a recovery sidecar only when it is still owned by this process."""
+def _release_recovery_guard(guard_path: Path, expected_owner: str) -> None:
+    """Remove this thread's guard, retrying transient Windows reader locks."""
     try:
-        pid, _owner = _read_lock_info(guard_path)
-        if pid == os.getpid():
-            guard_path.unlink(missing_ok=True)
+        data = json.loads(guard_path.read_text(encoding="utf-8"))
+        if (int(data.get("pid", 0)) != os.getpid()
+                or data.get("owner") != expected_owner):
+            return
+        deadline = time.monotonic() + 1.0
+        while True:
+            try:
+                guard_path.unlink(missing_ok=True)
+                return
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) != 32 or time.monotonic() >= deadline:
+                    return
+                time.sleep(0.01)
     except Exception:
         pass
 
@@ -270,7 +281,8 @@ def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
     # behind and intentionally blocks automatic cleanup rather than risking
     # deletion of a newly acquired live GPU lock.
     guard_path = lock_path.with_name(lock_path.name + ".recovery")
-    guard_payload = _lock_payload(f"recovery:{owner}")
+    guard_owner = f"recovery:{owner}:{threading.get_ident()}:{time.monotonic_ns()}"
+    guard_payload = _lock_payload(guard_owner)
     guard_created, guard_note = _create_exclusive_lockfile(guard_path, guard_payload)
     if not guard_created:
         if guard_note == "ALREADY_EXISTS":
@@ -319,7 +331,7 @@ def acquire_lock(lock_path: Path, owner: str) -> tuple[bool, str]:
             return False, f"LOCK_ACQUIRE_RACE_LOST ({final_note})"
         return True, stale_note
     finally:
-        _release_recovery_guard(guard_path)
+        _release_recovery_guard(guard_path, guard_owner)
 
 def release_lock(lock_path: Path) -> bool:
     """Release lock ONLY if owned by the current process PID."""

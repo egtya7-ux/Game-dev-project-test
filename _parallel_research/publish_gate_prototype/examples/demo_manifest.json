@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "asset_id": "demo-oak-tree",
+  "display_name": "Demo Oak Tree",
+  "version": 1,
+  "files": [
+    { "path": "tree.glb", "role": "model", "required": true },
+    { "path": "preview.png", "role": "preview", "required": false }
+  ]
+}
