@@ -1,17 +1,17 @@
 # Coordination Changelog
 
-## 2026-12-10 â€” Agent C review and parallel work check
+## 2026-12-10 — Agent C review and parallel work check
 - User confirmed all three agents were launched; Agent C finished while A/B remained active.
 - Verified Agent C adapter test suite: 5 passed.
 - Verified Pyblish prototype suite: 7 passed.
 - Coordinator review found adapter is not yet wired to the existing Asset Intake schema/lifecycle; hard-coded project path and weak approval binding also block integration.
-- Recorded detailed review at COORDINATOR_REVIEW_AGENT_C.md; AGENT_C_STATUS.md now says REVIEWED â€” NOT ACCEPTED FOR INTEGRATION.
+- Recorded detailed review at COORDINATOR_REVIEW_AGENT_C.md; AGENT_C_STATUS.md now says REVIEWED — NOT ACCEPTED FOR INTEGRATION.
 - Agent A's STATUS.md shows preliminary routing diff analysis and patch artifacts, but required review, patch guide and tests remain unchecked.
 - Agent B worktree has ComfyUI bridge/GPU guard/job runner code; no status/final adapter deliverable yet. Environment cutover remains planned only.
 - No main source changes, production staging, GPU job, ComfyUI cutover, or Git history mutation performed.
 - Next: collect A/B final packages; build/test intake bridge; then integrate in controlled sequence.
 
-## 2026-12-10 â€” Agent runtime control and monitoring
+## 2026-12-10 — Agent runtime control and monitoring
 - Confirmed live processes for VS Code/Kilo, Hermes desktop/gateway, and AlphaCode desktop/CLI.
 - Desktop Commander connection supports shell/process/file control, not GUI screen/mouse/keyboard interaction.
 - AlphaCode CLI can run independent tasks; existing GUI debug control disabled, so no injection into current AlphaCode UI.
@@ -35,3 +35,10 @@
 - Re-ran complete unittest discovery: 391 tests, OK, 1 skipped, 36.278s.
 - `git remote prune origin --dry-run` found no stale remote branches. Preserved 26 live remote non-main refs because each has unmerged unique commits.
 - User authorized one WIP commit on main; no push.
+
+## 2026-12-11 ? WIP commit and final state
+- Committed integrated A/B changes, C archive/review, handoff updates, submodule metadata and scratch-artifact cleanup: `74aa5b2`.
+- ComfyUI M3 runner/configs relocated from ignored Sandbox prototype to canonical tracked `Assets/_Pipeline/comfyui_audio/`.
+- Full test suite passed: 391 tests, 1 skipped.
+- Local branches/worktrees reduced to main only. 26 remote branches retained because they exist on origin and contain unmerged commits; no stale refs found by remote prune dry-run.
+- Official launcher-owned services stopped safely after tests; txtai child process remains on 8789 because ownership could not be verified for stop.

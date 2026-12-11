@@ -1,14 +1,19 @@
 # Branch & Worktree Register
-Snapshot: 2026-12-11 integration checkpoint
+Snapshot: 2026-12-11 after WIP commit
 
-| Item | Current disposition |
-|---|---|
-| `main` | Canonical. HEAD `e483eaaa1985df0d9d02c2ba71de8a32d0d94461`; 3 commits ahead of origin/main. Keep. |
-| `wip/current-uncommitted` | Fast-forwarded into main; redundant local ref, remove after cleanup. |
-| `aquamarine-creek` | Agent A completed; routing changes reconciled; review archived at `docs/research/ROUTING_INTEGRATION_REVIEW_20261210.md`; remove worktree/ref. |
-| `graceful-principle` | Agent B completed; adapter copied to `Assets/_Pipeline`; remove worktree/ref. |
-| `warm-fontina` | Agent C completed but rejected for production integration; adapter archived under `_parallel_research/publish_gate_prototype/adapter_reviewed_not_integrated`; remove worktree/ref. |
-| `work/routing-hardening-20261208` | Source worktree no longer needed after A integration; remove after preserving integrated output. |
-| `work/comfyui-audio-20261208` | Source worktree no longer needed after B M3 files/docs were copied; remove after confirming canonical copies. |
+## Local working state
+- `main` ? sole local branch. HEAD `74aa5b2` (`Integrate agent routing and ComfyUI work; clean research artifacts`).
+- Sole worktree: `G:\Games-dev`.
+- No agent worktrees or agent-local branches remain.
 
-Remote-tracking branches are not local working branches and are not being deleted. No push is authorized.
+## Removed local branches/worktrees
+- `aquamarine-creek`, `graceful-principle`, `warm-fontina`
+- `work/routing-hardening-20261208`, `work/comfyui-audio-20261208`
+- `wip/current-uncommitted` (its 285-file snapshot was fast-forwarded into main before ref removal)
+
+## Remote branches
+- 26 non-main remote branches remain on `origin`. `git remote prune origin --dry-run` reports no stale remote refs.
+- All 26 remote branches currently exist on GitHub and each has 6?212 commits not contained in `origin/main`. They are unmerged remote work, not stale tracking refs; no remote branch was deleted.
+- Do not delete remote branches without reviewing PR status/ownership and explicit confirmation.
+
+No push performed.
