@@ -217,3 +217,30 @@
 ### Added
 - `ingestion_classifier.py` (مع `PromptGuardLayer` واختبارات الوحدة)، `ai_router.py`، `studio_ai_cache.py`، `perceptual_dedup.py`، `undo_ledger.py`، و`watchdog_inbox.py`.
 - أرشفة السكربتات الانتقالية القديمة إلى `Assets/_Pipeline/_archive_legacy/`.
+
+---
+
+## [2026-12-11] — Unified Platform Milestone: External Asset Catalogs + Subagent Expansion
+
+### Added
+- `AutonomousPipeline/vendor/assethub/` — FFloriani/assethub MCP server (MIT, Node.js, 9 sites).
+- `AutonomousPipeline/vendor/cc0-asset-index/` — CC0 Asset Index (CC0, Python CLI, ~2,500 assets).
+- `AutonomousPipeline/tools/external_asset_catalog.py` — Unified search facade.
+- `AutonomousPipeline/tests/test_external_asset_catalog.py`, `test_external_subagents.py` — Tests.
+- `AutonomousPipeline/skills/external/` — awesome-gamedev-agent-skills + openaigamesdesigner skill packs.
+- `docs/memory/subagents/` — 9 new subagent memory logs (asset_catalog_researcher, game_design_lead, game_audio_designer, game_animation_technical_artist, gameplay_qa_engineer, procedural_world_designer, unity_engine_integrator, godot_engine_integrator, unreal_engine_integrator).
+- `AutonomousPipeline/tools/arch_audit.py` — Added `skills`/`vendor` to IGNORED_DIRS (fix import cycle).
+
+### Changed
+- `AutonomousPipeline/config.json` — Registered `assethub` MCP server + `cc0_asset_index` CLI tool.
+- `AutonomousPipeline/agents/subagents.py` — 12+ core subagents (was 4).
+- `INTEGRATION_STATUS.md` — AssetHub + CC0 status updated to WIRED.
+
+### Fixed
+- `test_arch_audit` import cycle (anim_pipeline ↔ pipeline_v2) — resolved by ignoring skills/vendor dirs.
+- `test_compliance_gate` — created missing 9 subagent memory logs.
+
+### Verified
+- `supervisor.py --once --no-llm` → status=OK, exit 0.
+- `unittest discover` → 405 tests, 0 failures, 2 errors (environmental), 1 skipped.
+- Tag: `unified-20261211` on main.

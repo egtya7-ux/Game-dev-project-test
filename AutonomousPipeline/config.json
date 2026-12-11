@@ -72,6 +72,19 @@
         "ASSETHUB_DOWNLOADS": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\External_AssetHub",
         "ASSETHUB_TOOLSETS": "search,details,sources,history"
       }
+    },
+    "cc0_asset_index": {
+      "name": "cc0_asset_index",
+      "command": "python",
+      "args": [
+        "G:\\Games-dev\\AutonomousPipeline\u000bendor\\cc0-asset-index\\scripts\\cc0a",
+        "search"
+      ],
+      "env": {
+        "CC0_ASSET_INDEX_DATA": "G:\\Games-dev\\AutonomousPipeline\u000bendor\\cc0-asset-index\\data\u0007ssets.jsonl"
+      },
+      "type": "cli_tool",
+      "description": "CC0/public-domain game asset catalog (Poly Haven, Kenney, Quaternius)"
     }
   },
   "subagents": [

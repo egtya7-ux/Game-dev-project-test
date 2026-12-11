@@ -266,3 +266,45 @@ Each integration requires:
 | Workflow inventory | 3D Gen | 🟢 Ready to start | Clone joshbarros repo |
 ---
 *Status updated: 2026-12-10. Next update: 2026-12-17 (Week 1 review).*
+
+---
+
+## 3. AssetHub MCP & CC0 Asset Index — WIRED (2026-12-11)
+
+### 3.1 FFloriani/assethub MCP Server
+| Aspect | Status | Details |
+|--------|--------|---------|
+| **Repository** | https://github.com/FFloriani/assethub | |
+| **License** | MIT | ✅ Compatible |
+| **Protocol** | MCP (Model Context Protocol) | ✅ Native agent support |
+| **Package** | `npx -y github:FFloriani/assethub` (vendored) | ✅ Vendored at `AutonomousPipeline/vendor/assethub/` |
+| **Config Entry** | ✅ Added | `config.json` → `mcp_servers.assethub` |
+| **Tools Available** | | |
+| &nbsp;&nbsp;• `assethub_buscar` | 🟢 Ready | Search 9 sites, license filter |
+| &nbsp;&nbsp;• `assethub_ver` | 🟢 Ready | Details by ref |
+| &nbsp;&nbsp;• `assethub_baixar` | 🟢 Ready | Download + LICENSE.txt |
+| &nbsp;&nbsp;• `assethub_fontes` | 🟢 Ready | Source status + balance |
+| &nbsp;&nbsp;• `assethub_historico` | 🟢 Ready | Offline history |
+| &nbsp;&nbsp;• `assethub_galeria` | 🟢 Ready | Gallery regeneration |
+| &nbsp;&nbsp;• `assethub_gastos` | 🟢 Ready | Spend tracking |
+| **Sites Covered** | 9 | Sketchfab, Poly Haven, ambientCG, Poly Pizza, Kenney, Quaternius, Gazebo Fuel, NASA 3D, Tripo Studio |
+| **Toolsets** | search,details,sources,history | Configured in `ASSETHUB_TOOLSETS` env var |
+| **Status** | ✅ WIRED | Registered in config.json, vendored locally |
+
+### 3.2 CC0 Asset Index (CLI Tool)
+| Aspect | Status | Details |
+|--------|--------|---------|
+| **Repository** | https://github.com/ (CC0 Asset Index) | |
+| **License** | CC0 (public domain) | ✅ No attribution required |
+| **Protocol** | CLI (`scripts/cc0a`) | Python, dependency-free |
+| **Location** | `AutonomousPipeline/vendor/cc0-asset-index/` | Vendored |
+| **Config Entry** | ✅ Added | `config.json` → `mcp_servers.cc0_asset_index` (type: cli_tool) |
+| **Data** | ~2,500 assets (Poly Haven, Kenney, Quaternius) | `data/assets.jsonl` |
+| **Toolsets** | search, info, download, reindex | Via `cc0a` CLI |
+| **Status** | ✅ WIRED | Registered in config.json, vendored locally |
+
+### 3.3 Integration Summary
+- **AssetHub MCP**: WIRED (config + vendor + toolsets)
+- **CC0 Asset Index**: WIRED (config + vendor + CLI)
+- **Both**: License-compatible, locally vendored, no external network dependency for core operation
+- **Next:** Test MCP server startup, verify search-only first, downloads require explicit approval

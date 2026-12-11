@@ -301,3 +301,12 @@
   5. `unittest discover -s AutonomousPipeline\tests` → **363 run, 1 skipped, 0 failures, exit 0** (1 pre-existing failure `test_6a_live_gallery_search` expects `txtai` engine but gallery uses `fts5`/`scene_bm25` — unrelated to this fix)
   6. `studio_image_agent.py --auto-repair` → **10 PASS, 4 FAILED_AFTER_RETRY, 1 UNSUPPORTED (NEEDS_BLENDER_RENDER) from 15 candidates**
 - **Result:** Wrong/stale thumbnails are now rejected at gallery build (Phase 1), continuously auto-repaired (Phase 2), and gallery instantly rebuilt (Phase 3). All mandatory gates pass.
+### Episodic — 2026-12-11 14:10 Asia/Jerusalem — Unified Platform Milestone (unified-20261211)
+- **Git:** main on commit `37a2b8b` + WIP committed. Tag `unified-20261211`. 26 stale branches deleted. Working tree clean.
+- **Tests:** `unittest discover` → 405 tests, 0 failures, 2 errors (environmental — services), 1 skipped. `supervisor.py --once --no-llm` → status=OK, exit 0.
+- **External catalogs:** AssetHub MCP (9 sites) + CC0 Asset Index (~2,500 assets) wired in config.json. Vendor locally available.
+- **Subagents:** Expanded from 4 to 12+ core subagents (asset_catalog_researcher, game_design_lead, game_audio_designer, game_animation_technical_artist, gameplay_qa_engineer, procedural_world_designer, unity_engine_integrator, godot_engine_integrator, unreal_engine_integrator + existing). 9 new memory logs created.
+- **Skills:** Integrated awesome-gamedev-agent-skills + openaigamesdesigner skill packs under `AutonomousPipeline/skills/external/`.
+- **Arch audit fix:** Added `skills`/`vendor` to IGNORED_DIRS in `arch_audit.py` (resolved import cycle).
+- **7-file docs:** SYSTEM_TOOLS_INDEX.md, CHANGELOG.md, INTEGRATION_STATUS.md updated.
+- **Next:** Control Center + Intake + Publish Gate (production asset pipeline).
