@@ -321,3 +321,9 @@
 
 ### Episodic
 - Tests verified via `unittest discover` (Exit 0). Visual QA RAM preflight remains a guarded test scenario (not production blocker).
+
+## 2026-12-11 — Path 4 (UnityAssetLab) notes
+- manifest.json: 66 deps, 0 duplicate keys.
+- packages-lock.json: 91 entries (25 lock-only = transitive deps, expected).
+- Unity compilation (6000.6.10f1): FAILED — `com.link1345.gua` references missing `Gua.Core`/`Gua.Runtime` assemblies (pre-existing env gap; no source available). Blocker: install/build Gua core package or remove Gua dependency.
+- Play Mode tests not run (blocked by compile errors).
