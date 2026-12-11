@@ -40,5 +40,5 @@
 - Committed integrated A/B changes, C archive/review, handoff updates, submodule metadata and scratch-artifact cleanup: `74aa5b2`.
 - ComfyUI M3 runner/configs relocated from ignored Sandbox prototype to canonical tracked `Assets/_Pipeline/comfyui_audio/`.
 - Full test suite passed: 391 tests, 1 skipped.
-- Local branches/worktrees reduced to main only. 26 remote branches retained because they exist on origin and contain unmerged commits; no stale refs found by remote prune dry-run.
+- Local branches/worktrees reduced to main only. 27 remote branches retained because they exist on origin and contain unmerged commits; no stale refs found by remote prune dry-run.
 - Official launcher-owned services stopped safely after tests; txtai child process remains on 8789 because ownership could not be verified for stop.
