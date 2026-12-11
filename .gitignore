@@ -107,3 +107,10 @@ Sandbox/LODGroup_UnityAssetLab_Validation/UserSettings/
 Sandbox/LODGroup_UnityAssetLab_Validation/.vscode/
 Sandbox/LODGroup_UnityAssetLab_Validation/Build/
 Sandbox/LODGroup_UnityAssetLab_Validation/Builds/
+
+# Local caches & research artifacts
+.archify/
+.kilo/
+_parallel_research/
+Sandbox/
+*.bak

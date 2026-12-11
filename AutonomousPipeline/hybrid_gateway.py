@@ -5,10 +5,9 @@ verification-before-completion
 NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
 
 Single OpenAI-compatible /v1 + /v1/route entry point unifying:
-- LocalAI (8080) and Ollama (11434)
+- Local Ollama (11434)
 - Cloud providers (OpenRouter, NVIDIA NIM, plus Hermes CloudProviderPool from ai_router.py)
-- Automatic provider failover for unqualified models
-- Exact LocalAI/Ollama affinity for provider-qualified models (no cross-provider fallback)
+- Automatic provider failover with bounded timeout & retry
 - Per-provider cooldown (>= 15s for cloud providers) and 10-min circuit breaker
 - Request deduplication cache (prevents redundant identical LLM calls)
 - gpu.lock awareness and structured JSONL routing audit
@@ -30,17 +29,62 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from tools.agent_model_runtime import parse_model_reference
-from tools.routing_policy import classify_http_error, BudgetGuard
-
 PROJECT_ROOT = Path(__file__).resolve().parent
-PIPE_DIR = Path(r"G:\Games-dev\Assets\_Pipeline")
-if str(PIPE_DIR) not in sys.path:
-    sys.path.insert(0, str(PIPE_DIR))
+PIPE_DIR = PROJECT_ROOT.parent / "Assets" / "_Pipeline"
+for _p in (str(PROJECT_ROOT), str(PIPE_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from tools.agent_model_runtime import parse_model_reference  # noqa: E402
+from tools.routing_policy import (  # noqa: E402
+    BudgetGuard,
+    TASK_ROUTING_POLICY,
+    classify_http_error,
+    redact_secrets,
+)
 
 GPU_LOCK = PIPE_DIR / "gpu.lock"
 AUDIT_LOG = PROJECT_ROOT / "logs" / "hybrid_gateway.jsonl"
 PORT = 8788
+
+_PROVIDER_PIN_MAP = {
+    "localai": "localai_ram",
+    "ollama": "ollama_local",
+    "openrouter": "openrouter_cloud",
+    "nvidia": "nvidia_cloud",
+    "mistral": "mistral_cloud",
+}
+_CLOUD_UPSTREAM_NAMES = {"openrouter_cloud", "nvidia_cloud", "mistral_cloud"}
+
+
+def _parse_gateway_model_pin(requested_model: str) -> dict[str, str] | None:
+    """Parse explicit `provider::model_id` pins (local or cloud); return None for unqualified models."""
+    val = str(requested_model or "").strip()
+    if "::" not in val:
+        return None
+    prefix, model_id = val.split("::", 1)
+    prefix_l = prefix.strip().lower()
+    model_id = model_id.strip()
+    if prefix_l not in _PROVIDER_PIN_MAP:
+        raise ValueError(f"Unsupported provider prefix '{prefix_l}'. Supported: {', '.join(sorted(_PROVIDER_PIN_MAP))}")
+    if not model_id:
+        raise ValueError("Model ID cannot be empty after provider prefix.")
+    if prefix_l in ("localai", "ollama"):
+        # Delegate local-pin validation to the shared main361 parser (single source of truth).
+        ref = parse_model_reference(val)
+        assert ref is not None
+        return {
+            "provider": ref["provider"],
+            "upstream_name": _PROVIDER_PIN_MAP[ref["provider"]],
+            "model_id": ref["model_id"],
+            "qualified_model": ref["qualified_model"],
+        }
+    return {
+        "provider": prefix_l,
+        "upstream_name": _PROVIDER_PIN_MAP[prefix_l],
+        "model_id": model_id,
+        "qualified_model": f"{prefix_l}::{model_id}",
+    }
 
 
 def _load_extra_cloud_keys() -> dict[str, str]:
@@ -62,6 +106,9 @@ class HybridRouteController:
         circuit_breaker_seconds: float = 600.0,
         dedup_ttl_seconds: float = 60.0,
         max_dedup_entries: int = 256,
+        max_cloud_requests: int = 200,
+        max_cloud_tokens: int = 500_000,
+        budget_window_seconds: float = 3600.0,
     ) -> None:
         self.cooldown_seconds = cooldown_seconds
         self.circuit_breaker_seconds = circuit_breaker_seconds
@@ -69,14 +116,19 @@ class HybridRouteController:
         self.max_dedup_entries = max_dedup_entries
         self._lock = threading.Lock()
         self._last_used: dict[str, float] = {}
+        self._cooldown_until: dict[str, float] = {}
         self._consec_failures: dict[str, int] = {}
         self._circuit_open_until: dict[str, float] = {}
+        self._alerts: list[dict[str, Any]] = []
         self._dedup_cache: dict[str, tuple[float, int, bytes, str]] = {}
         self._inflight: dict[str, dict[str, Any]] = {}
-        self._rr_index = 0
-        self._model_circuit_open_until: dict[tuple[str, str], float] = {}
-        self._model_consec_failures: dict[tuple[str, str], int] = {}
-        self.budget = BudgetGuard()
+        self.budget_guard = BudgetGuard(
+            max_requests=max_cloud_requests,
+            max_tokens=max_cloud_tokens,
+            window_seconds=budget_window_seconds,
+        )
+        self._model_circuit_open_until: dict[str, float] = {}
+        self._model_consec_failures: dict[str, int] = {}
 
         keys = _load_extra_cloud_keys()
         or_key = os.getenv("OPENROUTER_API_KEY") or keys.get("OPENROUTER_API_KEY", "")
@@ -90,8 +142,8 @@ class HybridRouteController:
                 "base_url": "http://127.0.0.1:8080/v1",
                 "api_key": "localai",
                 "supports_tools": True,
-                "resource_class": os.getenv("LOCALAI_RESOURCE_CLASS", "gpu").strip().lower(),
                 "cooldown": 0.0,
+                "resource_class": os.getenv("LOCALAI_RESOURCE_CLASS", "gpu").strip().lower() or "gpu",
             },
             {
                 "name": "ollama_local",
@@ -99,8 +151,8 @@ class HybridRouteController:
                 "base_url": "http://127.0.0.1:11434/v1",
                 "api_key": "ollama",
                 "supports_tools": True,
-                "resource_class": os.getenv("OLLAMA_RESOURCE_CLASS", "gpu").strip().lower(),
                 "cooldown": 0.0,
+                "resource_class": os.getenv("OLLAMA_RESOURCE_CLASS", "gpu").strip().lower() or "gpu",
             },
             {
                 "name": "openrouter_cloud",
@@ -108,7 +160,6 @@ class HybridRouteController:
                 "base_url": os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
                 "api_key": or_key,
                 "supports_tools": True,
-                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
             {
@@ -117,7 +168,6 @@ class HybridRouteController:
                 "base_url": os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
                 "api_key": nv_key,
                 "supports_tools": True,
-                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
             {
@@ -126,7 +176,6 @@ class HybridRouteController:
                 "base_url": os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
                 "api_key": ms_key,
                 "supports_tools": True,
-                "resource_class": "remote",
                 "cooldown": cooldown_seconds,
             },
         ]
@@ -135,55 +184,130 @@ class HybridRouteController:
         with self._lock:
             return time.time() < self._circuit_open_until.get(name, 0.0)
 
+    def is_in_cooldown(self, name: str) -> bool:
+        with self._lock:
+            return time.time() < self._cooldown_until.get(name, 0.0)
+
+    @property
+    def budget(self) -> BudgetGuard:
+        return self.budget_guard
+
+    @budget.setter
+    def budget(self, value: BudgetGuard) -> None:
+        self.budget_guard = value
+
+    @staticmethod
+    def _model_key(upstream_name: str, model_id: str) -> str:
+        return f"{upstream_name}::{model_id}"
+
+    def is_model_circuit_open(self, upstream_name: str, model_id: str) -> bool:
+        with self._lock:
+            return time.time() < self._model_circuit_open_until.get(self._model_key(upstream_name, model_id), 0.0)
+
+    def record_model_success(self, upstream_name: str, model_id: str) -> None:
+        with self._lock:
+            key = self._model_key(upstream_name, model_id)
+            self._model_consec_failures.pop(key, None)
+            self._model_circuit_open_until.pop(key, None)
+
+    def record_model_failure(
+        self,
+        upstream_name: str,
+        model_id: str,
+        *,
+        trip_immediately: bool = False,
+        cooldown_seconds: float | None = None,
+    ) -> None:
+        with self._lock:
+            now = time.time()
+            key = self._model_key(upstream_name, model_id)
+            cnt = self._model_consec_failures.get(key, 0) + 1
+            self._model_consec_failures[key] = cnt
+            if trip_immediately:
+                self._model_circuit_open_until[key] = now + self.circuit_breaker_seconds
+            elif cooldown_seconds is not None:
+                dur = float(cooldown_seconds)
+                if dur < 1.0:
+                    dur = self.cooldown_seconds
+                self._model_circuit_open_until[key] = now + dur
+            elif cnt >= 2:
+                self._model_circuit_open_until[key] = now + self.circuit_breaker_seconds
+
+    def _add_alert(self, upstream: str, error_class: str, status_code: int, detail: str) -> None:
+        self._alerts.append(
+            {
+                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "upstream": upstream,
+                "error_class": error_class,
+                "status": status_code,
+                "detail": redact_secrets(detail, max_len=200),
+            }
+        )
+        if len(self._alerts) > 50:
+            self._alerts = self._alerts[-50:]
+
     def record_success(self, name: str) -> None:
         with self._lock:
             self._last_used[name] = time.time()
             self._consec_failures[name] = 0
             self._circuit_open_until.pop(name, None)
+            self._cooldown_until.pop(name, None)
 
-    def record_failure(self, name: str) -> None:
+    def record_failure(
+        self,
+        name: str,
+        *,
+        trip_immediately: bool = False,
+        status_code: int = 502,
+        error_class: str = "transient",
+    ) -> None:
         with self._lock:
-            self._last_used[name] = time.time()
+            now = time.time()
+            self._last_used[name] = now
             cnt = self._consec_failures.get(name, 0) + 1
             self._consec_failures[name] = cnt
-            if cnt >= 2:
-                self._circuit_open_until[name] = time.time() + self.circuit_breaker_seconds
+            if trip_immediately or cnt >= 2:
+                self._circuit_open_until[name] = now + self.circuit_breaker_seconds
+            if trip_immediately:
+                self._add_alert(name, error_class, status_code, f"Circuit opened immediately on HTTP {status_code}")
 
-    def is_model_circuit_open(self, upstream_name: str, model: str) -> bool:
+    def record_rate_limit(self, name: str, retry_after: float) -> None:
         with self._lock:
-            return time.time() < self._model_circuit_open_until.get((upstream_name, model), 0.0)
+            now = time.time()
+            self._last_used[name] = now
+            self._cooldown_until[name] = max(self._cooldown_until.get(name, 0.0), now + float(retry_after))
+            self._add_alert(name, "rate_limit", 429, f"Honoring Retry-After={round(retry_after, 2)}s")
 
-    def record_model_success(self, upstream_name: str, model: str) -> None:
-        with self._lock:
-            self._model_consec_failures[(upstream_name, model)] = 0
-            self._model_circuit_open_until.pop((upstream_name, model), None)
-
-    def record_model_failure(self, upstream_name: str, model: str, policy: dict[str, Any]) -> None:
-        with self._lock:
-            key = (upstream_name, model)
-            if policy.get("trip_circuit_immediately"):
-                self._model_circuit_open_until[key] = time.time() + self.circuit_breaker_seconds
-            elif policy.get("retry_after") is not None:
-                self._model_circuit_open_until[key] = time.time() + float(policy["retry_after"])
-            else:
-                cnt = self._model_consec_failures.get(key, 0) + 1
-                self._model_consec_failures[key] = cnt
-                if cnt >= 2:
-                    self._model_circuit_open_until[key] = time.time() + self.circuit_breaker_seconds
-
-    def pick_upstream(self, has_tools: bool = False, gpu_locked: bool | None = None) -> dict[str, Any] | None:
-        """Return the first eligible upstream, or None when every route is blocked."""
-        cands = self.pick_candidates(has_tools=has_tools, gpu_locked=gpu_locked)
+    def pick_upstream(
+        self,
+        has_tools: bool = False,
+        gpu_locked: bool | None = None,
+        *,
+        task: str = "",
+        allow_cloud: bool = True,
+    ) -> dict[str, Any] | None:
+        cands = self.pick_candidates(has_tools=has_tools, gpu_locked=gpu_locked, task=task, allow_cloud=allow_cloud)
         return cands[0] if cands else None
 
-    def pick_candidates(self, has_tools: bool = False, gpu_locked: bool | None = None) -> list[dict[str, Any]]:
-        """Return only eligible providers; never bypass GPU or tool-capability constraints."""
+    def pick_candidates(
+        self,
+        has_tools: bool = False,
+        gpu_locked: bool | None = None,
+        *,
+        task: str = "",
+        allow_cloud: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Return deterministically ordered eligible upstreams (no blind cloud round-robin)."""
         if gpu_locked is None:
             gpu_locked = GPU_LOCK.exists()
+        policy = TASK_ROUTING_POLICY.get(task.strip().lower(), {}) if task else {}
+        effective_allow_cloud = bool(allow_cloud) and bool(policy.get("allow_cloud", True))
+        preferred_order: list[str] = list(policy.get("preferred_upstreams") or [])
+        max_remote = int(policy.get("max_remote_attempts", 2)) if policy else None
+
         now = time.time()
         local: list[dict[str, Any]] = []
         remote: list[dict[str, Any]] = []
-
         with self._lock:
             for upstream in self.upstreams:
                 name = upstream["name"]
@@ -196,27 +320,27 @@ class HybridRouteController:
                     continue
                 if now < self._circuit_open_until.get(name, 0.0):
                     continue
+                if now < self._cooldown_until.get(name, 0.0):
+                    continue
 
                 if is_remote:
+                    if not effective_allow_cloud:
+                        continue
                     if (now - self._last_used.get(name, 0.0)) < upstream.get("cooldown", self.cooldown_seconds):
                         continue
                     remote.append(upstream)
                     continue
 
-                # Unknown/local providers are GPU-bound by default. A provider may
-                # opt into GPU-lock concurrency only when explicitly configured CPU-only.
-                resource_class = str(upstream.get("resource_class", "gpu")).strip().lower()
-                if gpu_locked and resource_class != "cpu":
+                if gpu_locked and str(upstream.get("resource_class", "gpu")).strip().lower() != "cpu":
                     continue
                 local.append(upstream)
 
-            if remote:
-                start = self._rr_index % len(remote)
-                remote = remote[start:] + remote[:start]
-                self._rr_index += 1
-
-        # Prefer local providers when their resource requirements are safe;
-        # retain cloud providers as fallback/parallel capacity.
+        if preferred_order:
+            rank = {n: idx for idx, n in enumerate(preferred_order)}
+            local.sort(key=lambda u: rank.get(u["name"], 999))
+            remote.sort(key=lambda u: rank.get(u["name"], 999))
+        if max_remote is not None:
+            remote = remote[: max(0, max_remote)]
         return local + remote
 
     def make_dedup_key(self, payload: dict[str, Any]) -> str:
@@ -256,6 +380,26 @@ class HybridRouteController:
                 self._dedup_cache.pop(oldest, None)
             self._dedup_cache[key] = (time.time(), code, body, upstream_name)
 
+    def _apply_error_classification(
+        self, upstream_name: str, cls: dict[str, Any], model_id: str = ""
+    ) -> None:
+        if cls["error_class"] == "rate_limit":
+            retry_after = float(cls["retry_after"] or self.cooldown_seconds)
+            self.record_rate_limit(upstream_name, retry_after)
+            if model_id:
+                self.record_model_failure(upstream_name, model_id, cooldown_seconds=retry_after)
+        elif cls["record_failure"]:
+            self.record_failure(
+                upstream_name,
+                trip_immediately=bool(cls["trip_circuit_immediately"]),
+                status_code=int(cls["status_code"]),
+                error_class=str(cls["error_class"]),
+            )
+            if model_id:
+                self.record_model_failure(
+                    upstream_name, model_id, trip_immediately=bool(cls["trip_circuit_immediately"])
+                )
+
     def _run_upstream_loop(
         self,
         payload: dict[str, Any],
@@ -266,74 +410,88 @@ class HybridRouteController:
         request_fn: Any,
     ) -> tuple[int, bytes, str]:
         requested_model = str(payload.get("model", "") or "")
+        task_name = str(payload.get("task", "") or "").strip().lower()
+        privacy_mode = str(payload.get("privacy", "") or "").strip().lower()
+        allow_cloud = privacy_mode != "local_only" and task_name != "local_only"
+
         try:
-            pinned = parse_model_reference(requested_model)
+            pinned = _parse_gateway_model_pin(requested_model)
         except ValueError as exc:
             error = {"error": "INVALID_MODEL_ROUTE", "detail": str(exc)}
             return 400, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
 
-        forwarded_payload = payload
+        forwarded_payload = {k: v for k, v in payload.items() if k not in ("task", "privacy")}
         if pinned:
-            # Provider-qualified requests are pinned to one exact upstream. The
-            # prefix is gateway metadata and must not be sent to LocalAI/Ollama.
-            forwarded_payload = dict(payload)
             forwarded_payload["model"] = pinned["model_id"]
-            required_upstream = {
-                "localai": "localai_ram",
-                "ollama": "ollama_local",
-            }[pinned["provider"]]
-            eligible = self.pick_candidates(has_tools=bool(payload.get("tools")))
-            candidates = [
-                upstream for upstream in eligible
-                if upstream.get("name") == required_upstream
-            ]
+            required_upstream = pinned["upstream_name"]
+            if not allow_cloud and required_upstream in _CLOUD_UPSTREAM_NAMES:
+                error = {
+                    "error": "LOCAL_ONLY_POLICY_BLOCKED",
+                    "provider": pinned["provider"],
+                    "detail": "Cloud provider blocked by local_only privacy policy.",
+                }
+                _log_route(required_upstream, requested_model, 403, 0, task=task_name, error_class="privacy_blocked")
+                return 403, json.dumps(error, ensure_ascii=False).encode("utf-8"), "policy:local_only"
+
+            if self.is_model_circuit_open(required_upstream, pinned["model_id"]):
+                error = {
+                    "error": "ALL_MODEL_CIRCUITS_OPEN",
+                    "provider": pinned["provider"],
+                    "model": pinned["model_id"],
+                    "detail": "Per-model circuit is open for the pinned provider/model. No fallback attempted.",
+                }
+                return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
+
+            eligible = self.pick_candidates(has_tools=bool(payload.get("tools")), task=task_name, allow_cloud=allow_cloud)
+            candidates = [u for u in eligible if u.get("name") == required_upstream][:1]
             if not candidates:
                 error = {
                     "error": "PINNED_PROVIDER_UNAVAILABLE",
                     "provider": pinned["provider"],
                     "model": pinned["model_id"],
-                    "detail": (
-                        "The selected provider is unavailable, in cooldown, or blocked "
-                        "by the GPU resource lock. No cross-provider fallback was attempted."
-                    ),
+                    "detail": "Pinned provider is unavailable, in cooldown, or circuit-open. No fallback attempted.",
                 }
                 return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
-            candidates = candidates[:1]
-            candidate_model = pinned["model_id"]
         else:
-            candidates = self.pick_candidates(has_tools=bool(payload.get("tools")))[: max(1, max_attempts)]
-            candidate_model = requested_model
+            candidates = self.pick_candidates(
+                has_tools=bool(payload.get("tools")),
+                task=task_name,
+                allow_cloud=allow_cloud,
+            )[: max(1, max_attempts)]
 
-        # Budget gate: refuse cloud calls when the spending ceiling is reached so
-        # local-only routing remains available instead of silently failing open.
-        ok_budget, budget_snap = self.budget.check_budget()
-        if not ok_budget:
-            error = {
-                "error": "BUDGET_EXCEEDED",
-                "detail": "Cloud request/token ceiling reached; local-only routing remains available.",
-                "budget": budget_snap,
-            }
-            return 429, json.dumps(error, ensure_ascii=False).encode("utf-8"), "budget"
+        _fwd_model = str(forwarded_payload.get("model", "") or "")
+        if _fwd_model:
+            candidates = [
+                u for u in candidates if not self.is_model_circuit_open(str(u["name"]), _fwd_model)
+            ]
+
+        if not candidates:
+            err_code = "LOCAL_ONLY_POLICY_BLOCKED" if not allow_cloud else "NO_ELIGIBLE_UPSTREAM"
+            error = {"error": err_code, "detail": "All eligible providers are unavailable or blocked by policy."}
+            return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
 
         raw_body = json.dumps(forwarded_payload, ensure_ascii=False).encode("utf-8")
-        if not candidates:
-            error = {
-                "error": "NO_ELIGIBLE_UPSTREAM",
-                "detail": "All providers are unavailable or blocked by resource/tool constraints.",
-            }
-            return 503, json.dumps(error).encode("utf-8"), "none"
-
         last_code = 502
         last_body = json.dumps({"error": "ALL_UPSTREAMS_FAILED"}).encode("utf-8")
         last_name = "none"
-        any_attempted = False
 
-        for upstream in candidates:
+        for idx, upstream in enumerate(candidates):
             last_name = upstream["name"]
-            if self.is_model_circuit_open(upstream["name"], candidate_model):
-                # Per-model circuit open: skip this upstream without consuming it.
-                continue
-            any_attempted = True
+            fallback_used = idx > 0
+            kind = str(upstream.get("kind", "local")).lower()
+            is_remote = kind in {"cloud", "remote"} or upstream.get("resource_class") == "remote"
+
+            if is_remote:
+                est_tokens = int(forwarded_payload.get("max_tokens") or 0)
+                budget_ok, budget_info = self.budget_guard.check_budget(est_tokens)
+                if not budget_ok:
+                    _log_route(
+                        upstream["name"], requested_model, 429, 0,
+                        task=task_name, error_class="budget_exceeded", fallback_used=fallback_used,
+                    )
+                    err_payload = {"error": "BUDGET_EXCEEDED", "upstream": upstream["name"], "budget": budget_info}
+                    return 429, json.dumps(err_payload, ensure_ascii=False).encode("utf-8"), f"{upstream['name']}:budget"
+
             target_url = upstream["base_url"].rstrip("/") + "/chat/completions"
             req = urllib.request.Request(
                 target_url,
@@ -345,55 +503,81 @@ class HybridRouteController:
                 },
             )
             t0 = time.time()
-            status_code: int | None = None
-            headers: Any = None
-            exc: BaseException | None = None
+            resp_headers: Any = None
             try:
                 if request_fn is not None:
-                    code, resp_bytes = request_fn(upstream, forwarded_payload, timeout_sec)
+                    fn_res = request_fn(upstream, forwarded_payload, timeout_sec)
+                    if len(fn_res) == 3:
+                        code, resp_bytes, resp_headers = fn_res
+                    else:
+                        code, resp_bytes = fn_res
                 else:
                     with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                         resp_bytes = resp.read()
                         code = resp.status
+                        resp_headers = resp.headers
+
+                dur_ms = int((time.time() - t0) * 1000)
                 if 200 <= code < 300:
+                    tokens_used = 0
+                    try:
+                        parsed_resp = json.loads(resp_bytes.decode("utf-8"))
+                        tokens_used = int((parsed_resp.get("usage") or {}).get("total_tokens") or 0)
+                    except Exception:
+                        pass
+                    if is_remote:
+                        self.budget_guard.record_usage(tokens_used)
                     self.record_success(upstream["name"])
-                    self.record_model_success(upstream["name"], candidate_model)
-                    self.budget.record_usage()
-                    _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
+                    _fwd = str(forwarded_payload.get("model", "") or "")
+                    if _fwd:
+                        self.record_model_success(upstream["name"], _fwd)
+                    _log_route(
+                        upstream["name"], requested_model, code, dur_ms,
+                        task=task_name, error_class="ok", fallback_used=fallback_used, tokens_used=tokens_used,
+                    )
                     if dedup_key:
                         self.store_cached_response(dedup_key, code, resp_bytes, upstream["name"])
                     return code, resp_bytes, upstream["name"]
-                status_code = code
-                self.record_failure(upstream["name"])
-                _log_route(upstream["name"], requested_model, code, int((time.time() - t0) * 1000))
+
+                cls = classify_http_error(
+                    code, headers=resp_headers,
+                    default_cooldown=float(upstream.get("cooldown", self.cooldown_seconds) or self.cooldown_seconds),
+                )
+                self._apply_error_classification(upstream["name"], cls, str(forwarded_payload.get("model", "") or ""))
+                _log_route(
+                    upstream["name"], requested_model, code, dur_ms,
+                    task=task_name, error_class=cls["error_class"],
+                    retry_after=cls["retry_after"], fallback_used=fallback_used,
+                )
                 last_code, last_body = code, resp_bytes
+                if not cls["allow_fallback"]:
+                    break
             except urllib.error.HTTPError as err:
-                status_code = err.code
-                headers = err.headers
-                exc = err
+                dur_ms = int((time.time() - t0) * 1000)
                 err_body = err.read()
-                self.record_failure(upstream["name"])
-                _log_route(upstream["name"], requested_model, err.code, int((time.time() - t0) * 1000))
+                cls = classify_http_error(
+                    err.code, headers=getattr(err, "headers", None),
+                    default_cooldown=float(upstream.get("cooldown", self.cooldown_seconds) or self.cooldown_seconds),
+                )
+                self._apply_error_classification(upstream["name"], cls, str(forwarded_payload.get("model", "") or ""))
+                _log_route(
+                    upstream["name"], requested_model, err.code, dur_ms,
+                    task=task_name, error_class=cls["error_class"],
+                    retry_after=cls["retry_after"], fallback_used=fallback_used,
+                )
                 last_code, last_body = err.code, err_body
-            except Exception as exc_outer:
-                exc = exc_outer
-                self.record_failure(upstream["name"])
-                _log_route(upstream["name"], requested_model, 502, int((time.time() - t0) * 1000))
-                last_code = 502
-                last_body = json.dumps({"error": f"{upstream['name']}: {exc}"}).encode("utf-8")
-
-            # Classify the outcome and apply the per-model circuit policy.
-            policy = classify_http_error(status_code, headers=headers, exc=exc, default_cooldown=self.cooldown_seconds)
-            self.record_model_failure(upstream["name"], candidate_model, policy)
-            if not policy.get("allow_fallback", False):
-                break
-
-        if not any_attempted:
-            error = {
-                "error": "ALL_MODEL_CIRCUITS_OPEN",
-                "detail": "Every eligible upstream is per-model circuit-open for this model.",
-            }
-            return 503, json.dumps(error, ensure_ascii=False).encode("utf-8"), "none"
+                if not cls["allow_fallback"]:
+                    break
+            except Exception as exc:
+                dur_ms = int((time.time() - t0) * 1000)
+                cls = classify_http_error(None, exc=exc)
+                self._apply_error_classification(upstream["name"], cls, str(forwarded_payload.get("model", "") or ""))
+                _log_route(
+                    upstream["name"], requested_model, cls["status_code"], dur_ms,
+                    task=task_name, error_class=cls["error_class"], fallback_used=fallback_used,
+                )
+                last_code = cls["status_code"]
+                last_body = json.dumps({"error": redact_secrets(f"{upstream['name']}: {exc}")}).encode("utf-8")
 
         return last_code, last_body, last_name
 
@@ -497,6 +681,7 @@ class HybridRouteController:
                         "available": available,
                         "availability_mode": avail_mode,
                         "circuit_open": circuit_open,
+                        "in_cooldown": now < self._cooldown_until.get(u["name"], 0.0),
                         "failures": self._consec_failures.get(u["name"], 0),
                     }
                 )
@@ -507,7 +692,8 @@ class HybridRouteController:
                 "circuit_breaker_seconds": self.circuit_breaker_seconds,
                 "dedup_cache_size": len(self._dedup_cache),
                 "inflight_count": len(self._inflight),
-                "budget": self.budget.snapshot(),
+                "budget": self.budget_guard.snapshot(),
+                "alerts": list(self._alerts[-10:]),
                 "upstreams": upstreams_out,
             }
 
@@ -536,16 +722,33 @@ def route_unified_ai(
         return {"ok": code == 200, "provider": src, "status": code, "raw": body.decode("utf-8", errors="replace")[:1000], "router_fallback_error": str(exc)}
 
 
-def _log_route(upstream: str, model: str, status: int, duration_ms: int) -> None:
+def _log_route(
+    upstream: str,
+    model: str,
+    status: int,
+    duration_ms: int,
+    *,
+    task: str = "",
+    error_class: str = "",
+    retry_after: float | None = None,
+    fallback_used: bool = False,
+    tokens_used: int = 0,
+) -> None:
     try:
         AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
-        rec = {
+        rec: dict[str, Any] = {
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "upstream": upstream,
-            "model": model,
-            "status": status,
-            "duration_ms": duration_ms,
+            "upstream": redact_secrets(upstream, max_len=80),
+            "model": redact_secrets(model, max_len=120),
+            "task": task or "unspecified",
+            "status": int(status),
+            "error_class": error_class or ("ok" if 200 <= status < 300 else "error"),
+            "duration_ms": int(duration_ms),
+            "fallback_used": bool(fallback_used),
+            "tokens_used": int(tokens_used),
         }
+        if retry_after is not None:
+            rec["retry_after"] = round(float(retry_after), 3)
         with open(AUDIT_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
@@ -603,10 +806,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Unsupported endpoint"}, 404)
             return
 
-        code, resp_bytes, _src = CONTROLLER.execute_chat_completion(payload, timeout_sec=240.0)
+        code, resp_bytes, src = CONTROLLER.execute_chat_completion(payload, timeout_sec=240.0)
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(resp_bytes)))
+        self.send_header("X-Studio-Upstream", str(src))
         self.end_headers()
         self.wfile.write(resp_bytes)
 

@@ -222,7 +222,8 @@ class TestGate1UnifiedGateway(unittest.TestCase):
                 max_attempts=1,
                 request_fn=raise_timeout,
             )
-            self.assertEqual(c_to, 502)
+            # Explicit upstream timeouts are normalized to HTTP 504 (Gateway Timeout).
+            self.assertEqual(c_to, 504)
             self.assertEqual(ctrl2.status_snapshot()["inflight_count"], 0)
 
     def test_1d_timeout_passthrough_api_compat_and_health(self) -> None:

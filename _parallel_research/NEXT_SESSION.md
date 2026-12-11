@@ -1,44 +1,33 @@
-# NEXT SESSION — READ FIRST
-Updated: 2026-12-10 (runtime control discovery)
+# NEXT SESSION ? READ FIRST
+Updated: 2026-12-11 ? agent integration and branch consolidation
 
-Resume active integration. Read MASTER_CONTROL.md, BRANCH_REGISTER.md, COORDINATOR_STATUS.md, CHANGELOG_COORDINATION.md, AGENT_RUNTIME_CONTROL.md, then agent STATUS files. Do not repeat discovery.
+## Canonical state
+- Repository: `G:\Games-dev`; primary project `AutonomousPipeline`; canonical DB `Assets/_Pipeline/knowledge.db`.
+- Branch: `main` only should remain as the local working branch. Current HEAD `e483eaaa1985df0d9d02c2ba71de8a32d0d94461`; origin/main `1372466d959bf7980eb7c11bc3db26ee471c2ec8`; ahead 3; do not push without authorization.
+- A preserved `.gitignore` edit is user-owned; do not overwrite it.
+- The 2026-12-10 WIP snapshot was fast-forwarded into main (285 files). It is now part of main history, not a separate work branch.
 
-## Main safety baseline
-- Main HEAD: 361f72a7ff34edff9d84a415f6ac13c87b0546da
-- origin/main: 1372466d959bf7980eb7c11bc3db26ee471c2ec8
-- Main has 122 dirty entries in current git status. Preserve every edit. No blanket add.
-- No commit/push/reset/clean/stash/rebase performed.
-- Do not touch A/B worktrees while their agents run.
+## Agent integration results
+- A routing: integrated `ai_router.py`, `hybrid_gateway.py`, cloud catalog updater, Phase 11 tests and ADAPT-1/ADAPT-2 test adaptations. Focused suites: 51 passed. Cloud catalog updater path constants now resolve from active repo root/environment and output is constrained to that root. No live provider probe executed.
+- B ComfyUI: adapter + 3 mocked tests integrated in `Assets/_Pipeline`; M3 runner and 3 workflow JSONs integrated under `Sandbox/[ComfyUIAudio][Studio][Prototype]`; runner paths configurable via `COMFYUI_ROOT` and `HF_HOME`. Live M3 evidence recorded in `docs/research/COMFYUI_M3_LIVE_VERIFICATION_20261208.md`. No new GPU execution or production venv changes.
+- C Publish Gate: not production-integrated. Adapter and tests archived under `_parallel_research/publish_gate_prototype/adapter_reviewed_not_integrated`; fix intake `assets[]`/decision-log bridge, durable approval evidence, fingerprint binding and path config before any integration.
 
-## Agent runtime control findings
-- VS Code, Kilo server, Hermes desktop/gateway, and AlphaCode desktop/CLI are running on the workstation.
-- Desktop Commander can run shell/process/file operations, but no screenshot/mouse/keyboard/active-window control is exposed. It cannot click into existing agent UIs.
-- AlphaCode supports a separate CLI run job; existing GUI-owned debug socket is disabled. A new CLI job would not be the same as sending a prompt into the current UI task.
-- Hermes gateway is degraded (active_agents=1; Discord transport fatal due invalid token); local model agent logs show context overflow 98627 > 65536. Do not use that overloaded session for coordination.
-- Kilo host is running, but its process is shared and cannot identify individual tasks. No supported Kilo session API has been verified.
-- Full details: _parallel_research/AGENT_RUNTIME_CONTROL.md.
+## Verification
+- A focused routing/gateway: 51 tests passed after D1 adaptation.
+- B ComfyUI adapter: 3 tests passed.
+- Full `unittest discover -s AutonomousPipeline/tests`: 391 tests, 1 failure, 3 errors, 1 skipped. Three errors are live service checks against Gallery 8765 / Control Center 8787 while those services were unavailable. One failure is singleflight timeout expectation (actual 504 vs expected 502) under this run. Reproduce/fix separately; do not report suite green.
+- No live cloud provider probing, GPU jobs, model downloads, or publishing performed during this integration.
 
-## Monitoring
-- Read-only monitor: _parallel_research/agent_supervisor.py
-- Snapshot: _parallel_research/agent_supervisor_snapshot.json
-- Background watcher PID 4556 polls every 60 seconds. It observes per-worktree STATUS.md and git status; it does not send agent prompts or mutate worktrees.
-- A: aquamarine-creek dirty 15 entries; preliminary patch/reconciliation files exist; checklist still incomplete.
-- B: graceful-principle clean and no STATUS.md observed; this is not proof agent is stopped.
-- C: adapter 5 tests + prototype 7 tests pass, but not integrated; coordinator review in COORDINATOR_REVIEW_AGENT_C.md.
+## Cleanup target
+Remove only the now-reconciled local agent/source worktrees and local branches (`aquamarine-creek`, `graceful-principle`, `warm-fontina`, `work/routing-hardening-20261208`, `work/comfyui-audio-20261208`, `wip/current-uncommitted`) after confirming their deliverables are archived/in main. Keep `main`; do not delete remote-tracking branches.
 
-## Agent C blocking gaps
-- no bridge to current intake assets[] / decisions JSONL;
-- incompatible manifest schema;
-- hard-coded machine path;
-- approval boolean not durable human-review evidence;
-- candidate identity not bound to intake asset_key + manifest fingerprint;
-- error reporting not normalized.
-Do not copy adapter into main as-is.
+## Git cleanup and commit
+- Local working branches: only `main`; worktrees: only `G:\Games-dev`.
+- `git remote prune origin --dry-run` found no stale remote refs. There are 26 non-main remote branches, all currently present on origin and each has 6?212 commits not contained in origin/main. They are NOT stale and have not been deleted; deleting them would remove remote references to unmerged work. Ask before remote deletion.
+- Commit WIP on main is explicitly authorized by the user; create one coherent commit after staging/review. Do not push.
 
-## Next exact actions
-1. Continue polling A/B STATUS.md and deliverables. If A/B complete, verify reports and tests before integration.
-2. Build and test intake-to-Pyblish bridge with approval evidence; keep promotion disabled.
-3. Reconcile routing with main function-by-function, never whole-file overwrite.
-4. Integrate ComfyUI orchestration into existing lifecycle/GPU guard, not a parallel stack.
-5. Preserve production ComfyUI environment until explicit cutover approval.
-6. Update this handoff after substantial progress. No commit/push without explicit approval.
+## Safety rules
+- Never delete or rewrite user assets, knowledge.db, previews, or the `.gitignore` edit.
+- No `reset`, `clean`, `stash`, `rebase`, `commit`, or `push` without explicit authorization.
+- No ComfyUI environment cutover or GPU execution without explicit approval.
+- Do not integrate Agent C adapter as-is.

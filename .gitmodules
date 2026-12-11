@@ -1,0 +1,9 @@
+[submodule "_parallel_research/vendor/AssetForge"]
+	path = _parallel_research/vendor/AssetForge
+	url = https://github.com/InFaNsO/AssetForge.git
+[submodule "_parallel_research/vendor/assetfurnace"]
+	path = _parallel_research/vendor/assetfurnace
+	url = https://github.com/AahishAbbani/assetfurnace.git
+[submodule "_parallel_research/vendor/pyblish-base"]
+	path = _parallel_research/vendor/pyblish-base
+	url = https://github.com/pyblish/pyblish-base.git

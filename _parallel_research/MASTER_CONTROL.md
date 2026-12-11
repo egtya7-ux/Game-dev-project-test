@@ -20,13 +20,13 @@ Deliver one coherent AI Game Development Studio, not a collection of disconnecte
 9. Update NEXT_SESSION.md and this master file at the end of every substantial work session.
 
 ## Current verified state
-- main HEAD: 361f72a7ff34edff9d84a415f6ac13c87b0546da
+- main HEAD: e483eaaa1985df0d9d02c2ba71de8a32d0d94461 (2026-12-11 fast-forward restoration of the preserved WIP snapshot)
 - origin/main: 1372466d959bf7980eb7c11bc3db26ee471c2ec8
-- main ahead: 2 commits; do not push without authorization.
+- main ahead: 3 commits; do not push without authorization.
 - Last full suite: 500 passed, 3 skipped, 9 warnings, 12 subtests passed (31.50s), exit 0.
 - Last compliance gate: exit 0.
 - Last git diff --check: exit 0 (LF/CRLF warnings only).
-- Local change inventory at last check: 21 modified tracked files + 249 untracked files. Includes valuable work, backups, generated data, vendor/research, and worktree outputs. Do not blanket-add.
+- Agent A routing hardening has been reconciled into main as a function-level integration; Agent B ComfyUI adapter and M3 prototype/docs have been copied into canonical paths. Agent C adapter remains archived as reviewed-not-integrated pending an intake bridge.
 - GPU lock recovery: Windows sharing-violation cleanup retry fix applied in Assets/_Pipeline/studio_core.py; focused contention test passed 100/100 and full suite passed afterward.
 - No commit/push/reset/clean/stash performed.
 
@@ -38,3 +38,12 @@ Use available parallel agent sessions/worktrees. If direct agent invocation is u
 
 ## Completion definition
 A task is complete only when: implementation exists in its assigned branch; relevant tests or reproducible manual evidence pass; status file lists changed files and exact commands/results; integration conflicts are resolved by coordinator; main reflects integrated capability; continuity files are updated.
+
+## 2026-12-11 integration checkpoint
+- Main HEAD: e483eaaa1985df0d9d02c2ba71de8a32d0d94461; origin/main: 1372466d959bf7980eb7c11bc3db26ee471c2ec8; ahead 3. No push.
+- Restored the preserved 285-file WIP snapshot by fast-forward from its child commit; no reset/rebase/stash.
+- Agent A: integrated cloud routing policy, hybrid gateway/router hardening, cloud catalog updater and Phase 11 tests; D1/D3 adaptations applied. 51 targeted routing/gateway tests passed. Cloud catalog updater paths made project-relative/configurable.
+- Agent B: integrated ComfyUI adapter (3 mocked tests pass), M3 workflow runner/configs into Sandbox, and live-verification evidence doc. No new GPU run, model download, or production environment cutover.
+- Agent C: adapter remains rejected for production; archived with review due intake-schema/approval/path issues. Prototype remains dry-run only.
+- Full discovery run: 391 tests, 1 failure and 3 errors. Three errors require unavailable live Gallery/Control Center services; one singleflight assertion observed 504 vs expected 502 under this run. One skipped. Do not claim full-suite pass.
+- Current local changes are the newly integrated A/B files plus preserved user .gitignore edit; inspect before any future commit.

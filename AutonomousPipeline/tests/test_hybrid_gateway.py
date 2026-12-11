@@ -78,15 +78,27 @@ class TestHybridGatewayPerModelCircuitAndBudget(unittest.TestCase):
         self.assertIn("ALL_MODEL_CIRCUITS_OPEN", res2[1].decode("utf-8"))
 
     def test_budget_exceeded_returns_429_without_calling_upstream(self):
+        # ADAPT-1: merged semantics apply BudgetGuard to remote/cloud upstreams only
+        # (routing branch D3), not to local pin. Use a configured cloud upstream.
         ctrl = self._ollama_controller()
-        ctrl.budget = BudgetGuard(max_requests=1)
-        ctrl.budget.record_usage()
+        ctrl.budget_guard = BudgetGuard(max_requests=1)
+        ctrl.budget_guard.record_usage()
+        for u in ctrl.upstreams:
+            if u["name"] == "openrouter_cloud":
+                u["api_key"] = "test-key"
+        calls = []
+
+        def _rf(upstream, payload, timeout_sec):
+            calls.append(upstream["name"])
+            return 401, b'{"error":"unauthorized"}'
+
         res = ctrl._run_upstream_loop(
-            {"model": "ollama::qwen", "messages": [{"role": "user", "content": "hi"}]},
-            timeout_sec=5, max_attempts=1, dedup_key="", request_fn=self._rf_401,
+            {"model": "openrouter::qwen", "messages": [{"role": "user", "content": "hi"}]},
+            timeout_sec=5, max_attempts=1, dedup_key="", request_fn=_rf,
         )
         self.assertEqual(res[0], 429)
         self.assertIn("BUDGET_EXCEEDED", res[1].decode("utf-8"))
+        self.assertEqual(calls, [])
 
     def test_429_sets_per_model_retry_after_cooldown(self):
         ctrl = self._ollama_controller()

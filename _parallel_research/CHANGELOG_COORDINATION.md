@@ -20,3 +20,18 @@
 - Added read-only monitor _parallel_research/agent_supervisor.py, snapshot JSON, and started 60-second watcher PID 4556.
 - Snapshot: main HEAD 361f72a with 122 dirty entries; A worktree 15 dirty entries; B worktree clean/no STATUS.md; C worktree 4 untracked delivery files.
 - No GUI action, agent prompt injection, main source edit, Git mutation, or production change performed.
+
+## 2026-12-11 ? Integration and consolidation
+- Fast-forwarded the preserved WIP snapshot into main (285 files); no user changes discarded.
+- Integrated Agent A routing hardening by reviewed patches, applied D1/D3 test adaptations, and fixed machine-specific paths in cloud catalog updater. Focused routing/gateway suite: 51 passed.
+- Integrated Agent B ComfyUI adapter (3 mocked tests), M3 workflow runner/configs, and verification evidence doc; runner uses repository-relative defaults and environment overrides.
+- Archived Agent A review and Agent C rejected adapter package; C remains not production-integrated.
+- Full suite: 391 tests, 1 failure, 3 errors, 1 skipped; service-dependent errors at 8765/8787 and one 504-vs-502 singleflight failure.
+- Preparing to remove reconciled local agent/source worktrees and refs; remote-tracking branches untouched.
+
+## 2026-12-11 ? Final cleanup verification
+- Started official non-ComfyUI Unified Launcher; Gallery, Control Center, Gateway, and CPU txtai became ready.
+- Re-ran the three previously failing live integration tests: 3/3 passed.
+- Re-ran complete unittest discovery: 391 tests, OK, 1 skipped, 36.278s.
+- `git remote prune origin --dry-run` found no stale remote branches. Preserved 26 live remote non-main refs because each has unmerged unique commits.
+- User authorized one WIP commit on main; no push.

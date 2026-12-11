@@ -251,9 +251,12 @@ class TestPinnedGatewayRouting(unittest.TestCase):
         self.assertEqual(json.loads(body.decode("utf-8"))["error"], "PINNED_PROVIDER_UNAVAILABLE")
 
     def test_unknown_provider_prefix_is_rejected_before_any_upstream_call(self):
+        # ADAPT-2 (D1): gateway accepts cloud pins (openrouter/nvidia/mistral) per routing
+        # hardening; INVALID_MODEL_ROUTE is now exercised with a truly unknown prefix.
+        # Supervisor-side parse_model_reference remains local-only (localai/ollama).
         request_fn = mock.Mock()
         code, body, source = self.controller._run_upstream_loop(
-            {"model": "openrouter::model-a", "messages": []},
+            {"model": "mysteryprovider::model-a", "messages": []},
             timeout_sec=1,
             max_attempts=3,
             dedup_key="",
