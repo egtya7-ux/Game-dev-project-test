@@ -310,3 +310,14 @@
 - **Arch audit fix:** Added `skills`/`vendor` to IGNORED_DIRS in `arch_audit.py` (resolved import cycle).
 - **7-file docs:** SYSTEM_TOOLS_INDEX.md, CHANGELOG.md, INTEGRATION_STATUS.md updated.
 - **Next:** Control Center + Intake + Publish Gate (production asset pipeline).
+
+## 2026-12-11 — Engineering pass
+
+### Semantic
+- Fixed test environment: added `AutonomousPipeline/tests/__init__.py` to auto-set PYTHONPATH root; full suite now 405 passed / 1 skipped / 0 errors without manual env.
+
+### Procedural
+- Recorded dry-run-only Asset Intake integration contract in ROADMAP_AND_TEMPLATES.md (no DB writes, mode=ro, proposals append-only, separate approval gate).
+
+### Episodic
+- Tests verified via `unittest discover` (Exit 0). Visual QA RAM preflight remains a guarded test scenario (not production blocker).

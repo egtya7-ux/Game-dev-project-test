@@ -72,6 +72,11 @@ def _gallery_preview_check(rel_path: str, track: str, full_check: bool = True) -
             raise ValueError("\u062a\u0645 \u0631\u0641\u0636 \u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0629: \u064a\u0628\u062f\u0648 \u0623\u0646 \u0627\u0644\u0645\u0644\u0641 \u0635\u0648\u0631\u0629 \u062f\u0639\u0627\u0626\u064a\u0629 \u0623\u0648 \u062a\u0633\u0648\u064a\u0642\u064a\u0629")
         if (track or "") not in {"PBR_TEXTURE", "2D_ASSET", "AUDIO", "ANIMATION"} and _RAW_MAP_PAT.search(candidate.stem):
             raise ValueError("\u0647\u0630\u0647 \u062e\u0631\u064a\u0637\u0629 \u062e\u0627\u0645\u0629 \u0648\u0644\u064a\u0633\u062a \u0635\u0648\u0631\u0629 \u0639\u0631\u0636 \u0644\u0644\u0645\u062c\u0633\u0645")
+        if (track or "") not in {"PBR_TEXTURE", "2D_ASSET", "AUDIO", "ANIMATION"}:
+            lower_name = candidate.name.lower()
+            if any(k in lower_name for k in ("atlas", "spritesheet", "sprite_sheet", "contact", "collage", "grid")):
+                raise ValueError("هذه صورة تجميعية وليست صورة عرض للجسم")
+
         if candidate.stat().st_size < 1800:
             raise ValueError("\u0627\u0644\u0635\u0648\u0631\u0629 \u0635\u063a\u064a\u0631\u0629 \u0623\u0648 \u0641\u0627\u0631\u063a\u0629")
         if full_check:

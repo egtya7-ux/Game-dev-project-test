@@ -130,3 +130,24 @@
 - `autonomous_studio_daemon.py` — استُبدل بـ `AutonomousPipeline/supervisor.py` و`workflows/studio_cycle.py`.
 - `hermes_lookdev_swarm.py` — استُبدل بـ `AutonomousPipeline/run_3d_team.py` و`tools/blender_factory_worker.py`.
 - `studio_5h_worker.py` — استُبدل بـ `AutonomousPipeline/tools/batch_studio_factory.py`.
+
+---
+
+## Asset Intake Integration Contract (Dry-Run Only) — 2026-12-11
+
+### Scope
+- Asset Intake output may be consumed by FileOrganizer / Gallery **only in dry-run mode**.
+- No writes to `knowledge.db`, `preview_rel`, source assets, or canonical metadata.
+- All DB access must remain `mode=ro`.
+
+### Contract
+1. **Input**: intake manifest JSONL (from `AutonomousPipeline/asset_intake/manifest.py`), read-only.
+2. **Processing**: FileOrganizer may read manifest entries; must not mutate source files.
+3. **Output**: a separate *proposal* JSONL (`asset_intake_proposals.jsonl`) with suggested categories/tags; never applied.
+4. **Approval gate**: any application to canonical DB requires a separately reviewed PR + `--commit` flag + human sign-off.
+5. **Rollback**: proposals are append-only; canonical state untouched until approval.
+
+### Non-goals (explicitly out of scope)
+- No automatic `preview_rel` updates.
+- No DB upserts from intake.
+- No archive extraction.
