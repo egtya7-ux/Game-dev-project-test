@@ -1,0 +1,44 @@
+OK    7 ferramentas no MCP                                     11 ms  assethub_buscar, assethub_ver, assethub_baixar, assethub_fontes, assethub_historico, assethub_galeria, assethub_gastos
+OK    assethub_fontes                                         857 ms  9 fontes; saldo do Tripo 530, cota 11/45
+OK    busca · tripo ("chest")                                1444 ms  5 achados; 1º "treasure chest 3d model" | termos-do-site · confira | 5 créditos do Tripo
+OK    detalhe · tripo                                         477 ms  31 campos do site
+OK    busca · sketchfab ("chest")                             713 ms  5 achados; 1º "Chest" | CC0 · uso comercial | grátis
+OK    detalhe · sketchfab                                     255 ms  34 campos do site
+OK    busca · polyhaven ("barrel")                            309 ms  5 achados; 1º "Barrel_01" | CC0 · uso comercial | grátis
+OK    detalhe · polyhaven                                     184 ms  20 campos do site
+OK    busca · ambientcg ("wood")                             1065 ms  5 achados; 1º "Wood 096" | CC0 · uso comercial | grátis
+OK    detalhe · ambientcg                                     287 ms  8 campos do site
+OK    busca · polypizza ("tree")                              345 ms  5 achados; 1º "Tree" | CC-BY · uso comercial · dar crédito | grátis
+OK    detalhe · polypizza                                      45 ms  4 campos do site
+OK    busca · kenney ("castle")                              1967 ms  1 achados; 1º "Castle Kit" | CC0 · uso comercial | grátis
+OK    detalhe · kenney                                          1 ms  só o resumo (o site não tem página de detalhe na API)
+OK    busca · quaternius ("monster")                          326 ms  5 achados; 1º "Bestiary - Dungeon Monsters Kit" | QAL-1.0 · uso comercial | grátis
+OK    detalhe · quaternius                                      1 ms  2 campos do site
+OK    busca · gso ("mug")                                     647 ms  5 achados; 1º "ACE Coffee Mug Kristen 16 oz cup" | CC-BY · uso comercial · dar crédito | grátis
+OK    detalhe · gso                                           250 ms  20 campos do site
+OK    busca · nasa ("apollo")                                1270 ms  5 achados; 1º "Apollo Lunar Module · Apollo Lunar Module.glb" | NASA · uso comercial | grátis
+OK    detalhe · nasa                                            1 ms  só o resumo (o site não tem página de detalhe na API)
+OK    download · Poly Haven modelo (glTF 1k + texturas)       429 ms  polyhaven:Barrel_01 → 5 arquivo(s), 0.7 MB (resolução 1k)
+OK    download · Poly Haven HDRI (hdr 1k)                     290 ms  polyhaven:aarfontein_dawn_2 → 1 arquivo(s), 1.5 MB (resolução 1k)
+OK    download · Poly Haven material (glTF 1k)                497 ms  polyhaven:black_painted_planks → 5 arquivo(s), 4.2 MB (resolução 1k)
+OK    download · ambientCG material (1K-JPG)                 1963 ms  ambientcg:Planks037A → 1 arquivo(s), 5.8 MB (variante 1K-JPG (zip, não extraído))
+OK    download · ambientCG HDRI                              1656 ms  ambientcg:EveningSkyHDRI048B → 1 arquivo(s), 6.0 MB (variante 2K (zip, não extraído))
+OK    download · ambientCG modelo 3D                         3726 ms  ambientcg:3DTreeStump001 → 1 arquivo(s), 18.9 MB (variante LQ-2K-JPG (zip, não extraído))
+OK    download · Poly Pizza sem chave (GLB)                   326 ms  polypizza:6Yjt8nIwLsD → 1 arquivo(s), 0.1 MB
+OK    download · Kenney pacote                               5721 ms  kenney:furniture-kit → 1 arquivo(s), 5.1 MB (pacote inteiro (zip, não extraído))
+FALHA download · Quaternius pelo Google Drive (Ultimate Monsters, glTF) 161790 ms  Baixou 47 de 57 arquivos (o Google Drive limita a velocidade ("Quota exceeded") e cada chamada trabalha no máximo 40 s). Chame assethub_baixar de novo com a mesma ref e a mesma pasta ("<pasta do AssetHub>\dados\teste-quaternius-drive") para continuar de onde parou. (passos: 47/57 → 47/57 → 47/57)
+OK    download · Quaternius pelo itch.io (Bestiary)          3623 ms  1 arquivo(s), 47.3 MB; licença QAL-1.0
+OK    download · Gazebo Fuel                                 2644 ms  gso:GoogleResearch/ACE_Coffee_Mug_Kristen_16_oz_ → 1 arquivo(s), 6.2 MB (SDF + OBJ/MTL + texturas dentro do zip)
+OK    download · NASA                                         607 ms  nasa:3D Models/Apollo Lunar Module/Apollo Lunar  → 2 arquivo(s), 1.8 MB (2 arquivos da pasta 3D Models/Apollo Lunar Module)
+OK    download · Sketchfab com o token (GLB)                 6625 ms  sketchfab:b5648165558e40419f766989e461731d → 1 arquivo(s), 12.8 MB
+OK    erro · ref sem fonte                                      2 ms  ref inválida: "semdoispontos" (o formato é fonte:id, como vem do assethub_buscar)
+OK    erro · fonte desconhecida                                 2 ms  não conheço a fonte "xyz"
+OK    trava · Tripo sem aceitar_custo não gasta               561 ms  custo 5, saldo 530, gasto do dia igual (5)
+OK    filtro · uso cc0 só devolve CC0                        2086 ms  26 achados CC0, 33 tirados
+OK    filtro · uso comercial não traz NÃO comercial          1697 ms  30 achados, 14 tirados
+OK    filtro · tipo hdri só traz HDRI                         646 ms  24 HDRIs
+OK    assethub_historico                                        4 ms  5 guardados; 1º "Barrel_01" visto 23×
+OK    assethub_galeria (refaz a última)                        28 ms  20261029-1552_night.html
+OK    duas conversas buscando ao mesmo tempo (banco sem trava)   2402 ms  chair=65 table=62 lamp=56 sofa=42
+
+41 de 42 itens ok. Arquivos de teste em <pasta temporária>

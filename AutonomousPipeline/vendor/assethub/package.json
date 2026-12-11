@@ -1,0 +1,50 @@
+{
+  "name": "assethub",
+  "version": "0.1.0",
+  "description": "MCP server that searches 9 3D asset sites at once and shows the license and cost of every model, texture and HDRI.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "3d-models",
+    "game-assets",
+    "asset-search",
+    "sketchfab",
+    "poly-haven",
+    "ambientcg",
+    "kenney",
+    "claude"
+  ],
+  "author": "Felipe Floriani",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FFloriani/assethub.git"
+  },
+  "homepage": "https://github.com/FFloriani/assethub#readme",
+  "bugs": {
+    "url": "https://github.com/FFloriani/assethub/issues"
+  },
+  "main": "dist/index.js",
+  "bin": {
+    "assethub": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.8.0",
+    "tsx": "^4.15.7",
+    "typescript": "~5.5.4",
+    "vitest": "^4.1.9"
+  }
+}

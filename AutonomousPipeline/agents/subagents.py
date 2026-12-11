@@ -16,6 +16,7 @@ from tools.pbr_tools import (
     get_next_relink_or_qa_batch,
     record_subagent_memory,
 )
+from tools.external_asset_catalog import search_external_asset_catalog
 from tools.studio_tools import (
     get_studio_health,
     run_legacy_pipeline_step,
@@ -33,6 +34,15 @@ MANDATORY_SUBAGENT_HEADER = (
 
 TOOL_REGISTRY = {
     "inbox_curator": [scan_inbox_status, run_legacy_pipeline_step, update_work_log],
+    "asset_catalog_researcher": [search_external_asset_catalog, update_work_log],
+    "game_design_lead": [search_external_asset_catalog, update_work_log],
+    "game_audio_designer": [update_work_log],
+    "game_animation_technical_artist": [update_work_log],
+    "gameplay_qa_engineer": [get_studio_health, update_work_log],
+    "procedural_world_designer": [search_external_asset_catalog, update_work_log],
+    "unity_engine_integrator": [get_studio_health, update_work_log],
+    "godot_engine_integrator": [get_studio_health, update_work_log],
+    "unreal_engine_integrator": [get_studio_health, update_work_log],
     "asset_qa_auditor": [get_studio_health, update_work_log],
     "docs_maintainer": [update_work_log],
 }
@@ -56,6 +66,11 @@ def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
         base_instr = item.get("system_instructions") or ""
         full_instr = f"{MANDATORY_SUBAGENT_HEADER}\nSubagent Role ({name}):\n{base_instr}".strip()
         selected_model = routing["subagent_models"].get(name)
+        skills_paths = item.get("skills_paths") or []
+        skills_cfg = (
+            types.SubagentOverrideSkillsConfig(skills_paths=skills_paths)
+            if skills_paths else None
+        )
         subagents.append(
             types.SubagentConfig(
                 name=name,
@@ -63,6 +78,7 @@ def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
                 system_instructions=full_instr,
                 model=selected_model,
                 tools=TOOL_REGISTRY.get(name, [get_studio_health]),
+                skills_config=skills_cfg,
             )
         )
     return subagents

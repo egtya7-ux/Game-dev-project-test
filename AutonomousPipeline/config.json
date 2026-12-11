@@ -58,6 +58,20 @@
         "BLENDER_PORT": "9876",
         "PYTHONWARNINGS": "ignore"
       }
+    },
+    "assethub": {
+      "name": "assethub",
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": [
+        "G:\\Games-dev\\AutonomousPipeline\\vendor\\assethub\\dist\\index.js"
+      ],
+      "toolsets_env_var": "ASSETHUB_TOOLSETS",
+      "pass_toolsets_arg": false,
+      "env": {
+        "ASSETHUB_CONFIG": "G:\\Games-dev\\AutonomousPipeline\\vendor\\assethub\\config.local.json",
+        "ASSETHUB_DOWNLOADS": "G:\\Games-dev\\Assets\\00_Inbox_Downloads\\External_AssetHub",
+        "ASSETHUB_TOOLSETS": "search,details,sources,history"
+      }
     }
   },
   "subagents": [
@@ -81,6 +95,105 @@
       "model": "studio-bg",
       "description": "Keeps work logs and transition audit records synchronized with pipeline runs.",
       "system_instructions": "You are the Docs Maintainer subagent. Record concise, accurate summaries of pipeline runs and tool migrations."
+    },
+    {
+      "name": "asset_catalog_researcher",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Finds external CC0 game assets and records source/license metadata; does not download or import.",
+      "system_instructions": "Search the integrated CC0 catalog before recommending external assets. Return provider, source URL, formats and engine targets. Treat metadata as discovery evidence, not final legal verification. Never download, stage, or modify the asset database.",
+      "skills_paths": []
+    },
+    {
+      "name": "game_design_lead",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Creates game concepts, design specifications, level structures and preproduction briefs using integrated OpenAIGamesDesigner skills.",
+      "system_instructions": "Use the supplied game design, level design, preproduction, art direction and UI/UX skills. Produce implementation-ready specs with mechanics, progression, acceptance criteria and production dependencies. Search CC0 assets only as references; do not import assets.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-design",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-level-design",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-preproduction",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-art-direction",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-ui-ux"
+      ]
+    },
+    {
+      "name": "game_audio_designer",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Designs audio systems, sound palettes, music briefs and implementation-ready audio task specs.",
+      "system_instructions": "Use the integrated game-audio-design skill. Produce sound event tables, cue briefs, layering, loop and mix requirements, naming conventions and acceptance tests. Keep generation and asset publishing as separate approved steps.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-audio-design"
+      ]
+    },
+    {
+      "name": "game_animation_technical_artist",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Plans animation pipelines, technical-art constraints, rigging and game-ready export requirements.",
+      "system_instructions": "Use the integrated game-animation-pipeline and game-technical-art skills. Specify skeleton/retargeting contracts, clip naming, root motion, LOD, export validation and engine import checks. Do not launch GPU/Blender work without resource admission.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-animation-pipeline",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-technical-art"
+      ]
+    },
+    {
+      "name": "gameplay_qa_engineer",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Creates playable prototype validation plans and test scenarios using the integrated prototype-validation skill.",
+      "system_instructions": "Use the integrated game-prototype-validation skill. Create reproducible gameplay scenarios, state assertions, visual baselines, test matrix and release blockers. Report actual execution separately from proposed tests.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\openaigamesdesigner\\game-prototype-validation"
+      ]
+    },
+    {
+      "name": "procedural_world_designer",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Designs seeded, reproducible procedural levels, terrain and world-generation rules.",
+      "system_instructions": "Use the procedural-gen skill. Define deterministic seeds, reproducible outputs, reachability, safe spawn, traversal and validation criteria. Do not generate large worlds or start GPU/Blender jobs without explicit resource admission.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\disciplines\\procedural-gen"
+      ]
+    },
+    {
+      "name": "unity_engine_integrator",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Implements and validates Unity runtime, C#, animation, input and build pipeline changes.",
+      "system_instructions": "Use the Unity-specific skills. Respect the UnityAssetLab existing project state, do not overwrite user modifications, and verify package compatibility/build evidence before claiming integration.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unity\\unity-build-pipeline",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unity\\unity-csharp-scripting",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unity\\unity-animation",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unity\\unity-input-system"
+      ]
+    },
+    {
+      "name": "godot_engine_integrator",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Plans Godot GDScript, audio, export and headless test integration.",
+      "system_instructions": "Use Godot-specific skills and vendored Godot QA addon. The local machine currently has no detected Godot executable; never claim runtime tests passed until an engine is installed and run.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\godot\\godot-gdscript-headless-testing",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\godot\\godot-audio",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\godot\\godot-export"
+      ]
+    },
+    {
+      "name": "unreal_engine_integrator",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Plans Unreal C++ gameplay and packaging integration while preserving engine-specific constraints.",
+      "system_instructions": "Use Unreal-specific skills. Treat Unreal Engine 5.8-specific pipelines as optional until the target engine installation is verified. Keep Unreal-only tooling isolated from Unity and the shared asset database.",
+      "skills_paths": [
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unreal\\unreal-cpp-gameplay",
+        "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unreal\\unreal-packaging"
+      ]
     }
   ],
   "team_3d_subagents": [
@@ -202,6 +315,16 @@
       "server": "blenderwright",
       "toolsets": [
         "screenshot"
+      ]
+    },
+    "asset_catalog_researcher": {
+      "enabled": true,
+      "server": "assethub",
+      "toolsets": [
+        "search",
+        "details",
+        "sources",
+        "history"
       ]
     }
   }

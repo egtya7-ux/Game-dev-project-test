@@ -61,9 +61,14 @@ def resolve_role_mcp_server(role: str, config: dict[str, Any]) -> dict[str, Any]
         clean_args.append(arg)
 
     toolsets_arg = ",".join(toolsets)
-    args = clean_args + ["--toolsets", toolsets_arg]
+    args = clean_args
+    if server_config.get("pass_toolsets_arg", True):
+        args += ["--toolsets", toolsets_arg]
     env = dict(server_config.get("env") or {})
-    env["BLENDERWRIGHT_TOOLSETS"] = toolsets_arg
+    toolsets_env_var = server_config.get("toolsets_env_var", "BLENDERWRIGHT_TOOLSETS")
+    if not isinstance(toolsets_env_var, str) or not toolsets_env_var.isidentifier():
+        raise ValueError(f"Invalid toolsets_env_var for MCP server '{server_name}'.")
+    env[toolsets_env_var] = toolsets_arg
 
     return {
         "name": str(server_config.get("name") or server_name),

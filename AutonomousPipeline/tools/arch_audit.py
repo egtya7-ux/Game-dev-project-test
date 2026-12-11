@@ -6,7 +6,7 @@ import ast
 from collections import defaultdict
 from pathlib import Path
 
-IGNORED_DIRS = {".venv", "_archive_legacy", "__pycache__", "Sorty.app", ".git"}
+IGNORED_DIRS = {".venv", "_archive_legacy", "__pycache__", "Sorty.app", ".git", "skills", "vendor"}
 
 
 def _iter_python_files(root: Path) -> list[Path]:

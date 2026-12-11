@@ -62,6 +62,13 @@ class TestMcpAccessPolicy(unittest.TestCase):
     def test_current_policy_passes_startup_admission_audit(self):
         self.assertEqual(audit_mcp_access_policy(self.config), [])
 
+    def test_assethub_role_is_read_only_and_uses_its_own_toolset_environment(self):
+        resolved = resolve_role_mcp_server("asset_catalog_researcher", self.config)
+        self.assertEqual(resolved["toolsets"], ["search", "details", "sources", "history"])
+        self.assertEqual(resolved["args"], [self.config["mcp_servers"]["assethub"]["args"][0]])
+        self.assertEqual(resolved["env"]["ASSETHUB_TOOLSETS"], "search,details,sources,history")
+        self.assertNotIn("BLENDERWRIGHT_TOOLSETS", resolved["env"])
+
     def test_startup_audit_rejects_supervisor_mcp_access(self):
         cfg = json.loads(json.dumps(self.config))
         cfg["mcp_access_policy"]["supervisor"]["enabled"] = True

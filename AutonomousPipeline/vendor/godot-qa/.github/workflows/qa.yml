@@ -1,0 +1,147 @@
+name: QA Self-Test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run smoke scenario (expects pass)
+        uses: ./
+        with:
+          project-path: fixture
+          scenario: res://tests/qa/smoke.json
+          report: qa-report-smoke.json
+          junit: qa-report-smoke.xml
+
+      - name: Assert JUnit XML was written
+        run: |
+          set -euo pipefail
+          test -f qa-report-smoke.xml
+          grep -q '<testsuite' qa-report-smoke.xml
+          # Well-formedness check
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('qa-report-smoke.xml')"
+          echo "JUnit XML OK:"
+          cat qa-report-smoke.xml
+
+      - name: Run failing scenario (expects failure)
+        id: failing
+        continue-on-error: true
+        uses: ./
+        with:
+          project-path: fixture
+          scenario: res://tests/qa/failing.json
+          report: qa-report-failing.json
+
+      - name: Assert failing scenario actually failed
+        run: |
+          set -euo pipefail
+          echo "failing scenario outcome: ${{ steps.failing.outcome }}"
+          if [ "${{ steps.failing.outcome }}" != "failure" ]; then
+            echo "ERROR: failing.json was expected to exit non-zero but the step succeeded"
+            exit 1
+          fi
+          # Sanity: the report must exist and say all_passed=false
+          jq -e '.all_passed == false' qa-report-failing.json
+
+      - name: Upload logic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-logic-reports
+          path: |
+            qa-report-*.json
+            qa-report-*.xml
+
+  visual:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run visual scenario
+        uses: ./
+        with:
+          project-path: fixture
+          scenario: res://tests/qa/visual.json
+          report: qa-report-visual.json
+          screenshots-dir: qa-shots
+          baseline-dir: fixture/tests/qa/baseline-ci
+          visual: "true"
+
+      - name: Assert baseline comparison actually ran
+        run: |
+          set -euo pipefail
+          if [ -f fixture/tests/qa/baseline-ci/title.png ]; then
+            # Baseline committed: report must contain a real diff result.
+            jq -e '.results[] | select(.type == "screenshot") | .diff_percentage' qa-report-visual.json
+            echo "diff_percentage: $(jq '[.results[] | select(.type == "screenshot") | .diff_percentage] | first' qa-report-visual.json)"
+          else
+            echo "NOTE: baseline-ci not committed yet (bootstrap run). Download the qa-visual artifact,"
+            echo "commit qa-shots/title.png as fixture/tests/qa/baseline-ci/title.png, then rerun."
+          fi
+
+      # Negative test: a deliberately-wrong baseline (solid red, same size)
+      # must make the visual scenario fail with a large diff_percentage.
+      - name: Create diverging baseline
+        run: |
+          set -euo pipefail
+          mkdir -p wrong-baseline
+          # ubuntu-24.04 runners ship neither ImageMagick nor Pillow; write a
+          # solid-red PNG with the baseline's dimensions using stdlib only.
+          python3 - <<'EOF'
+          import struct, zlib
+          data = open('fixture/tests/qa/baseline-ci/title.png', 'rb').read()
+          w, h = struct.unpack('>II', data[16:24])
+          raw = b''.join(b'\x00' + b'\xff\x00\x00' * w for _ in range(h))
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+          png = (b'\x89PNG\r\n\x1a\n'
+                 + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                 + chunk(b'IDAT', zlib.compress(raw))
+                 + chunk(b'IEND', b''))
+          open('wrong-baseline/title.png', 'wb').write(png)
+          print(f'wrong baseline: {w}x{h} solid red')
+          EOF
+
+      - name: Run visual scenario against wrong baseline (expects failure)
+        id: wrong-baseline
+        continue-on-error: true
+        uses: ./
+        with:
+          project-path: fixture
+          scenario: res://tests/qa/visual.json
+          report: qa-report-visual-wrong.json
+          junit: qa-report-visual-wrong.xml
+          screenshots-dir: qa-shots-wrong
+          baseline-dir: wrong-baseline
+          visual: "true"
+
+      - name: Assert wrong baseline was detected
+        run: |
+          set -euo pipefail
+          echo "wrong-baseline outcome: ${{ steps.wrong-baseline.outcome }}"
+          if [ "${{ steps.wrong-baseline.outcome }}" != "failure" ]; then
+            echo "ERROR: visual scenario against a diverging baseline was expected to fail"
+            exit 1
+          fi
+          # diff_percentage must exceed the scenario threshold (max_diff_percentage 1.0)
+          DIFF=$(jq '[.results[] | select(.type == "screenshot") | .diff_percentage] | first' qa-report-visual-wrong.json)
+          echo "diff_percentage: $DIFF"
+          jq -e '[.results[] | select(.type == "screenshot")] | first | (.diff_percentage > 1.0) and (.passed == false)' qa-report-visual-wrong.json
+          # JUnit must record the diff as a failure
+          grep -q '<failure' qa-report-visual-wrong.xml
+
+      - name: Upload visual artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-visual
+          path: |
+            qa-report-visual*.json
+            qa-report-visual*.xml
+            qa-shots/
+            qa-shots-wrong/

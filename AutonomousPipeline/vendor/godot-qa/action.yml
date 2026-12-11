@@ -1,0 +1,125 @@
+name: "Godot QA"
+description: "Run Godot QA scenario tests (logic or visual mode) in CI with a cached headless Godot binary"
+author: "youichi-uda"
+
+inputs:
+  godot-version:
+    description: "Godot version to download (e.g. 4.6.1)"
+    required: false
+    default: "4.6.1"
+  project-path:
+    description: "Path to the Godot project (directory containing project.godot), relative to the workspace"
+    required: true
+  scenario:
+    description: "Scenario JSON path passed to the runner (res:// path or workspace-relative)"
+    required: true
+  report:
+    description: "Report JSON output path (workspace-relative)"
+    required: false
+    default: "qa-report.json"
+  junit:
+    description: "JUnit XML output path (workspace-relative). Empty = no JUnit output."
+    required: false
+    default: ""
+  screenshots-dir:
+    description: "Directory to save screenshots into (workspace-relative). Used by screenshot steps."
+    required: false
+    default: ""
+  baseline-dir:
+    description: "Baseline images directory for pixel-diff (res:// path or workspace-relative)"
+    required: false
+    default: ""
+  visual:
+    description: "true = visual mode (xvfb + software GL, screenshots enabled). false = headless logic mode."
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Cache Godot binary
+      id: godot-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.godot-qa/godot-${{ inputs.godot-version }}
+        key: godot-qa-${{ runner.os }}-${{ inputs.godot-version }}-linux-x86_64
+
+    - name: Download Godot
+      if: steps.godot-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        VER="${{ inputs.godot-version }}"
+        DEST="$HOME/.godot-qa/godot-$VER"
+        mkdir -p "$DEST"
+        URL="https://github.com/godotengine/godot-builds/releases/download/${VER}-stable/Godot_v${VER}-stable_linux.x86_64.zip"
+        echo "Downloading $URL"
+        curl -fsSL -o /tmp/godot.zip "$URL"
+        unzip -q /tmp/godot.zip -d "$DEST"
+        mv "$DEST/Godot_v${VER}-stable_linux.x86_64" "$DEST/godot"
+        chmod +x "$DEST/godot"
+
+    - name: Install xvfb + Mesa (visual mode)
+      if: inputs.visual == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq xvfb libgl1 libegl1 libxcursor1 libxinerama1 libxrandr2 libxi6 > /dev/null
+
+    - name: Inject runner addon if project does not bundle it
+      shell: bash
+      run: |
+        set -euo pipefail
+        PROJ="${{ inputs.project-path }}"
+        if [ ! -f "$PROJ/addons/godot_qa/runner.gd" ]; then
+          echo "addons/godot_qa not found in project — injecting from action"
+          mkdir -p "$PROJ/addons"
+          cp -r "$GITHUB_ACTION_PATH/addons/godot_qa" "$PROJ/addons/godot_qa"
+        fi
+
+    - name: Import project resources
+      shell: bash
+      run: |
+        set -euo pipefail
+        GODOT="$HOME/.godot-qa/godot-${{ inputs.godot-version }}/godot"
+        # First import can report non-fatal warnings with a non-zero exit; do not fail the job here.
+        "$GODOT" --headless --path "${{ inputs.project-path }}" --import || true
+
+    - name: Run scenario
+      shell: bash
+      run: |
+        set -euo pipefail
+        GODOT="$HOME/.godot-qa/godot-${{ inputs.godot-version }}/godot"
+        WS="$GITHUB_WORKSPACE"
+
+        # Resolve workspace-relative paths to absolute OS paths (res://, user://
+        # and absolute paths are passed through untouched).
+        resolve() {
+          case "$1" in
+            res://*|user://*|/*|"") echo "$1" ;;
+            *) echo "$WS/$1" ;;
+          esac
+        }
+
+        ARGS=(--scenario "$(resolve "${{ inputs.scenario }}")")
+        ARGS+=(--report "$(resolve "${{ inputs.report }}")")
+        JUNIT="$(resolve "${{ inputs.junit }}")"
+        if [ -n "$JUNIT" ]; then ARGS+=(--junit "$JUNIT"); fi
+        SHOTS="$(resolve "${{ inputs.screenshots-dir }}")"
+        if [ -n "$SHOTS" ]; then ARGS+=(--screenshots-dir "$SHOTS"); fi
+        BASE="$(resolve "${{ inputs.baseline-dir }}")"
+        if [ -n "$BASE" ]; then ARGS+=(--baseline-dir "$BASE"); fi
+
+        if [ "${{ inputs.visual }}" = "true" ]; then
+          # Real rendering under Xvfb with Mesa software GL (llvmpipe).
+          xvfb-run -a "$GODOT" \
+            --path "${{ inputs.project-path }}" \
+            --rendering-method gl_compatibility --rendering-driver opengl3 \
+            --audio-driver Dummy \
+            -s res://addons/godot_qa/runner.gd -- "${ARGS[@]}"
+        else
+          "$GODOT" --headless \
+            --path "${{ inputs.project-path }}" \
+            -s res://addons/godot_qa/runner.gd -- "${ARGS[@]}"
+        fi

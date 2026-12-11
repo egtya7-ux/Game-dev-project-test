@@ -33,6 +33,7 @@ from tools.agent_model_runtime import (
     unavailable_model_labels,
 )
 from tools.inbox_policy import inbox_auto_processing_enabled
+from tools.external_asset_catalog import search_external_asset_catalog
 from tools.studio_tools import (
     get_studio_health,
     run_legacy_pipeline_step,
@@ -151,7 +152,8 @@ def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
         "1. Always inspect get_studio_health() and scan_inbox_status() before taking action.\n"
         "2. Never run GPU-heavy scripts if gpu_lock_present is True.\n"
         "3. Never process or reorganize inbox contents unless workflows.auto_run_inbox_on_new_items is explicitly true.\n"
-        "4. Log meaningful actions with update_work_log().\n"
+        "4. Use search_external_asset_catalog(query, kind, engine) for external CC0 discovery; this is metadata-only and never downloads or imports assets.\n"
+        "5. Log meaningful actions with update_work_log().\n"
     )
 
     agent_config = LocalOpenAIAgentConfig(
@@ -168,6 +170,7 @@ def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
         tools=[
             get_studio_health,
             scan_inbox_status,
+            search_external_asset_catalog,
             run_studio_maintenance_cycle,
             run_legacy_pipeline_step,
             update_work_log,
