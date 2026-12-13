@@ -890,9 +890,22 @@ def browse_asset_folder(asset_id: str, scan_limit: int = 160, image_check_limit:
 
     # The selector expects absolute paths; retain library-relative identity in output.
     # Quality ranking is deliberately bounded to the first 16 verified candidates.
-    image_groups, selected_rel, selected_reason = _build_grouped_preview_recommendations(
-        images, folder, root_resolved, row["track"] or "3D_ASSET", current_preview_rel
-    ) if images else ([], "", "NO_VALID_CANDIDATE")
+    if current_preview_valid:
+        # Honest contract: a valid current preview needs no alternative.
+        # Never propose a replacement (even a sharper sibling) because that
+        # makes correct previews look broken and invites wrong approvals.
+        image_groups, selected_rel, selected_reason = [], "", "CURRENT_PREVIEW_VALID"
+        rec_status = "CURRENT_VALID"
+    else:
+        image_groups, selected_rel, selected_reason = _build_grouped_preview_recommendations(
+            images, folder, root_resolved, row["track"] or "3D_ASSET", current_preview_rel
+        ) if images else ([], "", "NO_VALID_CANDIDATE")
+        if selected_rel:
+            rec_status = "HAS_CANDIDATE"
+        elif selected_reason == "MULTIPLE_ASSET_GROUPS_REVIEW_REQUIRED":
+            rec_status = "MULTIPLE_GROUPS"
+        else:
+            rec_status = "NO_CANDIDATE_FOUND"
     for item in images:
         item["recommended"] = bool(selected_rel and item["rel"] == selected_rel)
     near_duplicate_groups = _find_near_duplicate_image_groups(images, root_resolved)
@@ -908,7 +921,7 @@ def browse_asset_folder(asset_id: str, scan_limit: int = 160, image_check_limit:
         "current_preview_reason": current_preview_reason,
         "recommended_preview": selected_rel,
         "recommendation_reason": selected_reason,
-        "recommendation_status": "HAS_CANDIDATE" if selected_rel else "NO_CANDIDATE_FOUND",
+        "recommendation_status": rec_status,
         "image_groups": image_groups,
         "near_duplicate_groups": near_duplicate_groups,
         "similarity_scan": {"method": "ImageHash.pHash", "max_images": 32,
@@ -950,7 +963,12 @@ def build_preview_review_item(asset: dict, browse: dict) -> dict:
     else:
         reason = "REVIEW_CANDIDATE"
     rec_reason = str(browse.get("recommendation_reason") or "")
-    if recommended:
+    if current_valid:
+        # A valid current preview must never carry an alternative:
+        # proposing one made correct previews look broken (user report).
+        rec_status = "CURRENT_VALID"
+        recommended = ""
+    elif recommended:
         rec_status = "HAS_CANDIDATE"
     elif rec_reason == "MULTIPLE_ASSET_GROUPS_REVIEW_REQUIRED":
         rec_status = "MULTIPLE_GROUPS"

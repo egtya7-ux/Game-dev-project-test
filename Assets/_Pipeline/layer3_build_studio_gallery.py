@@ -1828,7 +1828,9 @@ function openPreviewReviewQueue() {
        const actions = document.createElement("div"); actions.style.cssText = "display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;";
        const decision = (label, value) => { const b=document.createElement("button"); b.className="btn"; b.textContent=label; b.onclick=()=>fetch(STUDIO_API+"/api/preview-review-decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({asset_id:item.asset_id,candidate_rel:item.recommended_preview||"",decision:value})}).then(r=>r.json()).then(x=>{if(!x.ok)throw new Error(x.error||"FAILED");toast("\u062a\u0645 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u0642\u0631\u0627\u0631 \u0641\u0642\u0637\u060c \u062f\u0648\u0646 \u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u0645\u0639\u0627\u064a\u0646\u0629.");}).catch(e=>toast(String(e.message||e))); actions.appendChild(b); };
         if (item.recommendation_status === "HAS_CANDIDATE" && item.recommended_preview) decision(ar.approve,"APPROVE_CANDIDATE");
-        else if (item.recommendation_status === "NO_CANDIDATE_FOUND" || item.recommendation_status === "MULTIPLE_GROUPS") {
+        else if (item.recommendation_status === "CURRENT_VALID") {
+          const no = document.createElement("div"); no.textContent = "\u0627\u0644\u0645\u0639\u0627\u064a\u0646 \u0627\u0644\u062d\u0627\u0644\u064a \u0635\u0627\u0644\u062d — \u0644\u0627 \u064a\u0648\u062c\u062f \u0628\u062f\u0627\u062f \u0644\u0644\u0627\u0626\u062a\u0645\u064a\u0627\u0645"; no.style.cssText="font-size:11px;color:#94a3b8;margin-top:4px;"; actions.appendChild(no);
+        } else if (item.recommendation_status === "NO_CANDIDATE_FOUND" || item.recommendation_status === "MULTIPLE_GROUPS") {
           const no = document.createElement("div"); no.textContent = "\u0644\u0627 \u062a\u0648\u062c\u062f \u0628\u062f\u0627\u062f \u0635\u0627\u0644\u062d \u0644\u0644\u0627\u0626\u062a\u0645\u064a\u0627\u0645"; no.style.cssText="font-size:11px;color:#94a3b8;margin-top:4px;"; actions.appendChild(no);
         }
        decision(ar.reject,"REJECT_CANDIDATE"); decision(ar.defer,"DEFER");
