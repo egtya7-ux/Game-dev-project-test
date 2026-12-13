@@ -35,9 +35,7 @@ MCP_CONFIG_PATHS = (
     Path.home() / ".gemini" / "config" / "mcp_config.json",
     Path.home() / ".gemini" / "antigravity" / "mcp_config.json",
 )
-BLENDER_EXE = Path(
-    r"C:\Program Files\WindowsApps\BlenderFoundation.Blender_5.3.0.0_x64__ppwjx1n5r4v9t\Blender\blender.exe"
-)
+BLENDER_EXE = Path(r"G:\Games-dev\Tools\Blender\5.3.0\blender-5.3.0-windows-x64\blender.exe")
 BLENDER_ADDONS = Path.home() / "AppData" / "Roaming" / "Blender Foundation" / "Blender" / "5.3" / "scripts" / "addons"
 BLENDER_EXTS = Path.home() / "AppData" / "Roaming" / "Blender Foundation" / "Blender" / "5.3" / "extensions" / "user_default"
 OLLAMA_MANIFESTS_V1 = Path.home() / ".ollama" / "models" / "manifests" / "registry.ollama.ai" / "library"
@@ -72,17 +70,64 @@ def _has_blender_addon(names: tuple[str, ...]) -> bool:
     return False
 
 
+def _ollama_model_roots() -> list[Path]:
+    """Resolve Ollama's configured model store before checking default locations."""
+    configured = os.environ.get("OLLAMA_MODELS", "").strip()
+    ollama_home = os.environ.get("OLLAMA_HOME", "").strip()
+
+    # User-level Windows environment values may not be present in an already
+    # running Python process; read them without changing the process environment.
+    if not configured and os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                configured, _ = winreg.QueryValueEx(key, "OLLAMA_MODELS")
+        except (OSError, ImportError):
+            configured = ""
+    if not ollama_home and os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                ollama_home, _ = winreg.QueryValueEx(key, "OLLAMA_HOME")
+        except (OSError, ImportError):
+            ollama_home = ""
+
+    candidates: list[Path] = []
+    if configured:
+        candidates.append(Path(os.path.expandvars(str(configured))).expanduser())
+    if ollama_home:
+        candidates.append(Path(os.path.expandvars(str(ollama_home))).expanduser() / "models")
+    candidates.append(Path.home() / ".ollama" / "models")
+
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = str(candidate).casefold()
+        if key not in seen:
+            seen.add(key)
+            roots.append(candidate)
+    return roots
+
+
 def _detect_ollama_manifests() -> list[str]:
+    """Read installed model tags from the configured Ollama store (no server/model load)."""
     found: list[str] = []
-    for root in (OLLAMA_MANIFESTS_V2, OLLAMA_MANIFESTS_V1):
-        if not root.exists():
-            continue
-        for d in sorted(root.iterdir()):
-            if d.is_dir():
-                for tag in sorted(d.iterdir()):
-                    name = f"{d.name}:{tag.name}"
-                    if name not in found:
-                        found.append(name)
+    for model_root in _ollama_model_roots():
+        manifest_roots = (
+            model_root / "manifests-v2" / "ollama.com" / "library",
+            model_root / "manifests" / "registry.ollama.ai" / "library",
+        )
+        for root in manifest_roots:
+            if not root.is_dir():
+                continue
+            for model_dir in sorted(root.iterdir()):
+                if not model_dir.is_dir():
+                    continue
+                for tag_file in sorted(model_dir.iterdir()):
+                    if tag_file.is_file():
+                        name = f"{model_dir.name}:{tag_file.name}"
+                        if name not in found:
+                            found.append(name)
     return found
 
 
@@ -91,6 +136,8 @@ def build_capability_registry(*, probe_live: bool = True) -> dict[str, Any]:
     comfy_dir = TOOLS_ROOT / "ComfyUI"
     comfy_nodes_dir = comfy_dir / "custom_nodes"
     comfy_live = _http_json("http://127.0.0.1:8188/object_info", timeout=1.5) if probe_live else None
+    comfy_system = _http_json("http://127.0.0.1:8188/system_stats", timeout=1.5) if probe_live else None
+    comfy_meta = (comfy_system or {}).get("system", {})
     hy_nodes = [k for k in (comfy_live or {}) if k.startswith("Hy3D")]
     mv_nodes = [k for k in (comfy_live or {}) if "mvadapter" in k.lower()]
 
@@ -102,14 +149,14 @@ def build_capability_registry(*, probe_live: bool = True) -> dict[str, Any]:
 
     xatlas_installed = (
         importlib.util.find_spec("xatlas") is not None
-        or (TOOLS_ROOT / "ComfyUI" / ".venv" / "Lib" / "site-packages" / "xatlas").exists()
+        or (TOOLS_ROOT / "ComfyUI" / ".venv_cu130" / "Lib" / "site-packages" / "xatlas").exists()
     )
 
     tools: list[dict[str, Any]] = [
         {
             "tool_id": "comfyui_server",
             "category_group": "production_infra",
-            "version": "ComfyUI --lowvram (PyTorch 2.7.1+cu128)",
+            "version": f"ComfyUI {comfy_meta.get('comfyui_version', 'unknown')} --lowvram (PyTorch {comfy_meta.get('pytorch_version', 'unknown')})",
             "install_state": "installed" if comfy_dir.is_dir() else "missing",
             "verification_state": "verified" if (comfy_dir.is_dir() and (comfy_live is not None or not probe_live)) else "installed_unverified",
             "input_formats": ["glb", "obj", "png", "jpg", "json_workflow"],
@@ -118,7 +165,7 @@ def build_capability_registry(*, probe_live: bool = True) -> dict[str, Any]:
             "resource_requirements": "RTX 5060 8GB --lowvram + gpu.lock + POST /free",
             "gpu_required": True,
             "vram_gb_est": 7.5,
-            "dependencies": ["Tools/ComfyUI/.venv", "gpu_guard.py"],
+            "dependencies": ["Tools/ComfyUI/.venv_cu130", "gpu_guard.py"],
             "health_status": "up" if comfy_live is not None else ("not_probed" if not probe_live else "down"),
             "known_limitations": ["Single GPU job only; must call /free after each run"],
             "applicable_categories": ["static_3d_prop", "weapon_equipment", "vehicle", "architecture_cad", "texture_2d_image", "pbr_material_set"],
@@ -137,7 +184,7 @@ def build_capability_registry(*, probe_live: bool = True) -> dict[str, Any]:
             "vram_gb_est": 7.5,
             "dependencies": ["comfyui_server", "dinov2-giant", "hunyuan3d-paintpbr-v2-1"],
             "health_status": f"{len(hy_nodes)} Hy3D nodes loaded" if comfy_live is not None else "installed_offline",
-            "known_limitations": ["Heavy ~290s per asset on 8GB VRAM", "Never overwrite valid artist materials"],
+            "known_limitations": ["Heavy ~290s per asset on 8GB VRAM", "First low-VRAM inference requires explicit user confirmation", "Tencent Community License terms and third-party disclosure conditions apply", "Never overwrite valid artist materials"],
             "applicable_categories": ["static_3d_prop", "weapon_equipment", "vehicle", "modular_environment"],
         },
         {

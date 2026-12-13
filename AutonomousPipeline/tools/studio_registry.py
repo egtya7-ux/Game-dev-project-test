@@ -30,7 +30,13 @@ if str(_PIPELINE_ROOT) not in sys.path:
 from tools import compliance_gate, gpu_guard, resource_orchestrator  # noqa: E402
 
 STUDIO_ROOT = Path(r"G:\Games-dev")
+_ASSETS_PIPELINE = STUDIO_ROOT / "Assets" / "_Pipeline"
+if str(_ASSETS_PIPELINE) not in sys.path:
+    sys.path.insert(0, str(_ASSETS_PIPELINE))
 COMFY_ROOT = STUDIO_ROOT / "Tools" / "ComfyUI"
+BLENDER_EXE = STUDIO_ROOT / "Tools" / "Blender" / "5.3.0" / "blender-5.3.0-windows-x64" / "blender.exe"
+GODOT_EXE = STUDIO_ROOT / "Tools" / "Godot" / "4.7.2" / "godot.console.exe"
+GODOT_QA_RUNNER = _PIPELINE_ROOT / "vendor" / "godot-qa" / "addons" / "godot_qa" / "runner.gd"
 DB_PATH = STUDIO_ROOT / "Assets" / "_Pipeline" / "knowledge.db"
 QUARANTINE_DIR = _PIPELINE_ROOT / "_quarantine_noncompliant"
 
@@ -107,7 +113,7 @@ def get_service_registry(probe_live: bool = True) -> dict[str, Any]:
             "port": 8188,
             "protocol": "http",
             "health_endpoint": "http://127.0.0.1:8188/object_info",
-            "startup": "Tools/ComfyUI/START_COMFYUI_LOWVRAM.bat",
+            "startup": "AutonomousPipeline/tools/comfyui_service.py (managed cu130, queue-aware)",
             "gpu_heavy": True,
             "category": "generation",
         },
@@ -224,20 +230,27 @@ def get_service_registry(probe_live: bool = True) -> dict[str, Any]:
 def get_generation_catalog(probe_live: bool = True) -> dict[str, Any]:
     """Discover real ComfyUI custom nodes, workflows, cached models, and live 8188 node count."""
     cn_dir = COMFY_ROOT / "custom_nodes"
+    disabled_cn_dir = COMFY_ROOT / "_disabled_custom_nodes"
     custom_nodes: list[dict[str, Any]] = []
+    disabled_custom_nodes: list[dict[str, Any]] = []
     if cn_dir.is_dir():
         for d in sorted(os.listdir(cn_dir)):
             p = cn_dir / d
             if not p.is_dir() or d == "__pycache__":
                 continue
-            status = "verified_operational" if d == "ComfyUI-Hunyuan3d-2-1" else "installed"
-            custom_nodes.append({"name": d, "path": str(p), "state": status})
+            custom_nodes.append({"name": d, "path": str(p), "state": "installed"})
+    if disabled_cn_dir.is_dir():
+        for d in sorted(os.listdir(disabled_cn_dir)):
+            p = disabled_cn_dir / d
+            if not p.is_dir() or d == "__pycache__":
+                continue
+            disabled_custom_nodes.append({"name": d, "path": str(p), "state": "disabled"})
 
     wf_files = sorted(
         glob.glob(str(COMFY_ROOT / "user" / "default" / "workflows" / "*.json"))
         + glob.glob(str(COMFY_ROOT / "custom_nodes" / "*" / "example_workflows" / "*.json"))
     )
-    hf_hy_present = (Path.home() / ".cache" / "huggingface" / "hub" / "models--tencent--Hunyuan3D-2.1").is_dir()
+    hf_hy_present = (COMFY_ROOT / "models" / "checkpoints" / "hunyuan_3d_v2.1.safetensors").is_file()
     workflows: list[dict[str, Any]] = []
     for wf in wf_files:
         name = os.path.basename(wf)
@@ -246,8 +259,11 @@ def get_generation_catalog(probe_live: bool = True) -> dict[str, Any]:
         try:
             with open(wf, encoding="utf-8", errors="ignore") as wf_fh:
                 data = json.load(wf_fh)
-            if isinstance(data.get("nodes"), list):
-                node_types = sorted(set(n.get("type", "?") for n in data["nodes"] if isinstance(n, dict)))
+            nodes = list(data.get("nodes", [])) if isinstance(data.get("nodes"), list) else []
+            for subgraph in (data.get("definitions", {}).get("subgraphs", []) or []):
+                if isinstance(subgraph, dict) and isinstance(subgraph.get("nodes"), list):
+                    nodes.extend(subgraph["nodes"])
+            node_types = sorted(set(n.get("type", "?") for n in nodes if isinstance(n, dict)))
         except Exception:
             pass
         low = name.lower()
@@ -271,11 +287,21 @@ def get_generation_catalog(probe_live: bool = True) -> dict[str, Any]:
     comfy_up = _tcp_open(8188) if probe_live else False
     live_node_count = 0
     hy3d_live_nodes = 0
+    native_hunyuan3d_nodes = 0
+    gguf_loader_available = False
+    hunyuan_paint_status: dict[str, Any] = {}
     if comfy_up:
         try:
-            info = json.loads(urllib.request.urlopen("http://127.0.0.1:8188/object_info", timeout=3).read().decode("utf-8"))
+            info = json.loads(urllib.request.urlopen("http://127.0.0.1:8188/object_info", timeout=10).read().decode("utf-8"))
             live_node_count = len(info)
             hy3d_live_nodes = len([k for k in info if k.startswith("Hy3D")])
+            native_hunyuan3d_nodes = len([k for k in info if "Hunyuan3D" in k or k in {"ImageOnlyCheckpointLoader", "EmptyLatentHunyuan3Dv2", "Hunyuan3Dv2Conditioning", "VAEDecodeHunyuan3D", "VoxelToMesh"}])
+            gguf_loader_available = any("GGUF" in k.upper() for k in info)
+            try:
+                from tools.comfyui_hunyuan_paint import check_comfyui_hunyuan
+                hunyuan_paint_status = check_comfyui_hunyuan()
+            except Exception as exc:
+                hunyuan_paint_status = {"paint_ready": False, "error": str(exc)}
         except Exception:
             pass
 
@@ -284,7 +310,16 @@ def get_generation_catalog(probe_live: bool = True) -> dict[str, Any]:
         "comfyui_state": "running" if comfy_up else "waiting_for_tool",
         "live_node_count": live_node_count,
         "hy3d_live_nodes": hy3d_live_nodes,
+        "native_hunyuan3d_nodes": native_hunyuan3d_nodes,
+        "hunyuan3d_21_model_present": hf_hy_present,
+        "hunyuan3d_native_ready": bool(hunyuan_paint_status.get("native_ready")),
+        "hunyuan3d_paint_nodes_ready": bool(hunyuan_paint_status.get("paint_extension_ready")),
+        "hunyuan3d_paint_model_present": bool(hunyuan_paint_status.get("paint_model_present")),
+        "hunyuan3d_dinov2_present": bool(hunyuan_paint_status.get("dinov2_model_present")),
+        "hunyuan3d_paint_ready": bool(hunyuan_paint_status.get("paint_ready")),
+        "gguf_loader_available": gguf_loader_available,
         "custom_nodes": custom_nodes,
+        "disabled_custom_nodes": disabled_custom_nodes,
         "workflows": workflows,
         "standalone_adapters": [
             {"id": "game_asset_prep", "category": "Asset Preparation", "adapter": "AutonomousPipeline/tools/game_asset_prep_worker.py", "state": "verified_operational"},
@@ -303,16 +338,22 @@ def get_unified_tool_registry(probe_live: bool = True) -> dict[str, Any]:
     blender_mcp_up = _tcp_open(9876) if probe_live else False
     unity_up = _tcp_open(7801) if probe_live else False
     ollama_up = _tcp_open(11434) if probe_live else False
+    blender_cli_ready = BLENDER_EXE.is_file()
+    godot_qa_ready = GODOT_EXE.is_file() and GODOT_QA_RUNNER.is_file()
 
     tools = [
         {"id": "blender_factory_worker", "name": "Blender 5.3 Factory Worker", "category": "3D Prep", "state": "verified_operational", "license": "Studio / GPLv3 tool", "inputs": [".fbx", ".obj", ".glb", ".blend"], "outputs": ["_game_ready.glb", ".png"], "entrypoint": "AutonomousPipeline/tools/blender_factory_worker.py"},
+        {"id": "blender_cli_530", "name": "Blender 5.3.0 Portable CLI", "category": "3D Authoring Runtime", "state": "verified_operational" if blender_cli_ready else "integration_incomplete", "license": "GPL-3.0-or-later", "inputs": [".blend", ".glb", ".fbx", ".obj"], "outputs": [".blend", ".glb", "render outputs"], "entrypoint": str(BLENDER_EXE)},
+        {"id": "godot_qa_runner", "name": "Godot 4.7.2 Headless QA Runner", "category": "Engine QA", "state": "verified_operational" if godot_qa_ready else "integration_incomplete", "license": "MIT", "inputs": ["project.godot", "scenario JSON"], "outputs": ["JSON report", "JUnit XML"], "entrypoint": str(GODOT_QA_RUNNER)},
+        {"id": "unreal_engine_host", "name": "Unreal Engine 5.x Host", "category": "Engine QA / Export", "state": "waiting_for_user_approval", "license": "Epic proprietary", "inputs": [".uproject", "GLB/FBX"], "outputs": ["Unreal project / package"], "entrypoint": "Epic Games Launcher installation pending elevated installer approval and account sign-in"},
         {"id": "game_asset_prep_worker", "name": "Game-Asset Prep Worker (LOD/UCX/MaskMap)", "category": "3D Prep", "state": "verified_operational", "license": "Studio / Pure Stdlib", "inputs": [".glb", ".fbx", ".obj"], "outputs": ["_prep.glb", "_prep.fbx", "MaskMap.png"], "entrypoint": "AutonomousPipeline/tools/game_asset_prep_worker.py"},
         {"id": "gltf_transform_meshopt", "name": "gltf-transform 4.5.1 + meshoptimizer", "category": "GLB Optimization", "state": "verified_operational", "license": "MIT", "inputs": [".glb", ".gltf"], "outputs": ["compressed .glb"], "entrypoint": "Tools/gltf-pipeline/node_modules/.bin/gltf-transform.cmd"},
         {"id": "mesh_optimizer_xatlas", "name": "xatlas Mesh Optimizer (Static Only)", "category": "UV / Decimate", "state": "verified_operational", "license": "MIT", "inputs": [".glb", ".obj"], "outputs": ["*_xatlas_opt.glb"], "entrypoint": "AutonomousPipeline/tools/mesh_optimizer.py"},
         {"id": "blender_extensions_pack", "name": "Blender 5.3 Extensions (Rigify, NodeWrangler, CellFracture, Mio3UV, BoolTool, Sapling, MPFB2)", "category": "Blender Authoring", "state": "verified_operational", "license": "GPLv3 / CC0 (MPFB2)", "inputs": [".blend"], "outputs": [".glb", ".fbx"], "entrypoint": "Blender 5.3.0 MSIX"},
         {"id": "blenderwright_mcp", "name": "Blenderwright 3.1.1 MCP (32 Toolsets)", "category": "MCP Portal", "state": "running" if blender_mcp_up else "waiting_for_tool", "license": "MIT", "inputs": ["MCP JSON"], "outputs": ["Scene / Viewport PNG"], "entrypoint": "127.0.0.1:9876"},
-        {"id": "comfyui_hunyuan_paint", "name": "Hunyuan3D-2.1 360° PBR Paint", "category": "AI 3D Texturing", "state": "license_review_required", "license": "Tencent Community (Restricted)", "inputs": [".obj", ".glb", ".png"], "outputs": ["PBR .glb"], "entrypoint": "AutonomousPipeline/tools/comfyui_hunyuan_paint.py"},
-        {"id": "comfyui_gguf_flux", "name": "ComfyUI-GGUF (FLUX.1-schnell Loader)", "category": "AI Image Gen", "state": "installed", "license": "Apache 2.0", "inputs": ["Prompt"], "outputs": [".png"], "entrypoint": "Tools/ComfyUI/custom_nodes/ComfyUI-GGUF"},
+        {"id": "comfyui_hunyuan3d_native", "name": "ComfyUI Core Hunyuan3D 2.1 Image-to-Mesh", "category": "AI 3D Generation", "state": "running" if (comfy_up and (COMFY_ROOT / "models" / "checkpoints" / "hunyuan_3d_v2.1.safetensors").is_file()) else "integration_incomplete", "license": "Tencent Hunyuan 3D 2.1 Community License; excludes EU/UK/South Korea; >1M MAU requires separate license", "inputs": [".png", ".jpg"], "outputs": [".glb mesh"], "entrypoint": "Tools/ComfyUI/user/default/workflows/Hunyuan3D_2_1_Studio.json"},
+        {"id": "comfyui_hunyuan_paint", "name": "Hunyuan3D-2.1 360 PBR Paint Extension", "category": "AI 3D Texturing", "state": "license_review_required", "license": "Installed and loaded; Tencent Hunyuan Community License review required before commercial use", "inputs": [".obj", ".glb", ".png"], "outputs": ["PBR .glb"], "entrypoint": "Tools/ComfyUI/custom_nodes/ComfyUI-Hunyuan3d-2-1"},
+        {"id": "comfyui_gguf_flux", "name": "ComfyUI-GGUF (FLUX.1-schnell Loader)", "category": "AI Image Gen", "state": "running" if (comfy_up and (COMFY_ROOT / "custom_nodes" / "ComfyUI-GGUF").is_dir()) else "integration_incomplete", "license": "Apache-2.0", "inputs": ["Prompt"], "outputs": [".png"], "entrypoint": "Tools/ComfyUI/custom_nodes/ComfyUI-GGUF"},
         {"id": "vision_qa_qwen35", "name": "Qwen35-08B Vision QA Client", "category": "Visual QA", "state": "running" if ollama_up else "verified_operational", "license": "Local Ollama", "inputs": [".png"], "outputs": ["9-key JSON"], "entrypoint": "AutonomousPipeline/tools/vision_qa_client.py"},
         {"id": "resource_orchestrator", "name": "Hybrid Resource Orchestrator (gpu_guard)", "category": "Resource Control", "state": "verified_operational", "license": "Studio", "inputs": ["workload_id"], "outputs": ["Preflight JSON + Telemetry"], "entrypoint": "AutonomousPipeline/tools/resource_orchestrator.py"},
         {"id": "unity_cli_and_mcp", "name": "Unity 6 CLI 1.3.0 + AI Game Dev MCP", "category": "Unity Portal", "state": "running" if unity_up else "waiting_for_tool", "license": "Unity Companion / MIT", "inputs": ["CLI / RQL"], "outputs": ["Prefabs / Tests"], "entrypoint": "127.0.0.1:7801 & Cloud Relay"},
@@ -371,33 +412,40 @@ def get_quarantine_inventory() -> list[dict[str, str]]:
 
 
 def get_comfyui_environment_info(probe_live: bool = True) -> dict[str, Any]:
-    """Return accurate ComfyUI runtime, active venv, ownership, and CUDA 13.0 warning analysis."""
-    from start_all_services import COMFY_LOG, _load_owned_pids, _pid_alive
+    """Return live ComfyUI readiness, cu130 runtime telemetry and managed process ownership."""
+    from tools.comfyui_service import status as comfy_service_status
 
-    comfy_up = _tcp_open(8188) if probe_live else False
-    pids = _load_owned_pids()
-    owned_pid = pids.get("comfyui_api")
-    owned_alive = bool(owned_pid and _pid_alive(owned_pid))
+    service = comfy_service_status() if probe_live else {}
+    runtime: dict[str, Any] = service.get("health", {}) if service else {}
+    sys_info = runtime.get("system", {}).get("system", {}) if runtime else {}
+    device_info = runtime.get("system", {}).get("devices", []) if runtime else []
+    comfy_up = bool(runtime.get("ok")) if probe_live else _tcp_open(8188)
+    managed_alive = bool(service.get("managed_process_alive")) if service else False
     log_tail = ""
-    if COMFY_LOG.is_file():
+    log_file = service.get("log_file") if service else None
+    if log_file and Path(log_file).is_file():
         try:
-            lines = COMFY_LOG.read_text(encoding="utf-8", errors="ignore").splitlines()
-            log_tail = "\n".join(lines[-12:])
+            log_tail = "\n".join(Path(log_file).read_text(encoding="utf-8", errors="ignore").splitlines()[-12:])
         except Exception:
             pass
     return {
         "reachable": comfy_up,
+        "ready": comfy_up,
         "status_ar": "يعمل" if comfy_up else "متوقف",
         "url": "http://127.0.0.1:8188/",
-        "owned_by_studio": owned_alive,
-        "owned_pid": owned_pid if owned_alive else None,
-        "active_venv": "Tools/ComfyUI/.venv (PyTorch 2.7.1+cu128 — بيئة الإنتاج المستقرة)",
-        "isolated_venv_cu130": "Tools/ComfyUI/.venv_cu130 (PyTorch 2.14.1+cu130 + nvcc 13.5.37 — جاهز للترحيل الاختياري)",
-        "cuda_warning_source": "Tools/ComfyUI/comfy/model_management.py:428",
-        "cuda_warning_explanation_ar": (
-            "تحذير «PYTORCH CUDA VERSION BELOW 13.0» هو توصية أداء من ComfyUI 0.47 لكروت RTX 50، وليس خطأً يوقف التشغيل. "
-            "بيئة الإنتاج الحالية (.venv) تعمل ومثبتة، والبيئة المعزولة (.venv_cu130) جاهزة ومختبرة للترحيل لاحقاً عند موافقتك."
-        ),
+        "owned_by_studio": managed_alive,
+        "owned_pid": service.get("managed_pid") if managed_alive else None,
+        "active_venv": "Tools/ComfyUI/.venv_cu130 (PyTorch 2.14.1+cu130 — البيئة النشطة المتحققة)",
+        "pytorch_version": sys_info.get("pytorch_version"),
+        "comfyui_version": sys_info.get("comfyui_version"),
+        "live_node_count": runtime.get("node_count", 0),
+        "queue_running": runtime.get("queue_running", 0),
+        "queue_pending": runtime.get("queue_pending", 0),
+        "isolated_venv_cu130": "active_verified",
+        "cuda_warning_source": "Tools/ComfyUI/comfy/model_management.py",
+        "cuda_warning_explanation_ar": "الخدمة الحالية تعمل بـ PyTorch 2.14.1+cu130 على RTX 5060؛ بيئة cu128 محفوظة للتراجع وليست البيئة النشطة.",
+        "runtime": runtime,
+        "service_manager": service,
         "log_tail": log_tail,
     }
 
@@ -405,19 +453,53 @@ def get_comfyui_environment_info(probe_live: bool = True) -> dict[str, Any]:
 def get_practical_generation_tasks(probe_live: bool = True) -> list[dict[str, Any]]:
     """Return the 10 user-facing Arabic generation & asset tasks with honest readiness."""
     comfy_up = _tcp_open(8188) if probe_live else False
-    hf_hy_paint = (Path.home() / ".cache" / "huggingface" / "hub" / "models--tencent--Hunyuan3D-2.1").is_dir()
+    hf_hy_shape = (COMFY_ROOT / "models" / "checkpoints" / "hunyuan_3d_v2.1.safetensors").is_file()
+    flux_model_present = (COMFY_ROOT / "models" / "unet" / "flux1-schnell-Q4_K_S.gguf").is_file()
+    t5_gguf_present = (COMFY_ROOT / "models" / "clip" / "t5-v1_1-xxl-encoder-Q4_K_M.gguf").is_file()
+    clip_l_present = (COMFY_ROOT / "models" / "clip" / "clip_l.safetensors").is_file()
+    flux_vae_present = (COMFY_ROOT / "models" / "vae" / "ae.safetensors").is_file()
+    flux_workflow_present = (COMFY_ROOT / "user" / "default" / "workflows" / "Flux_Schnell_GGUF_Studio.json").is_file()
+    gguf_nodes = False
+    native_hy_nodes = False
+    native_model_recognized = False
+    paint_nodes = False
+    gguf_nodes = False
+    flux_model_present = (COMFY_ROOT / "models" / "unet" / "flux1-schnell-Q4_K_S.gguf").is_file()
+    t5_gguf_present = (COMFY_ROOT / "models" / "clip" / "t5-v1_1-xxl-encoder-Q4_K_M.gguf").is_file()
+    clip_l_present = (COMFY_ROOT / "models" / "clip" / "clip_l.safetensors").is_file()
+    flux_vae_present = (COMFY_ROOT / "models" / "vae" / "ae.safetensors").is_file()
+    flux_workflow_present = (COMFY_ROOT / "user" / "default" / "workflows" / "Flux_Schnell_GGUF_Studio.json").is_file()
+    paint_ready = False
+    paint_status: dict[str, Any] = {}
+    if comfy_up:
+        try:
+            info = json.loads(urllib.request.urlopen("http://127.0.0.1:8188/object_info", timeout=10).read().decode("utf-8"))
+            native_hy_nodes = {"ImageOnlyCheckpointLoader", "Hunyuan3Dv2Conditioning", "EmptyLatentHunyuan3Dv2", "VAEDecodeHunyuan3D", "VoxelToMesh"}.issubset(info)
+            gguf_nodes = {"UnetLoaderGGUF", "DualCLIPLoaderGGUF"}.issubset(info)
+            loader = info.get("ImageOnlyCheckpointLoader", {}).get("input", {}).get("required", {})
+            checkpoint_choices = loader.get("ckpt_name", [[]])[0]
+            native_model_recognized = hf_hy_shape and "hunyuan_3d_v2.1.safetensors" in checkpoint_choices
+            paint_nodes = {"Hy3D21LoadMesh", "Hy3D21MeshUVWrap", "Hy3D21CameraConfig", "Hy3DMultiViewsGenerator", "Hy3DBakeMultiViews", "Hy3DInPaint"}.issubset(info)
+            try:
+                from tools.comfyui_hunyuan_paint import check_comfyui_hunyuan
+                paint_status = check_comfyui_hunyuan()
+                paint_ready = bool(paint_status.get("paint_ready"))
+            except Exception:
+                paint_ready = False
+        except Exception:
+            pass
 
     return [
         {
             "id": "gen_3d_shape",
-            "title_ar": "توليد المجسمات",
-            "desc_ar": "إنشاء مجسم ثلاثي الأبعاد جديد من صورة مرجعية.",
-            "input_ar": "صورة مرجعية بخلفية واضحة",
-            "output_ar": "ملف مجسم GLB",
-            "engine_ar": "ComfyUI (Hunyuan3D Shape) أو خادم خارجي (TRELLIS)",
-            "can_run_now": False,
-            "status_ar": "غير متاح محلياً الآن — يحتاج تنزيل أوزان التوليد أو خادماً بذاكرة أكبر",
-            "action_type": None,
+            "title_ar": "توليد المجسمات ثلاثية الأبعاد",
+            "desc_ar": "إنشاء مجسم ثلاثي الأبعاد من صورة مرجعية باستخدام Hunyuan3D الأساسي.",
+            "input_ar": "صورة مرجعية واضحة",
+            "output_ar": "ملف مجسم ثلاثي الأبعاد GLB",
+            "engine_ar": "ComfyUI Core Hunyuan3D 2.1",
+            "can_run_now": bool(comfy_up and native_hy_nodes and native_model_recognized),
+            "status_ar": "العقد والنموذج الأساسيان متاحان؛ يلزم إجراء تشغيل أول مضبوط بذاكرة VRAM منخفضة قبل اعتماد المسار." if (comfy_up and native_hy_nodes and native_model_recognized) else "نموذج Hunyuan3D أو عقده الأساسية غير جاهزة.",
+            "action_type": "open_comfyui" if (comfy_up and native_hy_nodes and native_model_recognized) else ("start_comfyui" if not comfy_up else None),
         },
         {
             "id": "gen_images",
@@ -426,24 +508,19 @@ def get_practical_generation_tasks(probe_live: bool = True) -> list[dict[str, An
             "input_ar": "وصف نصي للمشهد أو الأصل",
             "output_ar": "صور PNG عالية الدقة",
             "engine_ar": "ComfyUI + ComfyUI-GGUF (FLUX.1-schnell)",
-            "can_run_now": False,
-            "status_ar": "يحتاج إعداداً — بانتظار موافقتك على تنزيل أوزان FLUX.1-schnell وحزمة gguf",
-            "action_type": None,
-        },
-        {
+            "can_run_now": bool(comfy_up and gguf_nodes and flux_model_present and t5_gguf_present and clip_l_present and flux_vae_present and flux_workflow_present),
+            "status_ar": "FLUX Schnell GGUF nodes, model files and UI workflow are installed; first low-VRAM inference remains untested." if (comfy_up and gguf_nodes and flux_model_present and t5_gguf_present and clip_l_present and flux_vae_present and flux_workflow_present) else "FLUX Schnell GGUF nodes, model files or workflow are missing.",
+            "action_type": "open_comfyui" if (comfy_up and gguf_nodes and flux_model_present and t5_gguf_present and clip_l_present and flux_vae_present and flux_workflow_present) else ("start_comfyui" if not comfy_up else None),
+        },        {
             "id": "pbr_paint",
-            "title_ar": "تلوين وخامات PBR",
-            "desc_ar": "إكساء مجسم ثلاثي الأبعاد غير ملون بخامات PBR من 6 زوايا عبر Hunyuan3D-2.1.",
-            "input_ar": "مجسم OBJ أو GLB + صورة مرجعية",
-            "output_ar": "مجسم GLB مكسو بخامات PBR",
-            "engine_ar": "ComfyUI (Hunyuan3D-2.1 Paint)",
-            "can_run_now": bool(comfy_up and hf_hy_paint),
-            "status_ar": (
-                "جاهز للتشغيل الآن (مع ملاحظة مراجعة الترخيص قبل النشر التجاري)"
-                if (comfy_up and hf_hy_paint)
-                else "متوقف — شغّل ComfyUI أولاً من زر التشغيل"
-            ),
-            "action_type": "open_comfyui" if (comfy_up and hf_hy_paint) else "start_comfyui",
+            "title_ar": "إكساء المجسمات بخامات PBR",
+            "desc_ar": "إسقاط الخامات وخبزها عبر عدة زوايا باستخدام امتداد Hunyuan3D Paint.",
+            "input_ar": "مجسم OBJ أو GLB وصورة مرجعية",
+            "output_ar": "مجسم GLB بخامات PBR",
+            "engine_ar": "ComfyUI Hunyuan3D-2.1 Paint Extension",
+            "can_run_now": False,
+            "status_ar": ("الترخيص مقبول ومحفوظ؛ التشغيل ينتظر موافقتك الصريحة على أول اختبار منخفض الذاكرة." if paint_ready and not paint_status.get("license_review_required", True) else (f"الإكساء غير جاهز: {paint_status.get('paint_warning', 'الأوزان أو الاعتمادات المطلوبة مفقودة')}")),
+            "action_type": "open_comfyui" if comfy_up else "start_comfyui",
         },
         {
             "id": "mesh_optimize",

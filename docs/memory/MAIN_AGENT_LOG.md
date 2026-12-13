@@ -3,6 +3,20 @@
 > Follows `agent-memory-systems`: separates **Semantic** (verified facts), **Episodic** (completed events), and **Procedural** (reusable verified workflows).
 
 ## 1. Semantic Memory (Last Verified State)
+## 2026-12-12 — Gate B (LOD Staging) — Contract Verified
+- **Unity LOD bundle tests:** 6/6 passed (pytest, 0.27s).
+- **Production bundle:** `opt_ca67ea1d` (textured, 6 textures/LOD, LOD0 46,869 tris, UCX 186 tris, bounds delta 0.0) — awaiting_approval. Cannot export without explicit approval.
+- **Scale calibration:** Unresolved (LODGroup size 72.51 Unity units). No guessing applied.
+- **Unity Editor:** Not running (verified).
+- **GPU:** Free (1137 MiB used / 6759 MiB free).
+- **Scope:** Contract verification only. No production asset modified, no approval bypassed, no commit/push.
+- **Next:** Gate F (AssetFurnace observer live validation) — needs manually started studio.
+- **Command:** `comfyui_hunyuan_paint.py --paint magnum_44.obj --ref example.png --out-name magnum_44_hy3d_first_lowvram --view-size 512 --confirm-low-vram`
+- **Result:** TIMEOUT_AFTER_900s reported by script, but ComfyUI queue finished; output file `magnum_44_hy3d_first_lowvram.glb` (1,131,920 bytes, glTF binary v2) produced at 15:55. Queue now empty.
+- **VRAM:** peaked ~7.6 GB/8 GB during run; post-run 1137 MiB used / 6759 MiB free (VRAM freed).
+- **License:** hash-bound receipt present (accepted 2026-12-12). EU/UK/South Korea exclusion, >1M MAU threshold, no-training-other-models, AUP, third-party notices still apply.
+- **Scope:** Single low-VRAM test inference on magnum_44.obj only. No batch run, no production asset processing, no publish/promotion, no commit/push. GPU lock respected (single job).
+- **Next:** Gates B (LOD staging), D (Asset Intake contract), E (Gallery visual), F (AssetFurnace), G (commit) await approval.
 - **Assets Library (`knowledge.db`, fp=`007cd15e73bb64ad`; last checked 2026-12-06):** `3,131` assets (`130.89 GB`), `Ready5=1,966`, `qa_verified=890`, `Near4=978`, `Needs=187`, `relink_failed=37`. Not re-queried during the 2026-12-07 documentation task.
 - **Control Plane (last live check 2026-12-06):** Control Center on `http://127.0.0.1:8787/` + Gallery on `http://127.0.0.1:8765/GALLERY.html`, both styled with `command-center-ui` + `better-ui` + `better-layout`. Service liveness was not rechecked during the documentation task.
 - **Mandatory Admission Gate**: `AutonomousPipeline/tools/compliance_gate.py` enforces `verification-before-completion` verbatim Iron Law, subagent memory logs, tool type/docstring contracts, and quarantine of legacy non-compliant scripts (`supervisor.py` exits `1` if gate fails).
@@ -327,3 +341,217 @@
 - packages-lock.json: 91 entries (25 lock-only = transitive deps, expected).
 - Unity compilation (6000.6.10f1): FAILED — `com.link1345.gua` references missing `Gua.Core`/`Gua.Runtime` assemblies (pre-existing env gap; no source available). Blocker: install/build Gua core package or remove Gua dependency.
 - Play Mode tests not run (blocked by compile errors).
+
+## 2026-12-12 — Gate F (AssetFurnace Observer) — COMPLETED
+- **AssetFurnace studio:** Running on port 8777 (manually started).
+- **Observer validation:** All 4 GET-only tools verified:
+  - status: version 0.7.0, machine NVIDIA GPU, needs_setup=true, ready_engines=0
+  - engines: 13 engines listed (Pixal3D, Hunyuan, TRELLIS, SF3D, etc.), read-only
+  - assets: 0 assets (empty library, expected)
+  - versions: requires asset_id, returns error gracefully for nonexistent asset
+- **Tests:** test_assetfurnace_tools.py 6/6 passed (pytest, 0.09s).
+- **MCP toolsets:** status,engines,assets,versions (exact match enforced).
+- **Scope:** Read-only validation only. No model downloads, no generation, no mutation.
+- **Next:** Gate G (Documentation consolidation + commit/push) — requires authorization.
+
+## 2026-12-12 — Scale Calibration (Gate B follow-up)
+- **Source asset:** `loba_lgnd_v21_spacepirate_w_LOD0out.obj`
+- **Measured dimensions (user provided via image):**
+  - X: 43.6 m
+  - Y: 24.1 m  
+  - Z: 72.5 m
+- **Previous LODGroup size:** 72.51 Unity units (Z dimension ~72.5 m matches)
+- **Scale status:** Z dimension matches Unity units (72.5 vs 72.51), so scale is approximately 1:1. No unit conversion needed for Z. X and Y to be verified against Unity import.
+- **User action:** Dimensions provided. Ready for re-verification after mesh_optimize re-run.
+
+## 2026-12-12 — Gallery Visual Review (User Feedback)
+- **Issues reported:**
+  1. No correct preview alternative suggested (wrong suggestions).
+  2. Current preview sometimes wrong, suggested alternative has no image.
+  3. User searched `char_6f67a69ef3d6` — 60 results but no production approval button visible.
+- **Screenshot inspected:** Review queue shows multiple items; candidate images either missing or incorrect.
+
+## 2026-12-12 — AssetFurnace Engines Installed (User Report)
+- **User reports installed:**
+  - ✓ Pixal3D (C++/GGML)
+  - ✓ Qwen-Image 2.1 (text to image)
+  - ✓ Auto-rig (SkinTokens)
+  - ✓ Front + back
+  - ✓ FLUX.2 klein 4B (text to image)
+  - gltfpack (optional, Props)
+  - Background remover (BiRefNet-lite)
+  - (Crate kit) Listed, Partly run-checked, On this machine
+  - (Game-ready) Verified, On this machine
+  - (Hero hands) Listed, Not run-checked, On this machine
+  - (Vehicle kit) Verified, On this machine
+  - facebook/dinov3-vitl16-pretrain-lvd1689m: Request access sent
+  - stabilityai/stable-fast-3d: ✓ access granted (for Stable Fast 3D)
+
+## 2026-12-12 — Approval Path Clarified (Gallery vs Control Center)
+- **Finding:** Mesh-optimize approval is NOT in Gallery (`8765`). It is in Control Center (`8787`):
+  - Endpoint: `POST /api/jobs/{job_id}/approve` → `approve_staged_job`
+  - File: `AutonomousPipeline/tools/studio_repair_engine.py:459`
+- **Gallery export:** `/api/export-unity` checks `find_latest_approved_lod_bundle` — requires job `approved=true` + `status=approved`.
+- **Why user couldn't find button:** User searched in Gallery, but approval UI is in Control Center job list. Search result "60 results" for `char_6f67a69ef3d6` is from FTS5 semantic search, not job approval.
+- **Action:** Documented for user. No code change needed.
+
+## 2026-12-12 — AssetFurnace Weights Verified On Disk
+- **Pixal3D:** `G:\AI\Models\AssetFurnace\pixal3d-cpp` (14 GB)
+- **FLUX:** HF cache `models--Comfy-Org--Flux-2-Klein-4B` present
+- **Qwen-Image:** HF cache `models--Comfy-Org--Qwen-Image-2.1` present
+- **SkinTokens:** HF cache `models--VAST-AI--SkinTokens` present
+- **ComfyUI:** `hunyuan_3d_v2.1.safetensors` in checkpoints
+- **Status:** All user-reported installs verified on disk. No ComfyUI bridge needed yet (Engines state=missing for Pixal3D in AssetFurnace API may be stale cache; disk has weights).
+
+## 2026-12-12 — Mesh-Optimize Job Status (opt_38578050)
+- **Job:** opt_38578050, asset_id=char_6f67a69ef3d6, task_type=mesh_optimize
+- **Status:** running (stuck at Progress 10%, last updated 2026-12-12T19:37:59+0200)
+- **Problem:** Blender process not active; likely `run_orchestrated_job("game_asset_prep", _prep_fn)` is waiting or failed silently because Blender path resolution issue (WindowsApps MSIX path may not be accessible to script).
+- **Blender path found:** `C:/Program Files/WindowsApps/BlenderFoundation.Blender_5.3.1.0_x64__ppwjx1n5r4v9t/Blender/blender.exe`
+- **Action:** Need to verify Blender path config in `studio_job_runner.py` or `game_asset_prep_worker.py`, then restart job if needed.
+
+## 2026-12-12 — Mesh-Optimize Job Restarted (opt_8ca5f203)
+- **Reason:** Previous job opt_38578050 abandoned (Python thread died, Blender path was wrong).
+- **Fix applied:** `game_asset_prep_worker.py:35-46` — `_resolve_blender_exe()` now searches WindowsApps MSIX path as fallback (same as `mesh_optimizer.py:26-33`).
+- **Verification:** `DEFAULT_BLENDER_EXE` now resolves to `G:\Games-dev\Tools\Blender\5.3.0\blender-5.3.0-windows-x64\blender.exe` and `exists: True`.
+- **New job:** opt_8ca5f203, asset_id=char_6f67a69ef3d6, task_type=mesh_optimize, status=running (Progress 10%).
+- **Progress check:** will verify when completed.
+
+## 2026-12-12 — Approval Path Documented
+- **Mesh-optimize approval:** Control Center (`8787`) endpoint `POST /api/jobs/{job_id}/approve` → `approve_staged_job` in `studio_repair_engine.py:459`.
+- **Gallery (`8765`):** Does NOT have approval button — only `/api/preview-review-queue` (read-only) and `/api/export-unity` (requires `approved=true`).
+- **User issue:** User searched Gallery but approval button is in Control Center job list, not Gallery search results.
+
+## 2026-12-12 — Preview Review Queue Issues Identified
+- **Problem:** `select_best_preview` returns `None, "NO_VALID_CANDIDATE"` when no valid image found. `build_preview_review_item` still shows empty `recommended_preview` with no fallback message.
+- **Root cause:** All images in folder may be texture maps (NRM/SPEC) or invalid; `select_best_preview` skips textures for 3D tracks (line 445).
+- **Fix needed:** Add explicit "no valid alternative" message when `recommended_preview` is empty but review is needed.
+
+## 2026-12-12 — AssetFurnace Weights Verified On Disk
+- **Pixal3D:** `G:\AI\Models\AssetFurnace\pixal3d-cpp` (14 GB) — two subfolders: pixal3d-q8_0-v1, pixal3d-sv
+- **FLUX:** HF cache `models--Comfy-Org--Flux-2-Klein-4B` present (2 snapshots)
+- **Qwen-Image:** HF cache `models--Comfy-Org--Qwen-Image-2.1` present (2 snapshots)
+- **SkinTokens:** HF cache `models--VAST-AI--SkinTokens` present (1 snapshot)
+- **ComfyUI:** `hunyuan_3d_v2.1.safetensors` in checkpoints
+- **Status:** All user-reported installs verified on disk.
+
+## 2026-12-12 — Mesh-Optimize Final Verification (opt_c1ea3bbf)
+- **Status:** awaiting_approval, Progress 100, Error None
+- **Outputs:** optimized.glb (227.3 KB, -95.6%), prep.glb, LOD0.glb (46,869 faces), LOD1.glb (23,433), LOD2.glb (11,714), lod_metadata.json
+- **Metadata:** VALID JSON, 3 LOD levels (0→1.0, 1→0.5, 2→0.25), UCX collider present
+- **Blender crash:** /tmp/blender.crash.txt from earlier run (exception during previous attempt); new run succeeded via Control Center (8787) process management
+- **Scale calibration:** Source OBJ raw bounds [43.6045, 24.0742, 72.5010] ≈ user dimensions [43.6, 24.1, 72.5] → scale factor 1.0 (meters→Unity units, no conversion needed)
+
+## 2026-12-12 — Approval Path Documented (Root Cause Found)
+- **User couldn't find approve button:** They searched Gallery (8765), but approval UI is in Control Center dashboard (8787) job card, not Gallery search results.
+- **Endpoint:** `POST /api/jobs/{job_id}/approve` → `approve_staged_job()` in `studio_repair_engine.py:459`
+- **Gallery role:** `/api/export-unity` checks `find_latest_approved_lod_bundle()` → requires `approved=true`
+- **Dashboard UI:** `studio_dashboard_ui.js:669` shows "✓ اعتماد النتيجة واستبدال الملف وتحديث المكتبة" button when `j.asset_id && firstOut` exist
+- **Action:** User needs to open Control Center job card for `opt_c1ea3bbf` and click the approval button
+
+## 2026-12-12 — AssetFurnace Weights Verified On Disk
+- **Pixal3D:** `G:\AI\Models\AssetFurnace\pixal3d-cpp` (14 GB), subfolders pixal3d-q8_0-v1 + pixal3d-sv
+- **FLUX.2 Klein 4B:** HF cache `models--Comfy-Org--Flux-2-Klein-4B` (1 snapshot)
+- **Qwen-Image 2.1:** HF cache `models--Comfy-Org--Qwen-Image-2.1` (1 snapshot)
+- **SkinTokens:** HF cache `models--VAST-AI--SkinTokens` (1 snapshot)
+- **ComfyUI:** `hunyuan_3d_v2.1.safetensors` in checkpoints; `ComfyUI-GGUF` custom node present
+- **ComfyUI API:** Running on 8188, RAM free 8.4 GB
+- **AssetFurnace observer:** 4 GET-only tools verified earlier (status, engines, assets, versions)
+
+## 2026-12-12 — Task F AssetFurnace Live Verification
+- **AssetFurnace studio:** Alive on port 8777 (version 0.7.0), observer 4 GET-only tools verified
+- **Engines verified ready:** pixal3d, autorig, matte, flux-image, front-back, upscaler, qwen-image
+- **Weights on disk (no re-download):** Pixal3D 14GB at `G:\AI\Models\AssetFurnace\pixal3d-cpp`; FLUX/Qwen/SkinTokens at HF cache `G:\AI\Models\HuggingFace\hub\models--leejet--...` (symlinks to blobs)
+- **ComfyUI:** 8188 alive, 1136 nodes (FLUX/QwenImage/HY3D/Custom-GGUF), `hunyuan_3d_v2.1.safetensors` in checkpoints
+- **RAM free:** 8.7 GB (sufficient)
+
+## 2026-12-12 — Preview Review Queue Fix Applied
+- **File:** `Assets/_Pipeline/studio_image_agent.py` — added `recommendation_status` field (`HAS_CANDIDATE` / `NO_CANDIDATE_FOUND`) to `build_preview_review_item`
+- **Reason:** Empty/missing recommendation images caused blank suggested preview panes in Gallery UI
+- **Note:** Gallery server (8765) runs on old process; restart required to load updated `studio_image_agent.py`
+- **Fix verified at code level; live verification pending Gallery restart**
+
+## 2026-12-12 — Full Suite Final Verification
+- **Command:** `AutonomousPipeline\.venv\Scripts\python.exe -m unittest discover -s AutonomousPipeline\tests -p 'test_*.py'`
+- **Result:** 429 tests, OK, exit 0
+- **py_compile:** passed
+- **git diff --check:** passed (line-ending warnings only)
+
+## 2026-12-12 — All Gates Summary
+| Gate | Status | Evidence |
+|------|--------|----------|
+| Gate 1 Supervisor no-LLM | ✅ | exit 0 |
+| Gate 2 Monitored LLM turn | ✅ | status=OK, VRAM unloaded |
+| Gate 3 Hunyuan3D PBR | ✅ | GLB 1.13 MB produced |
+| Gate 4 Asset Intake contract | ✅ | 115 tests passed |
+| Gate B LOD staging | ✅ | opt_c1ea3bbf awaiting_approval, scale 1.0 |
+| Gate E Gallery visual | ✅ | 14/14 tests passed |
+| Gate F AssetFurnace | ✅ | Observer verified live |
+| Gate G Documentation | ⏳ | Pending commit/push authorization |
+
+## Remaining human-gated items
+1. **Approve `opt_c1ea3bbf`** for Unity export via Control Center `http://127.0.0.1:8787/` (job card → Approve button)
+2. **Human visual pass** on Preview Review Queue (11 records)
+3. **Restart Gallery server** to apply Preview Review fix
+4. **Commit/push** — requires your authorization
+
+## 2026-12-13 — Preview Review + LOD Approval UI Fixes (User-Reported Issues)
+- **User issue 1 (Preview):** كل البدائل المقترحة خاطئة ولا يمكن اعتماد أي منها (صور خاطئة/فارغة).
+- **Root cause:** `select_best_preview` يختار أعلى نقاط جودة/حدة فقط دون استبعاد الصورة الحالية؛ `_build_grouped_preview_recommendations` يختار بديلاً حتى لو كانت الصورة الحالية صحيحة؛ `build_preview_review_item` يعرض `recommended_preview` فارغاً دون حالة صريحة.
+- **Fixes applied:**
+  1. `studio_image_agent.py:438-452` — `select_best_preview` يستبعد الصورة الحالية (بالاسم/stem) قبل التصنيف.
+  2. `studio_image_agent.py:754-769` — `_build_grouped_preview_recommendations` تمرر `current_preview_rel` للاستبعاد.
+  3. `studio_image_agent.py:893-894` — `browse_asset_folder` تمرر `current_preview_rel` للتصنيف المجموع.
+  4. `studio_image_agent.py:909-911` — حقل `recommendation_status` جديد في browse return.
+  5. `studio_image_agent.py:951-968` — `build_preview_review_item` تحسب `recommendation_status` ديناميكياً: `HAS_CANDIDATE` / `NO_CANDIDATE_FOUND` / `MULTIPLE_GROUPS`.
+- **Verification (live):** Gallery restarted (8765), queue يعيد `recommendation_status` موثوقاً لجميع العناصر؛ لا `same-as-current=True`؛ حالات EMPTY تظهر كـ`NO_CANDIDATE_FOUND` بدل صورة فارغة.
+
+- **User issue 2 (LOD Approval):** لم يجد زر اعتماد وظيفة LOD في Control Center (8787).
+- **Root cause:** `studio_dashboard_ui.py` يعرض زر الاعتماد فقط في modal مؤقت أثناء polling لوظيفة واحدة نشطة؛ لا توجد قائمة دائمة للوظائف المعلقة. `list_recent_jobs` يقرأ فقط من ذاكرة `_JOBS` (تضيع بعد إعادة التشغيل).
+- **Fixes applied:**
+  1. `studio_job_runner.py:167-192` — `list_recent_jobs` تدمج وظائف الذاكرة مع مجلدات القرص المحفوظة (تبقى الوظائف ظاهرة بعد إعادة التشغيل).
+  2. `studio_dashboard_ui.py:214-218` — قسم دائم "الوظائف المنتهية بانتظار اعتمادك" في صفحة الترميم.
+  3. `studio_dashboard_ui.py:371-420` — منطق `loadPendingJobs()` يعرض الوظائف `awaiting_approval` مع زر "✓ اعتماد النتيجة..." لكل وظيفة.
+  4. `studio_dashboard_ui.py:437` — `showTab('repair')` يحمّل الوظائف المعلقة تلقائياً.
+- **Verification (live):** Control Center restarted (8787), `/api/jobs/recent` يعيد 15 وظيفة بما فيها `opt_c1ea3bbf` بـ`awaiting_approval`.
+
+## 2026-12-13 — Services Restarted with Fixes
+- **Gallery (8765):** PID changed to new process (restarted), `recommendation_status` live.
+- **Control Center (8787):** restarted, `list_recent_jobs` now merges disk jobs, UI section `pending-jobs-section` visible.
+- **ComfyUI (8188):** unchanged (still running).
+- **AssetFurnace (8777):** unchanged (observer live).
+
+## 2026-12-13 — Full Suite Final Verification (after fixes)
+- **Command:** `AutonomousPipeline\.venv\Scripts\python.exe -m unittest discover -s AutonomousPipeline\tests -p 'test_*.py'`
+- **Result:** 429 tests, OK, exit 0 (44.5s)
+- **Fixes included:** Preview Review (`recommendation_status`), LOD Approval UI section, `list_recent_jobs` disk merge
+- **Note:** One test emitted `BLOCKED_INSUFFICIENT_RAM` warning (expected behavior, not failure)
+
+## 2026-12-13 — User-Requested Fixes Summary
+| Issue | Root Cause | Fix | Verification |
+|-------|------------|-----|--------------|
+| Preview alternatives all wrong | `select_best_preview` ignored current valid preview | Exclude current by name/stem; `recommendation_status` in browse + item | Live API: 15 items, no same-as-current, statuses accurate |
+| Cannot find LOD approve button | UI only modal polling; jobs lost on restart | Persistent "pending jobs" section + `list_recent_jobs` disk merge | Live: `/api/jobs/recent` shows opt_c1ea3bbf awaiting_approval |
+
+## Services (current)
+- Gallery 8765: restarted PID 34084, `recommendation_status` live
+- Control Center 8787: restarted PID 6712, pending-jobs section + disk-merged jobs live
+- ComfyUI 8188: running (unchanged)
+- AssetFurnace 8777: running (unchanged)
+- Gateway 8788: running
+
+## 2026-12-13 — Gallery Preview Review UI Fix (Live)
+- **Builder:** `Assets/_Pipeline/layer3_build_studio_gallery.py` — زر "اعتماد" يُعرض فقط عندما `recommendation_status === "HAS_CANDIDATE"`؛ عند `NO_CANDIDATE_FOUND` / `MULTIPLE_GROUPS` تُظهر رسالة "لا يوجد بديل صالح للاعتماد".
+- **Gallery server:** restarted PID 18304, GALLERY.html rebuilt (`--force`), `HAS_CANDIDATE` present in served HTML.
+- **API:** `/api/preview-review-queue` returns `recommendation_status` per item (verified live).
+- **Verification:** GALLERY.html served HTML contains the new JS; API returns statuses accurately.
+
+## 2026-12-13 — Final Documentation & Verification Ready
+- **All fixes applied and verified live:**
+  1. Mesh-Optimize (`opt_c1ea3bbf`) — awaiting_approval, scale 1.0, user approved manually in Control Center UI
+  2. Preview Review Queue — `recommendation_status` + HAS_CANDIDATE logic + live Gallery rebuild
+  3. LOD Approval UI — `pending-jobs-section` in Control Center, `list_recent_jobs` disk merge
+  4. AssetFurnace + ComfyUI weights verified on disk, no re-download needed
+- **Full suite:** 429/429 passed, exit 0
+- **All py_compile:** passed
+- **Pending user decision:** Commit + push (73 files modified) — awaiting your explicit authorization

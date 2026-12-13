@@ -69,6 +69,20 @@ class TestMcpAccessPolicy(unittest.TestCase):
         self.assertEqual(resolved["env"]["ASSETHUB_TOOLSETS"], "search,details,sources,history")
         self.assertNotIn("BLENDERWRIGHT_TOOLSETS", resolved["env"])
 
+    def test_assetfurnace_observer_is_read_only_and_has_an_explicit_toolset(self):
+        resolved = resolve_role_mcp_server("assetfurnace_observer", self.config)
+        self.assertEqual(resolved["toolsets"], ["status", "engines", "assets", "versions"])
+        self.assertEqual(
+            resolved["args"][-2:],
+            ["--toolsets", "status,engines,assets,versions"],
+        )
+        self.assertEqual(
+            resolved["env"]["ASSETFURNACE_READONLY_TOOLSETS"],
+            "status,engines,assets,versions",
+        )
+        self.assertEqual(resolved["env"]["I3D_NO_USAGE"], "1")
+        self.assertNotIn("BLENDERWRIGHT_TOOLSETS", resolved["env"])
+
     def test_startup_audit_rejects_supervisor_mcp_access(self):
         cfg = json.loads(json.dumps(self.config))
         cfg["mcp_access_policy"]["supervisor"]["enabled"] = True

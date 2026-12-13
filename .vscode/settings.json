@@ -1,0 +1,9 @@
+{
+    "nvidia-nim.showReasoning": true,
+    "workbench.editor.tabSizing": "fixed",
+    "workbench.editor.highlightModifiedTabs": true,
+    "github.copilot.llm-gateway.serverUrl": "http://localhost:11434",
+    "jsts-chat-features.skills.typescriptStrict.enabled": true,
+    "jsts-chat-features.skills.typescriptBuildReferences.enabled": true,
+    "jsts-chat-features.skills.typescriptPublishTypes.enabled": true
+}

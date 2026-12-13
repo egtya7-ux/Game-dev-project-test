@@ -30,12 +30,12 @@ class TestResourceOrchestrator(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertEqual(res["state"], "EXTERNAL_SERVER_ONLY")
 
-    def test_02_hunyuan3d_requires_license_clearance(self) -> None:
+    def test_02_hunyuan3d_license_is_accepted_but_low_vram_is_still_guarded(self) -> None:
         fake_res = {"vram_free_mb": 6500, "ram_free_mb": 18000, "gpu_lock_held": False, "unity_port_open": False}
-        blocked = ro.preflight_check("hunyuan3d_paint", resources=fake_res, allow_non_commercial=False)
-        self.assertFalse(blocked["ok"])
-        self.assertEqual(blocked["state"], "LICENSE_REVIEW_REQUIRED")
-        allowed = ro.preflight_check("hunyuan3d_paint", resources=fake_res, allow_non_commercial=True)
+        profile = ro.BACKBONE_PROFILES["hunyuan3d_paint"]
+        self.assertTrue(profile.commercial_cleared)
+        self.assertEqual(profile.classification, "LICENSE_ACCEPTED_SUBJECT_TO_TERMS")
+        allowed = ro.preflight_check("hunyuan3d_paint", resources=fake_res, allow_non_commercial=False)
         self.assertTrue(allowed["ok"])
         self.assertEqual(allowed["state"], "READY_WITH_LOWVRAM_OFFLOAD")
 

@@ -435,11 +435,21 @@ def _score_preview_sharpness_and_framing(img: Image.Image) -> float:
         return 0.0
 
 
-def select_best_preview(candidates: list[Path], track: str = "3D_ASSET") -> tuple[Path | None, str]:
-    """MULTI_IMAGE_SELECTION: pick clearest valid non-ad, non-texture hero render."""
+def select_best_preview(candidates: list[Path], track: str = "3D_ASSET", current_preview_rel: str | None = None) -> tuple[Path | None, str]:
+    """MULTI_IMAGE_SELECTION: pick clearest valid non-ad, non-texture hero preview.
+
+    Never returns the current preview itself as a recommendation. If no valid
+    alternative exists (all candidates are texture maps, ads, corrupt, or same
+    as current), returns (None, "NO_VALID_CANDIDATE") so callers can show an
+    honest "no alternative" state instead of a wrong/blank image.
+    """
+    current_stem = Path(current_preview_rel).stem.lower() if current_preview_rel else ""
+    current_name = Path(current_preview_rel).name.lower() if current_preview_rel else ""
     scored = []
     is_3d_track = track in ("3D_CHARACTER", "3D_ASSET")
     for p in candidates:
+        if p.name.lower() == current_name or p.stem.lower() == current_stem:
+            continue
         if PROMO_AD_PAT.search(p.name):
             continue
         if is_3d_track and _RAW_TEXTURE_PAT.search(p.name):
@@ -742,7 +752,7 @@ def _image_group_key(rel: str, folder_rel: str) -> tuple[str, str]:
 
 
 def _build_grouped_preview_recommendations(
-    images: list[dict], folder: Path, root: Path, track: str
+    images: list[dict], folder: Path, root: Path, track: str, current_preview_rel: str | None = None
 ) -> tuple[list[dict], str, str]:
     """Select one preview per immediate child group, and a global hero only if unambiguous."""
     folder_rel = folder.resolve().relative_to(root.resolve()).as_posix()
@@ -756,7 +766,7 @@ def _build_grouped_preview_recommendations(
     group_results = []
     for key, members in sorted(grouped.items()):
         selected, reason = select_best_preview(
-            [root / item["rel"] for item in members], track=track
+            [root / item["rel"] for item in members], track=track, current_preview_rel=current_preview_rel
         )
         selected_rel = selected.resolve().relative_to(root.resolve()).as_posix() if selected else ""
         for item in members:
@@ -881,7 +891,7 @@ def browse_asset_folder(asset_id: str, scan_limit: int = 160, image_check_limit:
     # The selector expects absolute paths; retain library-relative identity in output.
     # Quality ranking is deliberately bounded to the first 16 verified candidates.
     image_groups, selected_rel, selected_reason = _build_grouped_preview_recommendations(
-        images, folder, root_resolved, row["track"] or "3D_ASSET"
+        images, folder, root_resolved, row["track"] or "3D_ASSET", current_preview_rel
     ) if images else ([], "", "NO_VALID_CANDIDATE")
     for item in images:
         item["recommended"] = bool(selected_rel and item["rel"] == selected_rel)
@@ -898,6 +908,7 @@ def browse_asset_folder(asset_id: str, scan_limit: int = 160, image_check_limit:
         "current_preview_reason": current_preview_reason,
         "recommended_preview": selected_rel,
         "recommendation_reason": selected_reason,
+        "recommendation_status": "HAS_CANDIDATE" if selected_rel else "NO_CANDIDATE_FOUND",
         "image_groups": image_groups,
         "near_duplicate_groups": near_duplicate_groups,
         "similarity_scan": {"method": "ImageHash.pHash", "max_images": 32,
@@ -938,6 +949,15 @@ def build_preview_review_item(asset: dict, browse: dict) -> dict:
         reason = "PREVIEW_FLAG_MISSING"
     else:
         reason = "REVIEW_CANDIDATE"
+    rec_reason = str(browse.get("recommendation_reason") or "")
+    if recommended:
+        rec_status = "HAS_CANDIDATE"
+    elif rec_reason == "MULTIPLE_ASSET_GROUPS_REVIEW_REQUIRED":
+        rec_status = "MULTIPLE_GROUPS"
+    elif rec_reason in ("NO_VALID_CANDIDATE", ""):
+        rec_status = "NO_CANDIDATE_FOUND"
+    else:
+        rec_status = "NO_CANDIDATE_FOUND"
     return {
         "asset_id": str(asset.get("asset_id") or ""),
         "name": str(asset.get("name") or ""),
@@ -946,9 +966,10 @@ def build_preview_review_item(asset: dict, browse: dict) -> dict:
         "current_preview": current,
         "current_preview_valid": current_valid,
         "current_preview_reason": browse.get("current_preview_reason") or "",
-        "recommended_preview": recommended,
-        "recommendation_reason": browse.get("recommendation_reason") or "",
-        "reason": reason,
+       "recommended_preview": recommended,
+       "recommendation_reason": browse.get("recommendation_reason") or "",
+        "recommendation_status": rec_status,
+       "reason": reason,
         "rejected_candidates": rejected[:12],
         "valid_candidates": (browse.get("images") or [])[:12],
         "near_duplicate_groups": browse.get("near_duplicate_groups") or [],

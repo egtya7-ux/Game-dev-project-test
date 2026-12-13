@@ -34,6 +34,19 @@ class TestExternalGameDevSubagents(unittest.TestCase):
         agent=self.agents["gameplay_qa_engineer"]
         self.assertTrue(any(p.endswith("game-prototype-validation") for p in agent.skills_config.override_config.skills_paths))
 
+    def test_assetfurnace_observer_receives_only_read_only_inspection_tools(self):
+        agent = self.agents["assetfurnace_observer"]
+        tool_names = {tool.__name__ for tool in agent.tools}
+        self.assertEqual(
+            tool_names,
+            {
+                "assetfurnace_status",
+                "assetfurnace_list_engines",
+                "assetfurnace_list_assets",
+                "assetfurnace_list_versions",
+            },
+        )
+
     def test_engine_and_procedural_roles_receive_specialized_skills(self):
         checks = {
             "procedural_world_designer": "procedural-gen",

@@ -77,14 +77,30 @@
       "name": "cc0_asset_index",
       "command": "python",
       "args": [
-        "G:\\Games-dev\\AutonomousPipeline\u000bendor\\cc0-asset-index\\scripts\\cc0a",
+        "G:\\Games-dev\\AutonomousPipeline\\vendor\\cc0-asset-index\\scripts\\cc0a",
         "search"
       ],
       "env": {
-        "CC0_ASSET_INDEX_DATA": "G:\\Games-dev\\AutonomousPipeline\u000bendor\\cc0-asset-index\\data\u0007ssets.jsonl"
+        "CC0_ASSET_INDEX_DATA": "G:\\Games-dev\\AutonomousPipeline\\vendor\\cc0-asset-index\\data\\assets.jsonl"
       },
       "type": "cli_tool",
       "description": "CC0/public-domain game asset catalog (Poly Haven, Kenney, Quaternius)"
+    },
+    "assetfurnace_readonly": {
+      "name": "assetfurnace_readonly",
+      "command": "G:\\Games-dev\\Tools\\AssetFurnace\\.venv\\Scripts\\python.exe",
+      "args": [
+        "G:\\Games-dev\\AutonomousPipeline\\tools\\assetfurnace_readonly_mcp.py"
+      ],
+      "toolsets_env_var": "ASSETFURNACE_READONLY_TOOLSETS",
+      "pass_toolsets_arg": true,
+      "env": {
+        "ASSETFURNACE_ROOT": "G:\\Games-dev\\Tools\\AssetFurnace",
+        "ASSETFURNACE_URL": "http://127.0.0.1:8777",
+        "ASSETFURNACE_MODELS": "G:\\AI\\Models\\AssetFurnace",
+        "I2L_BLENDER": "G:\\Games-dev\\Tools\\Blender\\5.3.0\\blender-5.3.0-windows-x64\\blender.exe",
+        "I3D_NO_USAGE": "1"
+      }
     }
   },
   "subagents": [
@@ -207,6 +223,13 @@
         "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unreal\\unreal-cpp-gameplay",
         "G:\\Games-dev\\AutonomousPipeline\\skills\\external\\awesome-gamedev-agent-skills\\unreal\\unreal-packaging"
       ]
+    },
+    {
+      "name": "assetfurnace_observer",
+      "enabled": true,
+      "model": "studio-router",
+      "description": "Read-only observer for the isolated AssetFurnace worker: inspect status, engine readiness, existing assets and versions.",
+      "system_instructions": "You are the AssetFurnace Observer. Use only the explicit read-only tools status, engines, assets and versions. Never create or continue jobs, cancel runs, install/remove backends or add-ons, download models, upload files, change asset metadata, hide, rename, mark main, or delete anything. If the studio is not already running, report that the user must open it manually. Do not attempt to start it. Respect the workstation's 8 GB VRAM limit and do not suggest Linux-only Hunyuan/TRELLIS backends as runnable here."
     }
   ],
   "team_3d_subagents": [
@@ -338,6 +361,16 @@
         "details",
         "sources",
         "history"
+      ]
+    },
+    "assetfurnace_observer": {
+      "enabled": true,
+      "server": "assetfurnace_readonly",
+      "toolsets": [
+        "status",
+        "engines",
+        "assets",
+        "versions"
       ]
     }
   }

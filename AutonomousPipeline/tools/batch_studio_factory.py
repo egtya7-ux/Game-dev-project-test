@@ -339,9 +339,15 @@ def _commit_prepared_preview_without_vision(
     thumbs_root = (assets_root / "_Thumbnails").resolve()
     safe_id = "".join(ch for ch in str(item["asset_id"])[:12] if ch.isalnum() or ch in ("_", "-"))
     preview = Path(str(targets.get("preview_png") or ""))
+    try:
+        resolved_preview = preview.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return {"ok": False, "error": "INVALID_OR_MISSING_FRESH_PREVIEW"}
     if (
         not preview.is_absolute()
         or preview.parent.resolve() != thumbs_root
+        or preview.is_symlink()
+        or resolved_preview.parent != thumbs_root
         or not preview.name.startswith(f"bw_{safe_id}_")
         or preview.suffix.lower() != ".png"
         or not preview.is_file()
@@ -435,9 +441,12 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
     if paint_queue_path.is_file():
         try:
             payload = json.loads(paint_queue_path.read_text(encoding="utf-8"))
-            for queued in payload.get("items", []):
-                if isinstance(queued, dict) and queued.get("asset_id"):
-                    previous_queue[str(queued["asset_id"])] = queued
+            if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+                raise ValueError("Existing paint queue must be an object containing an items list")
+            for queued in payload["items"]:
+                if not isinstance(queued, dict) or not queued.get("asset_id"):
+                    raise ValueError("Existing paint queue contains an invalid item; preserving original")
+                previous_queue[str(queued["asset_id"])] = queued
         except (OSError, ValueError, TypeError) as exc:
             # Never replace an unreadable existing queue with an empty one.
             queue_read_error = f"{type(exc).__name__}: {exc}"[:500]
@@ -548,6 +557,7 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
             )
 
     queue_write_error = queue_read_error
+    tmp_queue: Path | None = None
     try:
         if queue_read_error:
             raise OSError("Existing paint queue could not be read; preserved original file")
@@ -563,6 +573,11 @@ def run_mode_repair_all(limit: int) -> dict[str, Any]:
         )
         tmp_queue.replace(paint_queue_path)
     except OSError as exc:
+        if tmp_queue is not None:
+            try:
+                tmp_queue.unlink(missing_ok=True)
+            except OSError:
+                pass
         queue_write_error = f"{type(exc).__name__}: {exc}"[:500]
     summary = {
         "mode": "repair-all",
@@ -598,7 +613,7 @@ def run_mode_triage_low(limit: int, upgrade_3d: bool = True) -> dict[str, Any]:
         """
     )
 
-    upgraded_summary = {"attempted": 0, "passed": 0, "rejected": 0, "corrupt": 0}
+    upgraded_summary = {"attempted": 0, "passed": 0, "rejected": 0, "corrupt": 0, "failed": 0}
     if upgrade_3d:
         recoverable_3d = [
             r for r in all_low
@@ -612,6 +627,7 @@ def run_mode_triage_low(limit: int, upgrade_3d: bool = True) -> dict[str, Any]:
             "passed": res["passed"],
             "rejected": res["rejected"],
             "corrupt": res["corrupt"],
+            "failed": res["failed"],
         }
 
     # Re-query remaining score <= 3 after upgrades for accurate triage report
@@ -751,7 +767,11 @@ def _batch_result_is_success(result: Any) -> bool:
     if summary.get("paint_queue_write_error"):
         return False
     try:
-        return int(summary.get("failed", 0) or 0) == 0
+        failed = int(summary.get("failed", 0) or 0)
+        upgrade = summary.get("upgrade_pass")
+        if isinstance(upgrade, dict):
+            failed += int(upgrade.get("failed", 0) or 0)
+        return failed == 0
     except (TypeError, ValueError):
         return False
 

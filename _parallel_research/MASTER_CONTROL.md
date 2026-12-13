@@ -1,5 +1,5 @@
 # Games-dev — Master Control & Continuity
-Last updated: 2026-12-10
+Last updated: 2026-12-12 (Hunyuan license acceptance, Unity LOD bundle handoff, importer Play Mode verification, regression tests)
 Owner: ChatGPT — project coordinator / integration lead
 Repository root: G:\Games-dev
 Primary project: G:\Games-dev\AutonomousPipeline
@@ -19,16 +19,24 @@ Deliver one coherent AI Game Development Studio, not a collection of disconnecte
 8. Prefer end-to-end working slices over adding isolated APIs, reports, or test-only changes.
 9. Update NEXT_SESSION.md and this master file at the end of every substantial work session.
 
-## Current verified state
-- main HEAD: e483eaaa1985df0d9d02c2ba71de8a32d0d94461 (2026-12-11 fast-forward restoration of the preserved WIP snapshot)
-- origin/main: 1372466d959bf7980eb7c11bc3db26ee471c2ec8
-- main ahead: 3 commits; do not push without authorization.
-- Last full suite: 500 passed, 3 skipped, 9 warnings, 12 subtests passed (31.50s), exit 0.
-- Last compliance gate: exit 0.
-- Last git diff --check: exit 0 (LF/CRLF warnings only).
-- Agent A routing hardening has been reconciled into main as a function-level integration; Agent B ComfyUI adapter and M3 prototype/docs have been copied into canonical paths. Agent C adapter remains archived as reviewed-not-integrated pending an intake bridge.
-- GPU lock recovery: Windows sharing-violation cleanup retry fix applied in Assets/_Pipeline/studio_core.py; focused contention test passed 100/100 and full suite passed afterward.
-- No commit/push/reset/clean/stash performed.
+## Current verified state — 2026-12-12
+- Local main and origin/main both resolve to `7f6bc00c712d14f8f58188543277882b18cfe6c9`. Only local `main` and `origin/main` remain; GitHub search found no open PRs or issues.
+- Working tree intentionally contains modified and untracked integration work. No commit or push was made in this pass; preserve all changes and do not reset/clean.
+- Full project unittest discovery after the latest Supervisor hardening: 420 tests, OK, exit 0 (131.741s). `git diff --check`: exit 0.
+- ComfyUI is online on 8188 with an empty queue. Native Hunyuan3D and Hunyuan Paint readiness checks pass. The active Hunyuan3D-2.1 LICENSE/Notice hashes are bound to the user's explicit 2026-12-12 acceptance receipt; PBR inference remains blocked only by the separate low-VRAM test approval.
+- Hugging Face cache is on `G:\AI\Models\HuggingFace\hub` via a verified C: junction. Ollama uses `G:\AI\Models\Ollama\models`, reports 23 existing models, and its old C: model path is absent. No duplicate model weights were downloaded.
+- C: free space approximately 124 GB; G: free space 142.8 GB. Hermes model-store SHA-256 audit completed: 123/123 files match byte-for-byte by SHA-256, with zero missing/extra/size/hash mismatches. `C:\Users\mrfad\AppData\Local\hermes\models` is a Junction to `G:\AI\Models\Ollama\models`; no duplicate model payload remains on C:. Ollama `OLLAMA_MODELS` also points to G:, and `C:\Users\mrfad\.ollama\models` is absent. Report: `_parallel_research/HERMES_MODEL_HASH_AUDIT_20261212.csv`.
+- Pixelorama 1.2.4, Pencil2D 0.7.2 and AssetFurnace 0.7.0 are installed as separate tools. AssetFurnace uses its own Python 3.11/Torch CUDA environment, Blender 5.3, G: model directory and disabled optional usage telemetry.
+- Added 13th subagent, `assetfurnace_observer`, with exactly four read-only GET tools; a separate stdio MCP adapter exposes only status/engines/assets/versions and refuses to start the studio. Main Supervisor remains MCP-disabled.
+- Hardened SDK tool permissions: Supervisor explicitly enables only `invoke_subagent` and `finish`; each subagent enables only `finish` plus its explicitly registered custom tools. This replaces legacy capability keyword arguments that the installed SDK did not recognize. Added regression tests for the exact allowlists. Prompt/status JSON serialization also handles pathlib values. The older Supervisor daemon was stopped after confirming its legacy SDK arguments had left default built-ins active; the hardened daemon remains stopped.
+- Controlled local Supervisor validation found and fixed two SDK integration defects: a Path callable default in search_external_asset_catalog (now a string; schema regression test added), and incorrect access to async ChatResponse.text (now awaited via _chat_response_summary; regression test added). The model generated a response, but the previous post-processing failed with 'method' object is not subscriptable; clean end-to-end confirmation after the second fix remains pending. Fourteen focused tests passed; py_compile and git diff --check passed (line-ending warnings only).
+- During that controlled run, the 8 GB RTX 5060 peaked at 7,770 MiB used / 126 MiB free while ComfyUI remained online; Ollama used roughly 20% GPU / 80% CPU for the 8B model. The model was unloaded afterward; VRAM returned to roughly 1,932 MiB used / 5,964 MiB free. No generation or publishing occurred. Do not run another inference or start the daemon until approved final validation with VRAM monitoring.
+- Tencent Hunyuan3D-2.1: user explicitly accepted the installed Community License on 2026-12-12. The durable receipt is AutonomousPipeline/logs/license_acceptance/hunyuan3d21.json and is bound to the active custom-node LICENSE and Notice.txt SHA-256 values; comfyui_hunyuan_paint.py --check reports license_accepted=true and license_review_required=false. The receipt requires a complete accepting-party/date record and matching hashes; --accept-license cannot bypass it. Conditions include the EU/UK/South Korea Territory exclusion, >1 million MAU additional-license threshold, no-training-other-models restriction, AUP, distribution notices, third-party license obligations, and actual-provider disclosure before third-party deployment. No PBR inference was run; the first RTX 5060 8 GB low-VRAM test still requires separate explicit approval.
+- CC0 index path escapes in `AutonomousPipeline/config.json` were corrected and both target paths verified.
+- Latest focused verification: asset-intake/control-center/orchestrator/studio integration plus approved Unity bundle helper: 155 passed, 2 skipped; Batch Studio Factory safety + launcher identity: 21 passed; Phase 8 mesh-prep + Phase 9 resource orchestration: 33 passed; Hunyuan bridge + studio E2E: 12 passed; Unity bundle helper alone: 6 passed. Earlier baseline full unittest discovery: 420 tests, OK. AssetFurnace focused Windows/runtime suite: 284 passed, 2 skipped. AssetFurnace full upstream tests were stopped after producing 24.25 GB of C: temp files; the exact generated session was safely removed. Future test temp must be on G:.
+- One controlled local inference was performed to validate Supervisor; the model generated a response, but the response-text accessor failed afterward. That extraction bug is now fixed and covered by a passing unit test; no second inference has been run yet. No model-weight downloads, source-asset processing, publish/promotion, or knowledge.db changes were performed. ComfyUI 8188, Ollama 11434, Control Center 8787 and Hybrid Gateway 8788 respond; ComfyUI queue is empty. AssetFurnace observer endpoint 8777 is offline because the studio was not manually started; observer correctly remains read-only and does not start it. Persistent txtai service on 8789 was started by tests; verify ownership before stopping.
+- Unity LOD import is now integrated end-to-end at the code/fixture level: Gallery export selects only the newest approved mesh_optimize bundle, the handoff validates paths/metadata and refuses conflicting overwrites, and StudioAutoPrefabImporter builds a real LODGroup plus convex UCX colliders. Sandbox fixture evidence: 3 LOD levels, 2 renderers per level, 2 convex colliders (184/92 triangles), approximately 0.000244 m collider/LOD0 bounds delta; fresh Play Mode evidence confirms automatic selection and distinct visuals. The fixture is synthetic; no production asset bundle has yet been exported or imported.
+- Root repo remains on main with modified/untracked work; UnityAssetLab is a nested project with an initial staged/uncommitted tree and new untracked importer files. No commit/push/reset/clean/stash performed.
 
 ## Architecture direction
 Unify asset identity, provenance, job lifecycle, review/publish gate, worker execution, and UI across Studio Gallery, Control Center, Asset Intake, ComfyUI, 3D tools, and QA. Use the existing knowledge.db and contracts where suitable; do not introduce parallel databases or duplicate registries without a demonstrated need.
@@ -39,7 +47,9 @@ Use available parallel agent sessions/worktrees. If direct agent invocation is u
 ## Completion definition
 A task is complete only when: implementation exists in its assigned branch; relevant tests or reproducible manual evidence pass; status file lists changed files and exact commands/results; integration conflicts are resolved by coordinator; main reflects integrated capability; continuity files are updated.
 
-## 2026-12-11 integration checkpoint
+## Historical checkpoints (superseded by the 2026-12-12 state above)
+
+### 2026-12-11 integration checkpoint
 - Main HEAD: e483eaaa1985df0d9d02c2ba71de8a32d0d94461; origin/main: 1372466d959bf7980eb7c11bc3db26ee471c2ec8; ahead 3. No push.
 - Restored the preserved 285-file WIP snapshot by fast-forward from its child commit; no reset/rebase/stash.
 - Agent A: integrated cloud routing policy, hybrid gateway/router hardening, cloud catalog updater and Phase 11 tests; D1/D3 adaptations applied. 51 targeted routing/gateway tests passed. Cloud catalog updater paths made project-relative/configurable.

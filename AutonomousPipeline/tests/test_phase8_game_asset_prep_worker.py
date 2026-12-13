@@ -308,6 +308,12 @@ class TestGameAssetPrepWorker(unittest.TestCase):
     def test_07_ucx_simplification_guards_and_bounds_reporting(self) -> None:
         script = prep._BLENDER_PREP_SCRIPT
         self.assertIn('hull.get("geom_unused", [])', script)
+        self.assertIn("discard_by_identity = {}", script)
+        self.assertIn("discard_by_identity[id(geom)] = geom", script)
+        self.assertIn("discard = list(discard_by_identity.values())", script)
+        self.assertIn("def _clamp_mesh_to_reference_bounds", script)
+        self.assertIn("_clamp_mesh_to_reference_bounds(hull_mesh, source_points)", script)
+        self.assertIn("_clamp_mesh_to_reference_bounds(candidate, source_points)", script)
         self.assertIn("if len(bm.faces) < 4:", script)
         self.assertIn("0 < candidate_triangles <= min(", script)
         self.assertIn('orig_name = col_name.removeprefix("UCX_")', script)

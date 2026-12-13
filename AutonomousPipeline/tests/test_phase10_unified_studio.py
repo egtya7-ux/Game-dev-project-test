@@ -36,9 +36,13 @@ class TestUnifiedStudioRegistry(unittest.TestCase):
 
     def test_02_generation_catalog_discovers_real_comfyui_nodes_and_workflows(self) -> None:
         cat = reg.get_generation_catalog(probe_live=False)
-        node_names = [n["name"] for n in cat["custom_nodes"]]
-        self.assertIn("ComfyUI-Hunyuan3d-2-1", node_names)
-        self.assertIn("ComfyUI-GGUF", node_names)
+        active_names = {n["name"] for n in cat["custom_nodes"]}
+        disabled_names = {n["name"] for n in cat["disabled_custom_nodes"]}
+        discovered_names = active_names | disabled_names
+        self.assertIn("ComfyUI-Hunyuan3d-2-1", discovered_names)
+        self.assertIn("ComfyUI-GGUF", discovered_names)
+        for node in cat["disabled_custom_nodes"]:
+            self.assertEqual(node["state"], "disabled")
         wf_names = [w["name"] for w in cat["workflows"]]
         self.assertIn("Hunyuan3D_Paint_Studio.json", wf_names)
 

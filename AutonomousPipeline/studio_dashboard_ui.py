@@ -211,6 +211,12 @@ UNIFIED_HTML_PAGE = r"""<!DOCTYPE html>
       </div>
     </div>
 
+    <div id="pending-jobs-section" class="card" style="margin-top:16px;display:none;">
+      <div class="card-title">الوظائف المنتهية بانتظار اعتمادك</div>
+      <div class="muted" style="margin-bottom:10px;">هذه الوظائف اكتملت وتنتظر اعتمادك قبل استبدال الملف الأصلي وتحديث المكتبة. لا يتم أي تعديل تلقائي بدون اعتمادك.</div>
+      <div id="pending-jobs-list"></div>
+    </div>
+
     <div id="linked-asset-3d-card" class="card" style="display:none;margin-bottom:16px;">
       <div class="card-title">معاينة الأصل المرتبط</div>
       <div class="muted" id="linked-asset-3d-title">سيظهر هنا اسم الأصل ورقمه</div>
@@ -375,12 +381,60 @@ function notify(msg) {
   setTimeout(() => el.classList.remove('show'), 7000);
 }
 
+async function loadPendingJobs() {
+  try {
+    const r = await fetch('/api/jobs/recent');
+    const d = await r.json();
+    const jobs = (d.jobs || []).filter(j => j.status === 'awaiting_approval' && j.asset_id);
+    const section = document.getElementById('pending-jobs-section');
+    const list = document.getElementById('pending-jobs-list');
+    if (!section || !list) return;
+    if (!jobs.length) { section.style.display = 'none'; return; }
+    section.style.display = 'block';
+    list.innerHTML = jobs.map(j => {
+      const first = (j.outputs || [])[0] || {};
+      return `<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--bg);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <div style="font-weight:700;">${(j.title_ar || j.task_type || '')} — ${j.id}</div>
+            <div class="muted" style="font-size:12px;">${j.stage_ar || ''}</div>
+            <div class="muted" style="font-size:11px;">الأصل: ${j.asset_id} · الملف الجديد: ${first.filename || '—'} ${first.note ? '· ' + first.note : ''}</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" onclick="approvePendingJob('${j.id}')">✓ اعتماد النتيجة واستبدال الملف وتحديث المكتبة</button>
+            <button class="btn" onclick="discardPendingJob('${j.id}')">تجاهل</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    const section = document.getElementById('pending-jobs-section');
+    if (section) section.style.display = 'none';
+  }
+}
+
+async function approvePendingJob(jid) {
+  notify('جاري اعتماد النتيجة وتحديث المكتبة...');
+  const r = await fetch(`/api/jobs/${encodeURIComponent(jid)}/approve`, { method: 'POST' });
+  const d = await r.json().catch(() => ({}));
+  notify(d.message || (d.ok ? 'تم الاعتماد بنجاح.' : 'تعذر الاعتماد.'));
+  loadPendingJobs();
+  loadRepairInventory();
+}
+
+async function discardPendingJob(jid) {
+  const r = await fetch(`/api/jobs/${encodeURIComponent(jid)}/discard`, { method: 'POST' });
+  const d = await r.json().catch(() => ({}));
+  notify(d.message || 'تم تجاهل النتيجة.');
+  loadPendingJobs();
+}
+
 function showTab(name) {
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + name)?.classList.add('active');
   document.querySelector(`.nav-btn[data-tab="${name}"]`)?.classList.add('active');
-  if (name === 'repair') loadRepairInventory();
+  if (name === 'repair') { loadRepairInventory(); loadPendingJobs(); }
   if (name === 'templates' && !window._tplLoaded) loadTemplates();
   if (name === 'services' || name === 'generate') refreshAll();
 }
@@ -798,6 +852,10 @@ async function openRepairActionModal(assetId, actionId, assetName, prevUrl) {
         <label>وصف الخامات والألوان المطلوبة للإكساء (يولّد مرجعاً واقعياً بـ SDXL Turbo أولاً ثم يكسو به المجسم — بدلاً من استخدام الصورة المسطّحة القديمة)</label>
         <input id="modal-pbr-style" type="text" value="realistic weathered dark steel and wood ${assetName}, detailed PBR game asset, studio lighting" />
       </div>
+      <label class="field" style="display:flex;gap:10px;align-items:flex-start;">
+        <input id="modal-pbr-lowvram-confirm" type="checkbox" style="width:auto;margin-top:3px;" />
+        <span>أوافق على أول اختبار إكساء منخفض الذاكرة على RTX 5060 8GB. قد يفشل بسبب حدود الذاكرة؛ سيبقى الأصل محفوظاً ولن يُستبدل تلقائياً.</span>
+      </label>
     ` : ''}
     <div class="btn-row" style="margin-bottom:14px;">
       <button class="btn primary" onclick="executeRepairFromModal('${assetId}','${actionId}','${prevUrl.replace(/'/g,"\\'")}')">بدء التنفيذ الآن</button>
@@ -809,14 +867,16 @@ async function openRepairActionModal(assetId, actionId, assetName, prevUrl) {
 async function executeRepairFromModal(assetId, actionId, prevUrl) {
   const chosenModel = document.getElementById('modal-model-sel')?.value || '';
   const stylePrompt = document.getElementById('modal-pbr-style')?.value?.trim() || '';
+  const confirmLowVram = document.getElementById('modal-pbr-lowvram-confirm')?.checked || false;
   document.getElementById('modal-config').innerHTML = '';
   const map = {
     qa_fix: ['/api/jobs/qa-audit-fix', { asset_id: assetId, max_fix: 1, model_id: chosenModel }],
-    pbr_paint: ['/api/jobs/pbr-paint', { asset_id: assetId, model_id: chosenModel || 'hy3d_fast', style_prompt: stylePrompt }],
+    pbr_paint: ['/api/jobs/pbr-paint', { asset_id: assetId, model_id: chosenModel || 'hy3d_fast', style_prompt: stylePrompt, confirm_low_vram: confirmLowVram }],
     material_prep: ['/api/jobs/material-prep', { asset_id: assetId }],
     mesh_cleanup: ['/api/jobs/mesh-cleanup', { asset_id: assetId, model_id: chosenModel }],
     mesh_optimize: ['/api/jobs/mesh-optimize', { asset_id: assetId, generate_lods: true, compress_glb: true, model_id: chosenModel }],
     auto_rigify: ['/api/jobs/auto-rigify', { asset_id: assetId, model_id: chosenModel }],
+    export_unity: ['/api/export-unity', { asset_id: assetId }],
   };
   const entry = map[actionId];
   if (!entry) return;

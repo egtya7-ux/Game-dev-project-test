@@ -41,7 +41,7 @@ class TestStudioImageScanPriority(unittest.TestCase):
                 {"name": "Walk.png", "rel": "SpriteCollection/Skeleton_Archer/Walk.png"},
                 {"name": "Idle.png", "rel": "SpriteCollection/Skeleton_Spearman/Idle.png"},
             ]
-            def choose(paths, track):
+            def choose(paths, track, current_preview_rel=None):
                 return paths[0], "TEST_SELECTED"
             with mock.patch.object(agent, "select_best_preview", side_effect=choose):
                 groups, selected, reason = agent._build_grouped_preview_recommendations(
@@ -59,7 +59,7 @@ class TestStudioImageScanPriority(unittest.TestCase):
             folder = root / "OneAsset"
             folder.mkdir()
             images = [{"name": "preview.png", "rel": "OneAsset/preview.png"}]
-            def choose(paths, track):
+            def choose(paths, track, current_preview_rel=None):
                 return paths[0], "TEST_SELECTED"
             with mock.patch.object(agent, "select_best_preview", side_effect=choose):
                 groups, selected, reason = agent._build_grouped_preview_recommendations(

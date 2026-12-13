@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from unittest import mock
 import urllib.request
 from pathlib import Path
 
@@ -48,12 +49,39 @@ class TestStudioE2EIntegration(unittest.TestCase):
         from tools.comfyui_hunyuan_paint import STUDIO_WF
         self.assertTrue(STUDIO_WF.is_file(), f"Studio workflow missing: {STUDIO_WF}")
         chk = check_comfyui_hunyuan()
-        if chk.get("ok"):
-            self.assertGreaterEqual(chk.get("hy3d21_node_count", 0), 10)
+        if chk.get("native_ready"):
+            self.assertTrue(chk.get("native_model_present"))
             self.assertTrue(chk.get("studio_workflow_installed"))
+            self.assertEqual(chk.get("native_hunyuan3d_missing"), [])
+            self.assertTrue(chk.get("paint_extension_ready"))
+            self.assertTrue(chk.get("paint_model_present"))
+            self.assertTrue(chk.get("dinov2_model_present"))
+            self.assertTrue(all(chk.get("paint_model_files", {}).values()))
+            self.assertEqual(chk.get("paint_dependencies_missing"), [])
+            self.assertIsNone(chk.get("paint_dependency_probe_error"))
+            self.assertTrue(chk.get("paint_ready"))
+            self.assertFalse(chk.get("license_review_required"))
+            self.assertTrue(chk.get("license_accepted"))
+            self.assertTrue(chk.get("notice_file_present"))
+            self.assertTrue(chk.get("low_vram_test_approval_required"))
         else:
-            # When ComfyUI GPU service is intentionally stopped, check_comfyui_hunyuan must fail gracefully
+            # When ComfyUI is stopped or the native pipeline is incomplete, fail closed.
             self.assertIn("error", chk)
+
+    def test_pbr_paint_requires_explicit_license_and_low_vram_approval(self):
+        from tools.comfyui_hunyuan_paint import submit_paint_job
+
+        with mock.patch("tools.comfyui_hunyuan_paint.license_acceptance_status", return_value={"accepted": False}):
+            blocked = submit_paint_job("unused.glb", "unused.png", "approval_guard_test")
+        self.assertEqual(blocked.get("error"), "HUNYUAN_LICENSE_ACCEPTANCE_REQUIRED")
+
+        with mock.patch("tools.comfyui_hunyuan_paint.license_acceptance_status", return_value={"accepted": True}):
+            low_vram_blocked = submit_paint_job(
+                "unused.glb",
+                "unused.png",
+                "approval_guard_test",
+            )
+        self.assertEqual(low_vram_blocked.get("error"), "LOW_VRAM_TEST_APPROVAL_REQUIRED")
 
     def test_mesh_optimizer_and_unity_auto_prefab_importer_present(self):
         tools_chk = check_tools()

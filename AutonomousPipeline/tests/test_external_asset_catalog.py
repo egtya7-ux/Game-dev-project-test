@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.external_asset_catalog import load_catalog, search_external_asset_catalog
+from google.antigravity.connections.local.local_connection import callable_to_tool_proto
 
 
 class TestExternalAssetCatalog(unittest.TestCase):
@@ -59,6 +60,10 @@ class TestExternalAssetCatalog(unittest.TestCase):
         result = search_external_asset_catalog("oak", catalog_path=self.path.parent / "missing.jsonl")
         self.assertEqual(result["count"], 0)
         self.assertTrue(result["catalog_errors"])
+
+    def test_tool_schema_defaults_are_json_serializable(self):
+        proto = callable_to_tool_proto(search_external_asset_catalog)
+        self.assertEqual(proto.name, "search_external_asset_catalog")
 
 
 if __name__ == "__main__":

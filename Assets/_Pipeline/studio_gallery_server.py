@@ -580,6 +580,9 @@ class StudioGalleryHandler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/export-unity":
             import shutil
+            from tools.studio_job_runner import JOBS_DIR
+            from tools.unity_lod_bundle import find_latest_approved_lod_bundle, copy_approved_lod_bundle
+
             ids = body.get("asset_ids") or []
             if not isinstance(ids, list) or not ids:
                 self._send_json(400, {"ok": False, "error": "EMPTY_CART"})
@@ -601,9 +604,43 @@ class StudioGalleryHandler(SimpleHTTPRequestHandler):
                         continue
                     safe_name = "".join(c if c.isalnum() or c in ("_", "-", " ") else "_" for c in row["name"])[:48].strip() or str(aid)[:12]
                     dst_dir = unity_import / safe_name
+                    unity_root_resolved = unity_import.resolve()
+                    if dst_dir.exists() and dst_dir.resolve().parent != unity_root_resolved:
+                        failed.append({"asset_id": row["asset_id"], "name": row["name"], "error": "UNITY_IMPORT_PATH_ESCAPE"})
+                        continue
                     dst_dir.mkdir(parents=True, exist_ok=True)
+                    if dst_dir.resolve().parent != unity_root_resolved:
+                        failed.append({"asset_id": row["asset_id"], "name": row["name"], "error": "UNITY_IMPORT_PATH_ESCAPE"})
+                        continue
+
+                    # Prefer the newest explicitly approved multi-file LOD bundle. Never
+                    # copy unapproved job output or overwrite a different imported file.
+                    bundle = find_latest_approved_lod_bundle(JOBS_DIR, str(row["asset_id"]))
+                    if bundle:
+                        try:
+                            copied_files = copy_approved_lod_bundle(bundle, dst_dir)
+                        except (OSError, ValueError) as exc:
+                            failed.append({
+                                "asset_id": row["asset_id"],
+                                "name": row["name"],
+                                "error": "UNITY_LOD_BUNDLE_CONFLICT",
+                                "detail": str(exc)[:500],
+                                "job_id": bundle.get("job_id"),
+                            })
+                            continue
+                        exported.append({
+                            "asset_id": row["asset_id"],
+                            "name": row["name"],
+                            "dst": str(dst_dir),
+                            "files": len(copied_files),
+                            "file_names": copied_files,
+                            "bundle_type": "approved_mesh_optimize_lod",
+                            "job_id": bundle.get("job_id"),
+                        })
+                        continue
+
                     folder = src.parent if src.is_file() else src
-                    # Prefer *_game_ready.glb if available; otherwise copy .glb/.fbx/.obj/.wav/.mp3/.png textures
+                    # Legacy fallback: prefer *_game_ready.glb; otherwise copy known game formats.
                     glbs = sorted(folder.rglob("*_game_ready.glb")) if folder.is_dir() else []
                     copied_files = []
                     if glbs:
@@ -620,7 +657,13 @@ class StudioGalleryHandler(SimpleHTTPRequestHandler):
                                 copied_files.append(f.name)
                                 if len(copied_files) >= 40:
                                     break
-                    exported.append({"asset_id": row["asset_id"], "name": row["name"], "dst": str(dst_dir), "files": len(copied_files)})
+                    exported.append({
+                        "asset_id": row["asset_id"],
+                        "name": row["name"],
+                        "dst": str(dst_dir),
+                        "files": len(copied_files),
+                        "bundle_type": "legacy_single_asset_fallback",
+                    })
             self._send_json(200, {"ok": True, "exported_count": len(exported), "failed_count": len(failed), "unity_dir": str(unity_import), "exported": exported, "failed": failed})
             return
 

@@ -67,5 +67,22 @@ class TestControlCenterJobContext(unittest.TestCase):
         self.assertIsNone(fields["asset_id"])
 
 
+    def test_comfyui_service_start_uses_managed_cu130_launcher(self):
+        import start_all_services
+        expected = {"ok": True, "started": False, "already_running": True}
+        with mock.patch.object(start_all_services, "start_comfyui_managed", return_value=expected) as managed:
+            result = control_center.start_service("comfyui_hunyuan3d")
+        managed.assert_called_once_with()
+        self.assertEqual(result, expected)
+
+    def test_comfyui_service_stop_uses_queue_aware_manager(self):
+        import start_all_services
+        expected = {"ok": False, "stopped": False, "message": "QUEUE_NOT_EMPTY"}
+        with mock.patch.object(start_all_services, "stop_comfyui_managed", return_value=expected) as managed:
+            result = control_center.stop_service("comfyui_hunyuan3d")
+        managed.assert_called_once_with()
+        self.assertEqual(result, expected)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -165,10 +165,31 @@ def get_job(job_id: str) -> dict[str, Any] | None:
 
 
 def list_recent_jobs(limit: int = 15) -> list[dict[str, Any]]:
+    """Merge in-memory jobs with persisted job directories so jobs survive
+    process restarts and remain visible in the Control Center approval panel."""
+    seen: set[str] = set()
+    merged: list[dict[str, Any]] = []
     with _JOBS_LOCK:
-        jobs = [normalize_job_record(job) for job in _JOBS.values()]
-    jobs.sort(key=lambda x: x.get("created_at", 0), reverse=True)
-    return jobs[:limit]
+        for job in _JOBS.values():
+            rec = normalize_job_record(job)
+            seen.add(rec.get("id"))
+            merged.append(rec)
+    if JOBS_DIR.is_dir():
+        for jdir in sorted(JOBS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            jf = jdir / "job.json"
+            if not jf.is_file():
+                continue
+            try:
+                rec = normalize_job_record(json.loads(jf.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+            jid = rec.get("id")
+            if jid in seen:
+                continue
+            seen.add(jid)
+            merged.append(rec)
+    merged.sort(key=lambda x: x.get("created_at", 0), reverse=True)
+    return merged[:limit]
 
 
 # ---------------------------------------------------------------------------
@@ -1074,7 +1095,16 @@ def _render_glb_preview_png(glb_path: Path, out_png: Path) -> bool:
         return False
 
 
-def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str = "", mesh_b64: str = "", mesh_name: str = "", model_id: str = "hy3d_fast", style_prompt: str = "") -> dict[str, Any]:
+def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str = "", mesh_b64: str = "", mesh_name: str = "", model_id: str = "hy3d_fast", style_prompt: str = "", confirm_low_vram: bool = False) -> dict[str, Any]:
+    from tools.comfyui_hunyuan_paint import check_comfyui_hunyuan, license_acceptance_status
+    license_status = license_acceptance_status()
+    if not license_status.get("accepted", False):
+        return {"ok": False, "error": "HUNYUAN_LICENSE_ACCEPTANCE_REQUIRED", "license_status": license_status}
+    if not confirm_low_vram:
+        return {"ok": False, "error": "LOW_VRAM_TEST_APPROVAL_REQUIRED", "gpu": "RTX 5060 8GB", "recommended_vram_gb": 21}
+    readiness = check_comfyui_hunyuan()
+    if not readiness.get("paint_ready"):
+        return {"ok": False, "error": "HUNYUAN3D_PAINT_NOT_READY", "readiness": readiness}
     job_id = f"pbr_{uuid.uuid4().hex[:8]}"
     out_dir = JOBS_DIR / job_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1248,6 +1278,92 @@ def start_pbr_paint_job(asset_id: str = "", image_b64: str = "", image_name: str
 # 3. Mesh Optimize (Direct on Library Asset OR Manual Upload)
 # ---------------------------------------------------------------------------
 
+def _stage_obj_with_recovered_materials(source_path: Path, job_dir: Path) -> Path:
+    """Stage a read-only OBJ copy with a reconstructed MTL when sibling textures exist."""
+    source_path = Path(source_path)
+    if source_path.suffix.lower() != ".obj" or not source_path.is_file():
+        return source_path
+    try:
+        lines = source_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return source_path
+
+    mtllib_entries = []
+    material_names = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.lower().startswith("mtllib "):
+            mtllib_entries.extend(part.strip().strip('"') for part in stripped[7:].split() if part.strip())
+        elif stripped.lower().startswith("usemtl "):
+            name = stripped[7:].strip()
+            if name and name not in material_names:
+                material_names.append(name)
+
+    missing_libraries = [name for name in mtllib_entries if not (source_path.parent / name).is_file()]
+    if mtllib_entries and (not missing_libraries or len(missing_libraries) != 1):
+        return source_path
+    if missing_libraries:
+        safe_mtl_name = missing_libraries[0].replace(chr(92), "/")
+        if Path(safe_mtl_name).name != safe_mtl_name:
+            return source_path
+    if not material_names:
+        return source_path
+
+    image_extensions = {".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".webp"}
+    resolved_textures = []
+    for material_name in material_names:
+        normalized = material_name.replace(chr(92), "/")
+        filename = Path(normalized).name
+        if Path(filename).suffix.lower() not in image_extensions:
+            return source_path
+        candidates = (
+            source_path.parent / normalized,
+            source_path.parent / "_images" / filename,
+            source_path.parent / "textures" / filename,
+            source_path.parent.parent / "textures" / filename,
+        )
+        texture_path = next((candidate for candidate in candidates if candidate.is_file()), None)
+        if texture_path is None:
+            return source_path
+        resolved_textures.append((material_name, texture_path))
+
+    stage_root = Path(job_dir) / "material_recovery_input"
+    stage_models = stage_root / source_path.parent.name
+    stage_textures = stage_root / "textures"
+    stage_models.mkdir(parents=True, exist_ok=True)
+    stage_textures.mkdir(parents=True, exist_ok=True)
+    staged_obj = stage_models / source_path.name
+    shutil.copy2(source_path, staged_obj)
+
+    if missing_libraries:
+        mtl_name = missing_libraries[0]
+    else:
+        mtl_name = "recovered_materials.mtl"
+        lines.insert(0, "mtllib " + mtl_name)
+
+    mtl_lines = []
+    copied = set()
+    for material_name, texture_path in resolved_textures:
+        destination = stage_textures / texture_path.name
+        if texture_path.name not in copied:
+            shutil.copy2(texture_path, destination)
+            copied.add(texture_path.name)
+        mtl_lines.extend([
+            "newmtl " + material_name,
+            "Ka 1.0 1.0 1.0",
+            "Kd 1.0 1.0 1.0",
+            "Ks 0.0 0.0 0.0",
+            "Ns 0.0",
+            "d 1.0",
+            "illum 2",
+            "map_Kd ../textures/" + texture_path.name,
+            "",
+        ])
+    (stage_models / mtl_name).write_text("\n".join(mtl_lines), encoding="utf-8")
+    staged_obj.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return staged_obj
+
+
 def start_mesh_optimize_job(asset_id: str = "", mesh_b64: str = "", mesh_name: str = "", generate_lods: bool = True, compress_glb: bool = True) -> dict[str, Any]:
     job_id = f"opt_{uuid.uuid4().hex[:8]}"
     out_dir = JOBS_DIR / job_id
@@ -1276,6 +1392,19 @@ def start_mesh_optimize_job(asset_id: str = "", mesh_b64: str = "", mesh_name: s
                 in_path = asset_info["primary_mesh"]
             else:
                 raise RuntimeError("اختر مجسماً ثلاثي الأبعاد من المكتبة أو ارفع ملف GLB/FBX/OBJ.")
+
+            original_input_path = in_path
+            in_path = _stage_obj_with_recovered_materials(in_path, out_dir)
+            if in_path != original_input_path:
+                _update_job(
+                    job_id,
+                    material_recovery={
+                        "applied": True,
+                        "source_path": str(original_input_path),
+                        "staged_input_path": str(in_path),
+                        "source_modified": False,
+                    },
+                )
 
             in_size = in_path.stat().st_size
             outputs: list[dict[str, Any]] = []

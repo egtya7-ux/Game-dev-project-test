@@ -50,7 +50,9 @@ def search_external_asset_catalog(
     kind: str | None = None,
     engine: str | None = None,
     limit: int = 20,
-    catalog_path: str | Path = DEFAULT_CATALOG,
+    # Keep the default JSON-schema value primitive: the Antigravity SDK serializes
+    # callable defaults while registering tools and cannot encode pathlib.Path.
+    catalog_path: str | Path = str(DEFAULT_CATALOG),
 ) -> dict[str, Any]:
     """Search the imported CC0 metadata catalog; never downloads or imports assets."""
     terms = [part.casefold() for part in str(query or "").split() if part.strip()]

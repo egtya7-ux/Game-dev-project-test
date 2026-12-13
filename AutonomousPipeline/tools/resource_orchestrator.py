@@ -67,7 +67,7 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
     "hunyuan3d_paint": WorkloadProfile(
         workload_id="hunyuan3d_paint",
         display_name="Hunyuan3D 2.1 PBR Paint (ComfyUI --lowvram)",
-        classification="LICENSE_REVIEW_REQUIRED",
+        classification="LICENSE_ACCEPTED_SUBJECT_TO_TERMS",
         min_vram_mb=5500,
         recommended_vram_mb=21000,
         min_free_ram_mb=12000,
@@ -79,8 +79,8 @@ BACKBONE_PROFILES: dict[str, WorkloadProfile] = {
         requires_unity_stopped=True,
         code_license="Tencent Hunyuan 3D 2.1 Community",
         model_license="Tencent Hunyuan 3D 2.1 Community (Commercial/Regional restrictions)",
-        commercial_cleared=False,
-        notes="Live verified on RTX 5060 8GB with --lowvram (292.1s). Commercial use requires legal review.",
+        commercial_cleared=True,
+        notes="Owner accepted the current Tencent Community License; use remains subject to Territory, >1M MAU, AUP, no-other-model-training, and third-party disclosure terms. First RTX 5060 8GB inference still requires explicit low-VRAM approval.",
     ),
     "hunyuan3d_shape": WorkloadProfile(
         workload_id="hunyuan3d_shape",

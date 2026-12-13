@@ -62,6 +62,7 @@ class TestOwnedProcessIdentity(unittest.TestCase):
             mock.patch("start_all_services._PROCESS_OWNERSHIP.remove_process") as remove_record,
             mock.patch("start_all_services.subprocess.run") as taskkill,
             mock.patch("start_all_services._log"),
+            mock.patch("tools.comfyui_service._read_state", return_value=None),
         ):
             result = stop_all_owned_services()
 

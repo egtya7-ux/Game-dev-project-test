@@ -1,4 +1,4 @@
-﻿import json
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +7,7 @@ from tools.asset_intake_workflow import (
     IntakeWorkflowError,
     build_fileorganizer_dry_run,
     get_review_queue,
+    get_review_evidence,
     list_manifests,
     record_review_decision,
 )
@@ -52,6 +53,30 @@ class AssetIntakeWorkflowTests(unittest.TestCase):
         self.assertTrue(result["requires_separate_import_approval"])
         refreshed = get_review_queue("batch.json", self.root, self.decisions)
         self.assertEqual(next(row for row in refreshed["assets"] if row["asset_key"] == key)["decision"], "approve")
+
+    def test_review_evidence_returns_hash_bound_approval(self):
+        queue = get_review_queue("batch.json", self.root, self.decisions)
+        row = next(row for row in queue["assets"] if row["intake_status"] == "READY_FOR_REVIEW")
+        key = row["asset_key"]
+        record_review_decision("batch.json", key, "approve", self.root, self.decisions,
+                               reason="Approved for separate import review", reviewer="human-reviewer")
+
+        evidence = get_review_evidence("batch.json", key, self.root, self.decisions)
+
+        self.assertEqual(evidence["asset_key"], key)
+        self.assertEqual(evidence["manifest_sha256"], queue["manifest_sha256"])
+        self.assertEqual(evidence["review_event"]["decision"], "approve")
+        self.assertEqual(evidence["review_event"]["reviewer"], "human-reviewer")
+        self.assertEqual(len(evidence["review_event_sha256"]), 64)
+
+    def test_review_evidence_rejects_rejected_or_stale_decisions(self):
+        queue = get_review_queue("batch.json", self.root, self.decisions)
+        row = next(row for row in queue["assets"] if row["intake_status"] == "READY_FOR_REVIEW")
+        key = row["asset_key"]
+        record_review_decision("batch.json", key, "approve", self.root, self.decisions)
+        record_review_decision("batch.json", key, "reject", self.root, self.decisions)
+        with self.assertRaises(IntakeWorkflowError):
+            get_review_evidence("batch.json", key, self.root, self.decisions)
 
     def test_rejects_invalid_decision_and_foreign_asset_key(self):
         with self.assertRaises(IntakeWorkflowError):

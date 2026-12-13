@@ -220,5 +220,79 @@ class TestBatchStudioFactorySafety(unittest.TestCase):
         )
 
 
+    def test_preview_symlink_to_outside_thumbnail_root_is_rejected(self) -> None:
+        outside = self.root / "outside.png"
+        outside.write_bytes(b"outside")
+        link = self.thumbs / "bw_asset-123_link.png"
+        try:
+            link.symlink_to(outside)
+        except OSError as exc:
+            self.skipTest(f"Symlink creation unavailable on this Windows host: {exc}")
+        result = factory._commit_prepared_preview_without_vision(
+            {"asset_id": "asset-123"},
+            {"preview_png": str(link)},
+            {"paths": {"assets_root": str(self.root)}},
+            has_rig=False,
+            needs_ai_paint=False,
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "INVALID_OR_MISSING_FRESH_PREVIEW")
+        self.assertEqual(self._read_row()[0], "_Thumbnails/old.png")
+        self.assertTrue(outside.is_file())
+
+    def test_malformed_existing_paint_queue_is_preserved(self) -> None:
+        queue_path = Path(self.tmp.name) / "logs" / "needs_hunyuan_paint_queue.json"
+        queue_path.parent.mkdir(parents=True, exist_ok=True)
+        queue_path.write_text('{"items": {"not": "a list"}}', encoding="utf-8")
+        before = queue_path.read_bytes()
+        with (
+            mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),
+            mock.patch.object(factory, "_load_corrupt_audit", return_value={"items": {}}),
+            mock.patch.object(factory, "PROJECT_ROOT", Path(self.tmp.name)),
+            mock.patch.object(factory, "_query_assets", return_value=[]),
+        ):
+            summary = factory.run_mode_repair_all(1)
+        self.assertTrue(summary["paint_queue_write_error"])
+        self.assertEqual(queue_path.read_bytes(), before)
+
+    def test_atomic_queue_replace_failure_preserves_original_and_removes_temp(self) -> None:
+        queue_path = Path(self.tmp.name) / "logs" / "needs_hunyuan_paint_queue.json"
+        queue_path.parent.mkdir(parents=True, exist_ok=True)
+        queue_path.write_text('{"items": [{"asset_id": "pending-1"}]}', encoding="utf-8")
+        before = queue_path.read_bytes()
+        tmp_path = queue_path.with_suffix(queue_path.suffix + ".tmp")
+        with (
+            mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),
+            mock.patch.object(factory, "_load_corrupt_audit", return_value={"items": {}}),
+            mock.patch.object(factory, "PROJECT_ROOT", Path(self.tmp.name)),
+            mock.patch.object(factory, "_query_assets", return_value=[]),
+            mock.patch.object(Path, "replace", autospec=True, side_effect=OSError("simulated atomic replace failure")),
+        ):
+            summary = factory.run_mode_repair_all(1)
+        self.assertTrue(summary["paint_queue_write_error"])
+        self.assertEqual(queue_path.read_bytes(), before)
+        self.assertFalse(tmp_path.exists())
+
+    def test_triage_low_propagates_worker_failures_to_batch_success_gate(self) -> None:
+        low_rows = [{"asset_id": "low-1", "name": "Low", "track": "3D_ASSET", "locked": 0, "relink_status": "READY"}]
+        with (
+            mock.patch.object(factory, "_load_config", return_value={"team_3d_settings": {}, "paths": {"assets_root": str(self.root)}}),
+            mock.patch.object(factory, "_load_corrupt_audit", return_value={"items": {}}),
+            mock.patch.object(factory, "_query_assets", side_effect=[low_rows, []]),
+            mock.patch.object(factory, "_run_batch_loop", return_value={
+                "processed": 1, "passed": 0, "rejected": 0, "corrupt": 0, "failed": 1
+            }),
+            mock.patch.object(factory, "TRIAGE_REPORT_PATH", Path(self.tmp.name) / "triage.json"),
+        ):
+            result = factory.run_mode_triage_low(5, upgrade_3d=True)
+        self.assertEqual(result["upgrade_pass"]["failed"], 1)
+        self.assertFalse(factory._batch_result_is_success(result))
+
+    def test_batch_result_rejects_nested_triage_failure(self) -> None:
+        self.assertFalse(factory._batch_result_is_success({
+            "mode": "triage-low",
+            "upgrade_pass": {"attempted": 3, "passed": 2, "failed": 1},
+        }))
+
 if __name__ == "__main__":
     unittest.main()

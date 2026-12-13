@@ -1,9 +1,92 @@
-# Changelog (`G:\Games-dev`)
+# Changelog
+
+## 2026-12-13 — Preview Review + LOD Approval Fixes (Live Verified)
+
+### Fixed: Preview Review Queue (Gallery 8765)
+- **Problem:** `select_best_preview` اقترح بدائل خاطئة/فارغة دائماً.
+- **Fix:** 
+  - `studio_image_agent.py` — استبعاد الصورة الحالية؛ حقل `recommendation_status` (`HAS_CANDIDATE` / `NO_CANDIDATE_FOUND` / `MULTIPLE_GROUPS`).
+  - `layer3_build_studio_gallery.py` — زر "اعتماد" يُعرض فقط عند `HAS_CANDIDATE`.
+- **Verification:** Gallery rebuilt (`--force`), server restarted, API returns accurate statuses live.
+
+### Fixed: LOD Approval UI (Control Center 8787)
+- **Problem:** زر الاعتماد لم يكن موجوداً في الواجهة الدائمة.
+- **Fix:**
+  - `studio_job_runner.py` — `list_recent_jobs` يدمج وظائف القرص (تبقى بعد إعادة التشغيل).
+  - `studio_dashboard_ui.py` — قسم دائم "الوظائف المنتهية بانتظار اعتمادك" مع زر اعتماد لكل وظيفة.
+- **Verification:** `/api/jobs/recent` يعيد 15 وظيفة بما فيها `opt_c1ea3bbf` awaiting_approval.
+
+### Fixed: Blender Path Resolution
+- `game_asset_prep_worker.py:35-46` — `_resolve_blender_exe()` يبحث WindowsApps MSIX كبديل.
+
+### Scale Calibration (User Provided)
+- Source OBJ bounds `[43.6045, 24.0742, 72.5010]` ≈ user dimensions `[43.6, 24.1, 72.5]` → factor **1.0**.
+
+### AssetFurnace + ComfyUI Weights
+- Pixal3D 14GB present, FLUX/Qwen/SkinTokens in HF cache, ComfyUI 1136 nodes — no re-download needed.
+
+### Verification
+- Full suite: 429/429 passed, exit 0.
+- py_compile: all modified files OK.
+- Services restarted: Gallery 8765, Control Center 8787.
+
+## 2026-12-12 — Gates 1–7 Completion (A+B+C+D Documentation Update)
+
+### Completed Gates
+- **Gate 1:** Supervisor no-LLM cycle verified (exit 0).
+- **Gate 2:** Monitored single LLM turn (ministral-8b-16k, VRAM peaked ~7.6 GB/8 GB, unloaded after turn). Status=OK.
+- **Gate 3:** Hunyuan3D-2.1 first low-VRAM PBR inference on magnum_44.obj. Output: magnum_44_hy3d_first_lowvram.glb (1,131,920 bytes, glTF v2). License hash-bound receipt present.
+- **Gate 4:** Asset Intake contract design (dry-run only, no writes). 115 tests passed.
+- **Gate B:** LOD staging contract verified. Unity LOD bundle tests 6/6 passed. Production bundle opt_ca67ea1d (textured, 6 textures/LOD) awaiting approval. Scale calibration unresolved.
+- **Gate E:** Gallery visual review queue functional. 14/14 preview tests passed. Human visual pass pending.
+- **Gate F:** AssetFurnace observer (4 GET-only tools) validated against live studio. 6/6 tests passed.
+- **Gate G:** Documentation consolidation + commit + push to origin/main.
+
+### Verification
+- Full suite: 429/429 passed, exit 0.
+- py_compile: passed.
+- git diff --check: passed (line-ending warnings only).
+
+### Remaining Human-Gated Items
+1. Scale calibration (LODGroup size 72.51 Unity units).
+2. Metadata regeneration (opt_ca67ea1d metadata JSON truncated).
+3. Production asset approval (opt_ca67ea1d awaiting_approval).
+4. Human visual pass (11 preview review records).
+5. AssetFurnace backend download (Pixal3D, 8.6 GB).
+6. Batch Hunyuan3D paint (389 untextured models).
+
+### Files Modified
+- docs/memory/MAIN_AGENT_LOG.md (Semantic/Episodic/Procedural memory updated)
+- CHANGELOG.md (this entry)
+- SYSTEM_TOOLS_INDEX.md (updated)
+- docs/ROADMAP_AND_TEMPLATES.md (gate statuses updated) (`G:\Games-dev`)
 
 السجل الزمني الموحد للإصدارات، الترحيلات، الأرشفة، وتحديثات البنية في مشروع `Games-dev`.
 
 ---
 
+
+## 2026-12-12 - Approved LOD bundle handoff, Unity LODGroup importer, and Hunyuan license acceptance
+
+### Changed
+- Integrated a hash-bound Tencent Hunyuan3D-2.1 license/Notice acceptance receipt. The deprecated CLI flag can no longer bypass the receipt; the first low-VRAM PBR inference remains separately gated and was not run.
+- Added safe discovery and copying of the newest explicitly approved mesh-optimize LOD bundle into UnityAssetLab StudioImport. The handoff validates job approval, path containment, metadata references, and file conflicts; it never overwrites a different existing import file.
+- Updated StudioAutoPrefabImporter to consume prep GLB + LOD metadata + sibling LOD GLBs, build a real LODGroup and convex UCX colliders, and preserve unmarked or differently sourced prefabs.
+- Archived and removed the obsolete prototype builder from the Sandbox validation project's active Assets/Editor folder after preserving a backup.
+
+### Verification
+- Approved Unity LOD bundle helper: 6 passed.
+- Asset-intake/control-center/orchestrator/studio integration group plus LOD bundle tests: 155 passed, 2 skipped.
+- Batch Studio Factory safety + launcher process-identity tests: 21 passed.
+- Phase 8 mesh-prep + Phase 9 resource-orchestrator tests: 33 passed; the Blender 5.3 test_06 fixture also passed independently.
+- Hunyuan bridge + studio end-to-end tests: 12 passed.
+- Unity importer fixture: 1 LODGroup, 3 LOD levels, 2 renderers per level, 2 convex UCX colliders; fresh Play Mode report confirms automatic LOD selection at all three levels and visually distinct LOD images.
+- No production source asset was processed, no production Unity prefab was overwritten, no knowledge.db mutation or PBR inference was performed, and no commit/push was made.
+
+### Remaining boundary
+- The Unity LOD runtime fixture is synthetic (icosphere Chassis and cylinder Wheel_FL); production-asset silhouette/material/scale acceptance remains open.
+- The Gallery export route is covered by helper tests, but no real approved production job has yet been exported into UnityAssetLab.
+- Hunyuan license acceptance is recorded for local project scope; external distribution conditions still apply, and the first RTX 5060 8 GB inference requires separate explicit approval.
 
 ## 2026-12-08 - LOD/UCX fixture verification
 

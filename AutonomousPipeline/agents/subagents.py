@@ -17,6 +17,12 @@ from tools.pbr_tools import (
     record_subagent_memory,
 )
 from tools.external_asset_catalog import search_external_asset_catalog
+from tools.assetfurnace_tools import (
+    assetfurnace_list_assets,
+    assetfurnace_list_engines,
+    assetfurnace_list_versions,
+    assetfurnace_status,
+)
 from tools.studio_tools import (
     get_studio_health,
     run_legacy_pipeline_step,
@@ -45,6 +51,12 @@ TOOL_REGISTRY = {
     "unreal_engine_integrator": [get_studio_health, update_work_log],
     "asset_qa_auditor": [get_studio_health, update_work_log],
     "docs_maintainer": [update_work_log],
+    "assetfurnace_observer": [
+        assetfurnace_status,
+        assetfurnace_list_engines,
+        assetfurnace_list_assets,
+        assetfurnace_list_versions,
+    ],
 }
 
 TOOL_REGISTRY_3D = {
@@ -77,6 +89,10 @@ def build_subagents(config: dict[str, Any]) -> list[types.SubagentConfig]:
                 description=item["description"],
                 system_instructions=full_instr,
                 model=selected_model,
+                capabilities=types.SubagentCapabilities(
+                    # Subagents use only their explicitly registered custom tools.
+                    enabled_tools=[types.BuiltinTools.FINISH],
+                ),
                 tools=TOOL_REGISTRY.get(name, [get_studio_health]),
                 skills_config=skills_cfg,
             )
@@ -106,6 +122,9 @@ def build_3d_team_subagents(config: dict[str, Any]) -> list[types.SubagentConfig
                 description=item["description"],
                 system_instructions=full_instr,
                 model=routing["station_models"][name],
+                capabilities=types.SubagentCapabilities(
+                    enabled_tools=[types.BuiltinTools.FINISH],
+                ),
                 tools=TOOL_REGISTRY_3D.get(name, [record_subagent_memory]),
                 skills_config=skills_cfg,
             )

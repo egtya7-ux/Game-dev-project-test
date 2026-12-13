@@ -25,16 +25,12 @@ AUTOREMESHER_DIR = Path(r"G:\Games-dev\Tools\AutoRemesher")
 MATERIAL_MAKER_DIR = Path(r"G:\Games-dev\Tools\material-maker")
 def _resolve_blender_53() -> Path:
     """Resolve an installed Blender 5.3 AppX build without pinning its patch version."""
+    portable = Path(r"G:\Games-dev\Tools\Blender\5.3.0\blender-5.3.0-windows-x64\blender.exe")
+    if portable.is_file():
+        return portable
     app_root = Path(r"C:\Program Files\WindowsApps")
-    candidates = sorted(
-        app_root.glob("BlenderFoundation.Blender_5.3.*_x64__*\\Blender\\blender.exe"),
-        key=lambda item: item.parts[-4] if len(item.parts) >= 4 else item.as_posix(),
-        reverse=True,
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return app_root / r"BlenderFoundation.Blender_5.3.0.0_x64__ppwjx1n5r4v9t\Blender\blender.exe"
+    candidates = sorted(app_root.glob("BlenderFoundation.Blender_5.3.*_x64__*\\Blender\\blender.exe"), reverse=True)
+    return next((candidate for candidate in candidates if candidate.is_file()), portable)
 
 
 BLENDER_EXE = _resolve_blender_53()

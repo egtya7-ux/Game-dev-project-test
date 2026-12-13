@@ -123,11 +123,22 @@ def write_status_and_audit(cfg: dict[str, Any], cycle_result: dict[str, Any]) ->
     audit_path.parent.mkdir(parents=True, exist_ok=True)
 
     with open(audit_path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(cycle_result, ensure_ascii=False) + "\n")
+        f.write(json.dumps(cycle_result, ensure_ascii=False, default=str) + "\n")
 
     status_path.write_text(
-        json.dumps(cycle_result, indent=2, ensure_ascii=False), encoding="utf-8"
+        json.dumps(cycle_result, indent=2, ensure_ascii=False, default=str),
+        encoding="utf-8",
     )
+
+
+def _json_for_prompt(payload: Any) -> str:
+    """Serialize tool snapshots containing pathlib values into model-safe JSON."""
+    return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+async def _chat_response_summary(chat_resp: Any) -> str:
+    """Drain the SDK's async text accessor and cap the stored summary."""
+    return (await chat_resp.text())[:1000]
 
 
 def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
@@ -161,11 +172,15 @@ def build_supervisor_agent(cfg: dict[str, Any]) -> Agent:
         base_url=routing["base_url"],
         system_instructions=system_instructions,
         capabilities=types.CapabilitiesConfig(
-            file_reads=True,
-            file_writes=False,
-            command_execution=False,
-            subagents=True,
-            mcp=False,
+            enable_subagents=True,
+            # Explicit allowlist: the previous legacy keyword arguments were
+            # ignored by this SDK version, leaving powerful default tools active.
+            # Supervisor needs delegation and turn completion only; project
+            # access is through the audited custom tools registered below.
+            enabled_tools=[
+                types.BuiltinTools.INVOKE_SUBAGENT,
+                types.BuiltinTools.FINISH,
+            ],
         ),
         tools=[
             get_studio_health,
@@ -246,8 +261,8 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
                     else "Inbox automation is DISABLED. Do not call fast_pipeline.py, master_pipeline.py, or any inbox-mutating workflow. Report detected items and wait for human approval. "
                 )
                 prompt = (
-                    f"Studio health snapshot: {json.dumps(health, ensure_ascii=False)}. "
-                    f"Inbox snapshot: {json.dumps(inbox, ensure_ascii=False)}. "
+                    f"Studio health snapshot: {_json_for_prompt(health)}. "
+                    f"Inbox snapshot: {_json_for_prompt(inbox)}. "
                     f"{inbox_directive}"
                     "Summarize status concisely."
                 )
@@ -256,7 +271,7 @@ async def run_supervisor_cycle(cfg: dict[str, Any], logger: logging.Logger, use_
                     chat_resp.resolve(),
                     timeout=cfg["models"].get("timeout_seconds", 120),
                 )
-                result["agent_summary"] = (getattr(chat_resp, "text", None) or str(chat_resp))[:1000]
+                result["agent_summary"] = await _chat_response_summary(chat_resp)
         except Exception as exc:
             logger.warning("Supervisor LLM turn skipped/fallback (%s); deterministic checks completed.", exc)
             result["agent_summary"] = f"LLM_FALLBACK: {exc}"

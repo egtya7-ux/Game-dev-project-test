@@ -234,81 +234,32 @@ def ensure_txtai_search_service() -> dict[str, object]:
 
 
 def start_comfyui_managed() -> dict[str, Any]:
-    """Start ComfyUI 8188 (--lowvram) safely without duplicating running instances or clashing with Unity 7800."""
-    if _port_open(8188):
-        return {"ok": True, "started": False, "already_running": True, "message": "ComfyUI يعمل بالفعل على المنفذ 8188."}
-    if _port_open(7800):
-        return {
-            "ok": False,
-            "started": False,
-            "state": "waiting_for_user_approval",
-            "message": "محرر Unity مفتوح حالياً. يرجى إغلاق Unity أولاً للحفاظ على ذاكرة كرت الشاشة قبل تشغيل ComfyUI.",
-        }
-    if not COMFY_PY.is_file():
-        return {"ok": False, "started": False, "message": f"لم يتم العثور على بيئة ComfyUI في {COMFY_PY}"}
-    pid = _spawn_silent(
-        [str(COMFY_PY), "main.py", "--lowvram", "--listen", "127.0.0.1", "--port", "8188"],
-        COMFY_ROOT,
-        log_path=COMFY_LOG,
-    )
-    _record_owned_pid("comfyui_api", pid)
-    _log(f"Started ComfyUI (8188 --lowvram) PID={pid}")
-    return {"ok": True, "started": True, "pid": pid, "message": "بدأ تشغيل ComfyUI في الخلفية؛ قد يستغرق التحميل 10-20 ثانية."}
+    """Start ComfyUI through the detached, PID-owning cu130 service manager."""
+    from tools.comfyui_service import start
+    result = start(timeout_sec=300)
+    if not result.get("ok"):
+        return {"ok": False, "started": False, "message": result.get("error", "ComfyUI failed to start"), "detail": result}
+    already = bool(result.get("already_running"))
+    return {"ok": True, "started": not already, "already_running": already,
+            "pid": result.get("pid"), "health": result.get("health"),
+            "message": "ComfyUI is already ready." if already else "ComfyUI started and passed API readiness on cu130."}
 
 
 def stop_comfyui_managed() -> dict[str, Any]:
-    """Stop ComfyUI ONLY if its PID is owned by this studio launcher (never kills external user processes)."""
-    pids = _load_owned_pids()
-    pid = pids.get("comfyui_api")
-    if not _port_open(8188):
-        pids.pop("comfyui_api", None)
-        _save_owned_pids(pids)
-        _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
-        return {"ok": True, "stopped": False, "message": "ComfyUI متوقف بالفعل."}
-    if not pid or not _pid_alive(pid) or not _owned_process_is_current("comfyui_api", pid):
-        return {
-            "ok": False,
-            "stopped": False,
-            "owned": False,
-            "message": "تعذّر إثبات هوية عملية ComfyUI المسجلة؛ لن يتم إيقافها حفاظاً على عمليات المستخدم.",
-        }
-    try:
-        req = urllib.request.Request(
-            "http://127.0.0.1:8188/free",
-            data=json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        urllib.request.urlopen(req, timeout=4).read()
-    except Exception:
-        pass
-    if not _owned_process_is_current("comfyui_api", pid):
-        return {"ok": False, "stopped": False, "owned": False,
-                "message": "تغيّرت هوية عملية ComfyUI قبل الإيقاف؛ تم الإلغاء."}
-    try:
-        proc = subprocess.run(
-            ["taskkill", "/PID", str(pid), "/F"],
-            capture_output=True,
-            timeout=8,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-        )
-    except Exception as exc:
-        return {"ok": False, "stopped": False, "owned": True, "pid": pid, "message": str(exc)}
-    if proc.returncode != 0:
-        return {"ok": False, "stopped": False, "owned": True, "pid": pid,
-                "message": (proc.stderr or proc.stdout).strip() or "فشل Windows في إيقاف ComfyUI."}
-    pids.pop("comfyui_api", None)
-    _save_owned_pids(pids)
-    _PROCESS_OWNERSHIP.remove_process("launcher", "comfyui_api", expected_pid=pid)
-    _log(f"Stopped studio-owned ComfyUI PID={pid}")
-    return {"ok": True, "stopped": True, "pid": pid, "message": "تم إيقاف ComfyUI وتفريغ الذاكرة بأمان."}
+    """Stop only the service-manager-owned ComfyUI process, refusing non-empty queues."""
+    from tools.comfyui_service import stop
+    result = stop()
+    if result.get("ok"):
+        return {"ok": True, "stopped": not result.get("already_stopped", False),
+                "pid": result.get("stopped_pid"), "message": "ComfyUI stopped safely."}
+    return {"ok": False, "stopped": False, "message": result.get("error", "ComfyUI stop refused"), "detail": result}
 
 
 LOCALAI_EXE = Path(r"G:\Games-dev\Tools\LocalAI\local-ai.exe")
 LOCALAI_MODELS = Path(r"G:\Games-dev\Tools\LocalAI\models")
 LOCALAI_LOG = PROJECT_ROOT / "logs" / "localai_launcher.log"
 OLLAMA_EXE = Path(r"C:\Users\mrfad\AppData\Local\Programs\Ollama\ollama.exe")
-BLENDER_EXE = Path(r"C:\Program Files\WindowsApps\BlenderFoundation.Blender_5.3.0.0_x64__ppwjx1n5r4v9t\Blender\blender.exe")
+BLENDER_EXE = Path(r"G:\Games-dev\Tools\Blender\5.3.0\blender-5.3.0-windows-x64\blender.exe")
 UNITY_EXE = Path(r"C:\Program Files\Unity\Hub\Editor\6000.6.10f1\Editor\Unity.exe")
 UNITY_PROJECT = Path(r"G:\Games-dev\UnityAssetLab")
 
@@ -420,7 +371,10 @@ def start_service_by_id(service_id: str) -> dict[str, Any]:
             return {"ok": True, "already_running": True, "message": "Ollama يعمل بالفعل."}
         if not OLLAMA_EXE.is_file():
             return {"ok": False, "message": "ملف Ollama غير موجود."}
-        pid = _spawn_silent([str(OLLAMA_EXE), "serve"], OLLAMA_EXE.parent)
+        ollama_env = os.environ.copy()
+        ollama_env["OLLAMA_MODELS"] = r"G:\AI\Models\Ollama\models"
+        pid = _spawn_silent([str(OLLAMA_EXE), "serve"], OLLAMA_EXE.parent, env=ollama_env,
+                            log_path=PROJECT_ROOT / "logs" / "ollama_launcher.log")
         _record_owned_pid("ollama", pid)
         return {"ok": True, "started": True, "pid": pid, "message": "تم تشغيل خادم Ollama المحلي."}
     if service_id == "blender":
@@ -446,6 +400,17 @@ def stop_all_owned_services() -> dict[str, Any]:
     pids = _load_owned_pids()
     stopped: list[str] = []
     skipped: list[str] = []
+    # ComfyUI has its own detached-process ownership record and queue-aware stop gate.
+    try:
+        from tools.comfyui_service import _read_state as _comfy_state, status as _comfy_status, stop as _comfy_stop
+        if _comfy_state() and _comfy_status().get("managed_process_alive"):
+            _result = _comfy_stop()
+            if _result.get("ok"):
+                stopped.append(f"comfyui:{_result.get('stopped_pid', 'managed')}")
+            else:
+                skipped.append(f"comfyui:{_result.get('error', 'stop_refused')}")
+    except Exception as exc:  # noqa: BLE001
+        skipped.append(f"comfyui:manager_error:{type(exc).__name__}")
     for svc, pid in list(pids.items()):
         if not _pid_alive(pid):
             pids.pop(svc, None)

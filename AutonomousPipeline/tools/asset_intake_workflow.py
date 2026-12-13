@@ -173,6 +173,44 @@ def get_review_queue(manifest_path: str | Path, manifest_root: Path,
     }
 
 
+def get_review_evidence(manifest_path: str | Path, asset_key: str,
+                        manifest_root: Path, decisions_path: Path) -> dict[str, Any]:
+    """Return immutable evidence for the latest APPROVE decision on one READY_FOR_REVIEW row."""
+    path = _safe_manifest_path(manifest_path, manifest_root)
+    data = _load_manifest(path)
+    fingerprint = _manifest_fingerprint(path)
+    asset = next((item for item in data["assets"] if isinstance(item, dict)
+                  and _asset_key(item) == str(asset_key)), None)
+    if asset is None:
+        raise IntakeWorkflowError("Asset key does not belong to this manifest")
+    intake_status = str(asset.get("status") or "UNKNOWN")
+    if intake_status != "READY_FOR_REVIEW":
+        raise IntakeWorkflowError(f"Publish candidates require READY_FOR_REVIEW, got {intake_status}")
+
+    events = _read_events(Path(decisions_path))
+    event = _latest_decisions(events, fingerprint).get(str(asset_key))
+    if not event or event.get("decision") != "approve":
+        raise IntakeWorkflowError("Asset does not have a current APPROVE review decision")
+    if event.get("manifest_sha256") != fingerprint or event.get("sha256") != asset.get("sha256"):
+        raise IntakeWorkflowError("Review decision is not bound to the current manifest row")
+    if not str(event.get("reviewer") or "").strip() or not event.get("created_at"):
+        raise IntakeWorkflowError("Review decision is missing reviewer or timestamp")
+
+    event_bytes = json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    event_sha256 = hashlib.sha256(event_bytes).hexdigest()
+    return {
+        "manifest_path": str(path),
+        "manifest_name": path.name,
+        "manifest_sha256": fingerprint,
+        "source_root": str(data.get("source_root") or ""),
+        "asset_key": str(asset_key),
+        "asset": dict(asset),
+        "intake_status": intake_status,
+        "review_event": dict(event),
+        "review_event_sha256": event_sha256,
+    }
+
+
 def record_review_decision(manifest_path: str | Path, asset_key: str, decision: str,
                            manifest_root: Path, decisions_path: Path, *,
                            reason: str = "", reviewer: str = "local_operator") -> dict[str, Any]:

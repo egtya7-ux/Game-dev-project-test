@@ -102,19 +102,20 @@ SERVICES: dict[str, dict[str, Any]] = {
         "controllable": True,
     },
     "comfyui_hunyuan3d": {
-        "label": "ComfyUI + Hunyuan3D-2.1 / MVAdapter (8188)",
+        "label": "ComfyUI cu130 + Hunyuan3D 2.1 + GGUF + Manager (8188)",
         "match": "ComfyUI\\main.py",
         "cmd": [
-            r"G:\Games-dev\Tools\ComfyUI\.venv\Scripts\pythonw.exe",
+            r"G:\Games-dev\Tools\ComfyUI\.venv_cu130\Scripts\pythonw.exe",
             r"G:\Games-dev\Tools\ComfyUI\main.py",
             "--lowvram",
+            "--disable-auto-launch",
             "--listen",
             "127.0.0.1",
             "--port",
             "8188",
         ],
         "cwd": r"G:\Games-dev\Tools\ComfyUI",
-        "log": None,
+        "log": str(PROJECT_ROOT / "logs" / "comfyui_service" / "comfyui.log"),
         "port": 8188,
         "controllable": True,
     },
@@ -876,10 +877,7 @@ def get_full_status() -> dict[str, Any]:
     if (now - float(_SLOW_CACHE["ts"])) > 30.0 or _SLOW_CACHE["gate"] is None:
         _SLOW_CACHE["gate"] = audit_all_agents_and_quarantine(PROJECT_ROOT)
         _SLOW_CACHE["schedule"] = get_3d_schedule_status()
-        _SLOW_CACHE["pids"] = {
-            k: (_find_pids(svc["match"]) if svc["controllable"] else [])
-            for k, svc in SERVICES.items()
-        }
+        _SLOW_CACHE["pids"] = _find_service_pids_snapshot()
         _SLOW_CACHE["ts"] = now
 
     gate = _SLOW_CACHE["gate"]
@@ -924,6 +922,9 @@ def get_full_status() -> dict[str, Any]:
 
 
 def start_service(key: str) -> dict[str, Any]:
+    if key == "comfyui_hunyuan3d":
+        from start_all_services import start_comfyui_managed
+        return start_comfyui_managed()
     svc = SERVICES.get(key)
     if not svc or not svc["controllable"]:
         return {"ok": False, "error": "خدمة للمراقبة فقط"}
@@ -946,6 +947,9 @@ def start_service(key: str) -> dict[str, Any]:
 
 def stop_service(key: str) -> dict[str, Any]:
     """Stop only a process started by this Control Center and still matching its identity."""
+    if key == "comfyui_hunyuan3d":
+        from start_all_services import stop_comfyui_managed
+        return stop_comfyui_managed()
     svc = SERVICES.get(key)
     if not svc or not svc["controllable"]:
         return {"ok": False, "error": "خدمة للمراقبة فقط"}
@@ -2256,6 +2260,7 @@ class Handler(BaseHTTPRequestHandler):
                 mesh_name=str(body.get("mesh_name") or "model.glb"),
                 model_id=str(body.get("model_id") or "hy3d_fast"),
                 style_prompt=str(body.get("style_prompt") or ""),
+                confirm_low_vram=bool(body.get("confirm_low_vram", False)),
             ))
         elif path == "/api/jobs/mesh-optimize":
             from tools.studio_job_runner import start_mesh_optimize_job
@@ -2277,6 +2282,41 @@ class Handler(BaseHTTPRequestHandler):
                 roughness_b64=str(body.get("roughness_b64") or ""),
                 base_name=str(body.get("base_name") or "material"),
             ))
+        elif path == "/api/export-unity":
+            from tools.unity_lod_bundle import (
+                find_latest_approved_lod_bundle,
+                copy_approved_lod_bundle,
+            )
+            body = self._read_json_body()
+            asset_id = str(body.get("asset_id") or "").strip()
+            jobs_dir_raw = str(body.get("jobs_dir") or "").strip()
+            destination_raw = str(body.get("destination_dir") or "").strip()
+            if not asset_id:
+                self._send_json({"ok": False, "error": "asset_id is required"}, 400)
+                return
+            jobs_dir = Path(jobs_dir_raw).expanduser().resolve() if jobs_dir_raw else (PIPE_DIR / "studio_jobs")
+            if not jobs_dir.is_dir():
+                self._send_json({"ok": False, "error": "jobs_dir must be an existing directory"}, 400)
+                return
+            bundle = find_latest_approved_lod_bundle(jobs_dir, asset_id)
+            if bundle is None:
+                self._send_json({"ok": False, "error": "No explicitly approved LOD bundle found for asset"}, 404)
+                return
+            destination = Path(destination_raw).expanduser().resolve() if destination_raw else (Path("G:/Games-dev/UnityAssetLab/Assets/StudioImport") / asset_id)
+            try:
+                copied = copy_approved_lod_bundle(bundle, destination)
+            except (ValueError, FileExistsError, OSError) as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 409)
+                return
+            self._send_json({
+                "ok": True,
+                "asset_id": asset_id,
+                "job_id": bundle.get("job_id"),
+                "destination": str(destination),
+                "files": copied,
+                "count": len(copied),
+                "idempotent": copied == sorted(bundle.get("files", {}).keys(), key=str.casefold),
+            })
         elif path in ("/api/jobs/vision-qa", "/api/jobs/qa-audit-fix"):
             from tools.studio_job_runner import start_qa_audit_and_fix_job
             body = self._read_json_body()

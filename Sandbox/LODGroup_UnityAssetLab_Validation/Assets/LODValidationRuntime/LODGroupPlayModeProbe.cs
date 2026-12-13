@@ -20,6 +20,9 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
         public string evidence;
         public string previewPaths;
         public string nonBackgroundPixels;
+        public string uniqueColorCounts;
+        public bool distinctLodLevelsVerified;
+        public string distinctLodEvidence;
         public string errors;
         public float lodBias;
         public int qualityLevel;
@@ -32,7 +35,10 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
         var evidence = new List<string>();
         var previewPaths = new List<string>();
         var nonBackgroundPixels = new List<string>();
+        var uniqueColorCounts = new List<string>();
+        var distinctLodEvidence = new List<string>();
         var errors = new List<string>();
+        bool distinctLodLevelsVerified = true;
         RenderTexture renderTexture = null;
         Texture2D image = null;
         Material previewMaterial = null;
@@ -49,6 +55,14 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
             if (lods.Length != 3)
                 throw new InvalidOperationException("Runtime probe expected exactly three LOD levels.");
 
+            int ultraQualityIndex = Array.FindIndex(QualitySettings.names,
+                name => string.Equals(name, "Ultra", StringComparison.OrdinalIgnoreCase));
+            if (ultraQualityIndex < 0)
+                ultraQualityIndex = QualitySettings.names.Length - 1;
+            if (ultraQualityIndex >= 0)
+                QualitySettings.SetQualityLevel(ultraQualityIndex, true);
+            QualitySettings.lodBias = 2f;
+
             Shader shader = Shader.Find("Universal Render Pipeline/Lit") ??
                 Shader.Find("Standard") ?? Shader.Find("Diffuse");
             if (shader == null)
@@ -62,13 +76,11 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
 
             foreach (var renderer in target.GetComponentsInChildren<Renderer>(true))
             {
+                // Preserve imported materials and textures; use a neutral preview material only
+                // when a source renderer has no material slots at all.
                 var materials = renderer.sharedMaterials;
                 if (materials == null || materials.Length == 0)
-                    materials = new[] { previewMaterial };
-                else
-                    for (int index = 0; index < materials.Length; index++)
-                        materials[index] = previewMaterial;
-                renderer.sharedMaterials = materials;
+                    renderer.sharedMaterials = new[] { previewMaterial };
             }
 
             lightObject = new GameObject("LODPlayModeProbeLight");
@@ -83,7 +95,8 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
             probeCamera.fieldOfView = 42f;
             probeCamera.aspect = 1f;
             probeCamera.nearClipPlane = 0.01f;
-            probeCamera.farClipPlane = 1000f;
+            // Scale the far plane to the imported asset bounds; large source-unit assets may exceed 1 km.
+            probeCamera.farClipPlane = Mathf.Max(1000f, target.size * 40f);
             probeCamera.useOcclusionCulling = false;
             probeCamera.cullingMask = ~0;
 
@@ -128,9 +141,26 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
                 File.WriteAllBytes(forcedPath, image.EncodeToPNG());
 
                 int pixelDiff = CountDifferentPixels(automaticPixels, forcedPixels, 18);
-                int foreground = CountNonBackgroundPixels(automaticPixels, background);
+                int foreground = CountForegroundPixels(automaticPixels);
+                int uniqueColors = CountUniqueColors(automaticPixels, 64);
                 int allowedDiff = Math.Max(50, automaticPixels.Length / 1000);
-                bool pass = pixelDiff <= allowedDiff && foreground >= 50;
+                bool pass = pixelDiff <= allowedDiff && foreground >= 50 && uniqueColors >= 2;
+
+                if (expectedLod == 0)
+                {
+                    foreach (int otherLod in new[] { 1, 2 })
+                    {
+                        target.ForceLOD(otherLod);
+                        probeCamera.Render();
+                        Color32[] otherPixels = CapturePixels(renderTexture, image);
+                        int distinctDiff = CountDifferentPixels(forcedPixels, otherPixels, 18);
+                        bool distinctPass = distinctDiff > allowedDiff && CountUniqueColors(otherPixels, 64) >= 2;
+                        distinctLodLevelsVerified &= distinctPass;
+                        distinctLodEvidence.Add("LOD0_vs_LOD" + otherLod + "_pixelDiff=" + distinctDiff +
+                            " required>" + allowedDiff + " " + (distinctPass ? "PASS" : "FAIL"));
+                    }
+                    target.ForceLOD(expectedLod);
+                }
                 allPassed &= pass;
 
                 evidence.Add(
@@ -139,15 +169,22 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
                     " autoVsForcedPixelDiff=" + pixelDiff +
                     " allowed=" + allowedDiff +
                     " foreground=" + foreground +
+                    " uniqueColors=" + uniqueColors +
                     " " + (pass ? "PASS" : "FAIL"));
                 previewPaths.Add(autoPath);
                 previewPaths.Add(forcedPath);
                 nonBackgroundPixels.Add(foreground.ToString());
+                uniqueColorCounts.Add(uniqueColors.ToString());
                 if (!pass)
                     errors.Add("Automatic LOD selection mismatch at screen height " + targetHeights[expectedLod]);
             }
 
             target.ForceLOD(-1);
+            allPassed &= distinctLodLevelsVerified;
+            if (!distinctLodLevelsVerified)
+                errors.Add("LOD0/LOD1/LOD2 geometry was not visually distinguishable at a common camera pose.");
+            report.distinctLodLevelsVerified = distinctLodLevelsVerified;
+            report.distinctLodEvidence = string.Join(" | ", distinctLodEvidence);
             report.automaticLodSelectionVerified = allPassed;
             report.visualLodSwitchingVerified = allPassed;
             report.ok = allPassed;
@@ -180,6 +217,7 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
         report.evidence = string.Join(" | ", evidence);
         report.previewPaths = string.Join(",", previewPaths.Select(path => path.Replace('\\', '/')));
         report.nonBackgroundPixels = string.Join(",", nonBackgroundPixels);
+        report.uniqueColorCounts = string.Join(",", uniqueColorCounts);
         report.errors = string.Join(" | ", errors);
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath));
         File.WriteAllText(reportPath, JsonUtility.ToJson(report, true));
@@ -209,17 +247,29 @@ public sealed class LODGroupPlayModeProbe : MonoBehaviour
         return count + Math.Abs(a.Length - b.Length);
     }
 
-    private static int CountNonBackgroundPixels(Color32[] pixels, Color32 background)
+    private static int CountForegroundPixels(Color32[] pixels)
     {
-        int count = 0;
+        if (pixels == null || pixels.Length == 0)
+            return 0;
+        var frequencies = new Dictionary<int, int>();
         foreach (var pixel in pixels)
         {
-            int delta = Mathf.Abs(pixel.r - background.r) +
-                Mathf.Abs(pixel.g - background.g) +
-                Mathf.Abs(pixel.b - background.b);
-            if (delta > 18)
-                count++;
+            int key = (pixel.r << 16) | (pixel.g << 8) | pixel.b;
+            frequencies[key] = frequencies.TryGetValue(key, out int count) ? count + 1 : 1;
         }
-        return count;
+        int dominantBackgroundCount = frequencies.Values.Max();
+        return pixels.Length - dominantBackgroundCount;
+    }
+
+    private static int CountUniqueColors(Color32[] pixels, int stopAfter)
+    {
+        var colors = new HashSet<int>();
+        foreach (var pixel in pixels)
+        {
+            colors.Add((pixel.r << 16) | (pixel.g << 8) | pixel.b);
+            if (colors.Count >= stopAfter)
+                break;
+        }
+        return colors.Count;
     }
 }

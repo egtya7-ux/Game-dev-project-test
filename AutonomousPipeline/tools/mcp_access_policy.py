@@ -85,6 +85,7 @@ REQUIRED_MCP_AGENT_ROLES = (
     "pbr_material_artist",
     "lookdev_photographer",
     "visual_qa_judge",
+    "assetfurnace_observer",
 )
 
 

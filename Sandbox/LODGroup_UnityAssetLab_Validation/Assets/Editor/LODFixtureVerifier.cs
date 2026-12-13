@@ -24,43 +24,8 @@ public static class LODFixtureVerifier
 {
     public static void VerifyCurrentImporterReproduction()
     {
-        const string fixtureFolder = "Assets/StudioImport/FixtureCar";
-        const string prefabFolder = "Assets/StudioPrefabs";
-        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-        StudioAutoPrefabImporter.RebuildAllStudioPrefabs();
-
-        var glbPaths = Directory.GetFiles(fixtureFolder, "*.glb").OrderBy(x => x).ToArray();
-        var imported = glbPaths.Select(path => AssetDatabase.LoadAssetAtPath<GameObject>(path.Replace('\\', '/'))).ToArray();
-        var prefabGuids = AssetDatabase.FindAssets("t:Prefab", new[] { prefabFolder });
-        var prefabPaths = prefabGuids.Select(AssetDatabase.GUIDToAssetPath).ToArray();
-        var prefabs = prefabPaths.Select(path => AssetDatabase.LoadAssetAtPath<GameObject>(path)).Where(x => x != null).ToArray();
-        int lodGroupCount = prefabs.Sum(prefab => prefab.GetComponentsInChildren<LODGroup>(true).Length);
-        int importedRendererCount = imported.Where(x => x != null).Sum(x => x.GetComponentsInChildren<Renderer>(true).Length);
-        int prefabRendererCount = prefabs.Sum(x => x.GetComponentsInChildren<Renderer>(true).Length);
-        int prefabMeshColliderCount = prefabs.Sum(x => x.GetComponentsInChildren<MeshCollider>(true).Length);
-        string metadataPath = Path.Combine(fixtureFolder, "fixture_car_lod_metadata.json");
-        bool metadataPresent = File.Exists(metadataPath);
-        bool everyGlbImported = imported.Length >= 4 && imported.All(x => x != null);
-        bool currentGapReproduced = everyGlbImported && importedRendererCount > 0 && metadataPresent && lodGroupCount == 0;
-
-        string report = JsonUtility.ToJson(new Report
-        {
-            glbCount = glbPaths.Length,
-            importedGlbCount = imported.Count(x => x != null),
-            prefabCount = prefabs.Length,
-            lodGroupCount = lodGroupCount,
-            importedRendererCount = importedRendererCount,
-            prefabRendererCount = prefabRendererCount,
-            prefabMeshColliderCount = prefabMeshColliderCount,
-            metadataPresent = metadataPresent,
-            currentGapReproduced = currentGapReproduced,
-            prefabPaths = string.Join(";", prefabPaths)
-        }, true);
-        Directory.CreateDirectory("Logs");
-        File.WriteAllText("Logs/lod_import_verification.json", report);
-        Debug.Log("LOD_IMPORT_VERIFICATION " + report);
-        if (!currentGapReproduced)
-            throw new Exception("Could not reproduce the current Unity LOD metadata/LODGroup integration gap.");
+        // Backward-compatible command name; the old gap-reproduction assertion is retired.
+        VerifyLODGroupImporter();
     }
 
     private const string RuntimeSelectionSessionKey = "GamesDevStudio.LOD.RuntimeSelectionReportPath";
@@ -93,12 +58,12 @@ public static class LODFixtureVerifier
 
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/StudioPrefabs/FixtureCar_LODGroup.prefab");
         if (prefab == null)
-            throw new Exception("LODGroup prototype prefab is missing. Run VerifyLODGroupPrototype first.");
+            throw new Exception("Importer-built LODGroup prefab is missing. Run VerifyLODGroupImporter first.");
 
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         var instance = PrefabUtility.InstantiatePrefab(prefab) as GameObject;
         if (instance == null)
-            throw new Exception("Could not instantiate the LODGroup prototype into a runtime test scene.");
+            throw new Exception("Could not instantiate the importer-built LODGroup into a runtime test scene.");
 
         var cameraObject = new GameObject("LODPlayModeProbeCamera");
         var camera = cameraObject.AddComponent<Camera>();
@@ -111,9 +76,10 @@ public static class LODFixtureVerifier
         probe.previewDirectory = previewDirectory;
 
         if (probe.target == null)
-            throw new Exception("Instantiated prototype does not contain an LODGroup.");
+            throw new Exception("Instantiated importer prefab does not contain an LODGroup.");
 
         runtimeSelectionDeadline = EditorApplication.timeSinceStartup + 90.0;
+        SessionState.SetString(RuntimeSelectionSessionKey, runtimeSelectionReportPath);
         EditorApplication.update -= PollForRuntimeSelectionReport;
         EditorApplication.update += PollForRuntimeSelectionReport;
         EditorApplication.isPlaying = true;
@@ -127,7 +93,7 @@ public static class LODFixtureVerifier
             EditorApplication.update -= PollForRuntimeSelectionReport;
             SessionState.EraseString(RuntimeSelectionSessionKey);
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            string prototypeReportPath = Path.Combine(projectRoot, "Logs", "lod_group_prototype_verification.json");
+            string prototypeReportPath = Path.Combine(projectRoot, "Logs", "lod_group_importer_verification.json");
             var runtime = JsonUtility.FromJson<RuntimeSelectionReport>(
                 File.ReadAllText(runtimeSelectionReportPath));
             if (runtime == null)
@@ -146,7 +112,7 @@ public static class LODFixtureVerifier
             prototype.qualityLevel = runtime.qualityLevel;
             prototype.qualityName = runtime.qualityName;
             prototype.lodBias = runtime.lodBias;
-            prototype.currentGapResolvedInPrototype = prototype.lodGroupCount == 1 &&
+            prototype.currentGapResolvedInImporter = prototype.lodGroupCount == 1 &&
                 prototype.lodLevelCount == 3 &&
                 prototype.lodRendererSetsValid &&
                 prototype.transitionThresholdsValid &&
@@ -173,12 +139,13 @@ public static class LODFixtureVerifier
         }
     }
 
-    public static void VerifyLODGroupPrototype()
+    public static void VerifyLODGroupImporter()
     {
-        string prefabPath = StudioLODGroupPrototype.BuildFixturePrefab();
+        StudioAutoPrefabImporter.RebuildAllStudioPrefabs();
+        const string prefabPath = "Assets/StudioPrefabs/FixtureCar_LODGroup.prefab";
         var prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
         if (prefabAsset == null)
-            throw new Exception("Prototype prefab was not loadable after save: " + prefabPath);
+            throw new Exception("Importer-built prefab was not loadable after save: " + prefabPath);
 
         var metadataAsset = AssetDatabase.LoadAssetAtPath<TextAsset>(
             "Assets/StudioImport/FixtureCar/fixture_car_lod_metadata.json");
@@ -188,7 +155,7 @@ public static class LODFixtureVerifier
 
         var instance = PrefabUtility.InstantiatePrefab(prefabAsset) as GameObject;
         if (instance == null)
-            throw new Exception("Prototype prefab could not be instantiated for world-space validation.");
+            throw new Exception("Importer-built prefab could not be instantiated for world-space validation.");
         try
         {
             Physics.SyncTransforms();
@@ -329,15 +296,15 @@ public static class LODFixtureVerifier
             visualPreviewPaths = string.Join(",", visualEvidence.previewPaths),
             visualPreviewNonBackgroundPixels = string.Join(",", visualEvidence.previewNonBackgroundPixels),
             visualCaptureErrors = string.Join(" | ", visualEvidence.errors),
-            currentGapResolvedInPrototype = structuralOk && visualEvidence.previewsRendered &&
+            currentGapResolvedInImporter = structuralOk && visualEvidence.previewsRendered &&
                 visualEvidence.automaticLodSelectionVerified
         };
 
         Directory.CreateDirectory("Logs");
-        File.WriteAllText("Logs/lod_group_prototype_verification.json", JsonUtility.ToJson(report, true));
-        Debug.Log("LOD_GROUP_PROTOTYPE_VERIFICATION " + JsonUtility.ToJson(report, true));
+        File.WriteAllText("Logs/lod_group_importer_verification.json", JsonUtility.ToJson(report, true));
+        Debug.Log("LOD_GROUP_IMPORTER_VERIFICATION " + JsonUtility.ToJson(report, true));
         if (!structuralOk)
-            throw new Exception("LODGroup/UCX prototype failed one or more structural assertions.");
+            throw new Exception("LODGroup/UCX importer output failed one or more structural assertions.");
         }
         finally
         {
@@ -660,6 +627,6 @@ public static class LODFixtureVerifier
         public float lodBias;
         public int qualityLevel;
         public string qualityName;
-        public bool currentGapResolvedInPrototype;
+        public bool currentGapResolvedInImporter;
     }
 }

@@ -32,10 +32,18 @@ if str(_PIPELINE_ROOT) not in sys.path:
 
 from tools.gpu_guard import gpu_job  # noqa: E402
 
-DEFAULT_BLENDER_EXE = (
-    r"C:\Program Files\WindowsApps"
-    r"\BlenderFoundation.Blender_5.3.0.0_x64__ppwjx1n5r4v9t\Blender\blender.exe"
-)
+def _resolve_blender_exe() -> str:
+    portable = Path(r"G:\Games-dev\Tools\Blender\5.3.0\blender-5.3.0-windows-x64\blender.exe")
+    if portable.is_file():
+        return str(portable)
+    app_root = Path(r"C:\Program Files\WindowsApps")
+    candidates = sorted(app_root.glob("BlenderFoundation.Blender_5.3.*_x64__*\\Blender\\blender.exe"), reverse=True)
+    for c in candidates:
+        if c.is_file():
+            return str(c)
+    return str(portable)
+
+DEFAULT_BLENDER_EXE = _resolve_blender_exe()
 
 SUPPORTED_OPERATIONS = [
     "lod0_lod1_lod2_generation_static_meshes",
@@ -255,10 +263,14 @@ def _convex_hull_from_points(points, mesh_name):
         bm.free()
         return None
     hull = bmesh.ops.convex_hull(bm, input=list(bm.verts))
-    discard = [
-        g for g in (hull.get("geom_interior", []) + hull.get("geom_unused", []))
-        if isinstance(g, bmesh.types.BMVert)
-    ]
+    # Blender may report the same BMVert in both geom_interior and geom_unused.
+    # bmesh.ops.delete rejects duplicate element references, so deduplicate by
+    # Python object identity before passing the geometry collection to BMesh.
+    discard_by_identity = {}
+    for geom in (hull.get("geom_interior", []) + hull.get("geom_unused", [])):
+        if isinstance(geom, bmesh.types.BMVert):
+            discard_by_identity[id(geom)] = geom
+    discard = list(discard_by_identity.values())
     if discard:
         bmesh.ops.delete(bm, geom=discard, context="VERTS")
     if len(bm.faces) < 4:
@@ -268,6 +280,18 @@ def _convex_hull_from_points(points, mesh_name):
     bm.to_mesh(mesh)
     bm.free()
     return mesh
+
+def _clamp_mesh_to_reference_bounds(mesh, reference_points):
+    """Remove small convex-hull numeric overshoot without shrinking source extrema."""
+    if mesh is None or not mesh.vertices or not reference_points:
+        return
+    bounds_min = [min(point[axis] for point in reference_points) for axis in range(3)]
+    bounds_max = [max(point[axis] for point in reference_points) for axis in range(3)]
+    for vertex in mesh.vertices:
+        for axis in range(3):
+            vertex.co[axis] = max(bounds_min[axis], min(bounds_max[axis], vertex.co[axis]))
+    mesh.update()
+
 
 def _make_unity_convex_mesh(source_mesh, mesh_name):
     """Create a convex hull simplified below Unity's convex MeshCollider cap."""
@@ -281,6 +305,7 @@ def _make_unity_convex_mesh(source_mesh, mesh_name):
     hull_mesh = _convex_hull_from_points(source_points, mesh_name)
     if hull_mesh is None:
         return None
+    _clamp_mesh_to_reference_bounds(hull_mesh, source_points)
 
     hull_triangles = _mesh_triangle_count(hull_mesh)
     if 0 < hull_triangles <= UNITY_CONVEX_TRIANGLE_TARGET:
@@ -303,6 +328,7 @@ def _make_unity_convex_mesh(source_mesh, mesh_name):
             reduced_points.extend(anchor_points)
             candidate = _convex_hull_from_points(reduced_points, mesh_name + "_Candidate")
             bpy.data.meshes.remove(reduced_mesh)
+            _clamp_mesh_to_reference_bounds(candidate, source_points)
 
             candidate_triangles = _mesh_triangle_count(candidate) if candidate is not None else 0
             if candidate is not None and 0 < candidate_triangles <= min(
