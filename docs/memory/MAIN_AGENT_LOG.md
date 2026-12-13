@@ -560,3 +560,15 @@
 - **Commit:** `d33ff2d` — 79 files changed (7,481 insertions, 973 deletions).
 - **Push:** `origin/main` — `7f6bc00` → `d33ff2d` (successful).
 - **Verification:** full suite 429/429 exit 0; py_compile all modified OK; Services live (Gallery 8765, Control Center 8787, ComfyUI 8188, Gateway 8788).
+
+## 2026-12-13 — Duplicate Mesh-Optimize Re-run Rejected (opt_7759338e)
+- Context: stale opt_8ca5f203 (running at 10%, no Blender worker) was superseded by re-running mesh_optimize for char_6f67a69ef3d6, which already had the user-approved bundle opt_c1ea3bbf.
+- New job opt_7759338e completed to awaiting_approval but produced materially worse outputs: LOD0 12,978,584 B vs approved 1,230,056 B; optimized GLB 8,149,852 B vs 232,804 B. Metadata valid (3 levels) but geometry far larger (uncompressed/undeduplicated path).
+- Action: POST /api/jobs/opt_7759338e/discard -> discarded, approved=False (via official discard path; original asset untouched).
+- Verified: find_latest_approved_lod_bundle still selects opt_c1ea3bbf (approved, 3 LOD files).
+- Lesson: do not re-run mesh_optimize for an asset with an approved bundle without comparing bundle sizes first.
+
+## 2026-12-13 — Stale Jobs Closed
+- opt_8ca5f203: abandoned (parent thread died at 10%, no Blender process active).
+- pbr_30b20197: error (worker died at 22%; ComfyUI queue empty at audit). PBR was NOT relaunched; requires explicit user approval.
+- Remaining awaiting_approval jobs for other assets (clean_491e043d, clean_4ff86d3a for char_c6fe5ded3b29; mat_f143825e) were left pending for the user; not auto-approved.
